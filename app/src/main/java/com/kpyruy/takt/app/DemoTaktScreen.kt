@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kpyruy.takt.core.model.DeviceAuthenticationResult
 import com.kpyruy.takt.core.ui.i18n.TaktI18n
@@ -48,13 +49,13 @@ internal fun DemoTaktScreen(app: TaktApplication) {
         Column(Modifier.fillMaxSize()) {
             Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "TAKT DEMO · SIMULOVANÉ ÚDAJE · OFFLINE",
+                    text = stringResource(com.kpyruy.takt.R.string.demo_banner),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
             when {
-                failure != null -> Text("Demo data error: $failure", Modifier.padding(24.dp))
+                failure != null -> Text(text = stringResource(com.kpyruy.takt.R.string.demo_error, failure.orEmpty()), modifier = Modifier.padding(24.dp))
                 !ready -> androidx.compose.foundation.layout.Box(
                     Modifier.fillMaxSize(), contentAlignment = Alignment.Center,
                 ) { CircularProgressIndicator() }

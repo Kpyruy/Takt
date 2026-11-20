@@ -1,0 +1,4 @@
+<resources>
+    <string name="demo_banner">TAKT DEMO · SIMULOVANÉ ÚDAJE · OFFLINE</string>
+    <string name="demo_error">Chyba ukážkových údajov: %1$s</string>
+</resources>

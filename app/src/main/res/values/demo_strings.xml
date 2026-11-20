@@ -1,0 +1,4 @@
+<resources>
+    <string name="demo_banner">TAKT DEMO · SIMULATED DATA · OFFLINE</string>
+    <string name="demo_error">Demo data error: %1$s</string>
+</resources>
