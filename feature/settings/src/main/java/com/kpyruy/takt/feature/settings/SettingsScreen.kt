@@ -88,6 +88,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onStartTour: () -> Unit = {},
     guidedPage: String? = null,
+    demoMode: Boolean = false,
 ) {
     val settings by settingsRepository.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -187,7 +188,7 @@ fun SettingsScreen(
         }
     }
 
-    if (showAppUpdates) {
+    if (!demoMode && showAppUpdates) {
         AppUpdatesPage(appReleaseRepository, onBack = { showAppUpdates = false })
         return
     }
@@ -271,7 +272,7 @@ fun SettingsScreen(
         )
         return
     }
-    if (showUniversityAccount) {
+    if (!demoMode && showUniversityAccount) {
         UniversityAccountPage(
             repository = universityAccountRepository,
             authenticate = authenticateDevice,
@@ -279,7 +280,7 @@ fun SettingsScreen(
         )
         return
     }
-    if (showUisAutoSync) {
+    if (!demoMode && showUisAutoSync) {
         UisAutoSyncSettingsPage(settings.uisAutoSync,
             onChange = { saves.queue { settingsRepository.setUisAutoSync(it) } },
             onBack = { showUisAutoSync = false })
@@ -383,7 +384,7 @@ fun SettingsScreen(
             },
         )
 
-        SettingsGroup(t(UiKey.TEXT_HELP)) {
+        if (!demoMode) SettingsGroup(t(UiKey.TEXT_HELP)) {
             SettingsNavigationTile(title = t(UiKey.TEXT_TOUR_OF_TAKT),
                 icon = Icons.Outlined.School, onClick = onStartTour)
         }
@@ -421,7 +422,7 @@ fun SettingsScreen(
         )
 
         }
-        SettingsGroup(t(UiKey.TEXT_ACCOUNT)) {
+        if (!demoMode) SettingsGroup(t(UiKey.TEXT_ACCOUNT)) {
         SettingsNavigationTile(
             title = t(UiKey.TEXT_UNIVERSITY_SYSTEM),
             subtitle = when {
@@ -462,7 +463,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        SettingsGroup(t(UiKey.TEXT_APP)) {
+        if (!demoMode) SettingsGroup(t(UiKey.TEXT_APP)) {
         SettingsNavigationTile(
             title = t(UiKey.TEXT_APP_UPDATES),
             subtitle = if (releaseState.availableUpdate != null) t(UiKey.TEXT_UPDATE_AVAILABLE) else "Takt " + releaseState.installedVersion,

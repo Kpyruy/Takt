@@ -42,3 +42,15 @@ jobs:
         with:
           name: takt-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Build isolated START demo APK
+        run: gradle :app:assembleDemo --stacktrace
+      - name: Verify demo APK cannot access network
+        run: |
+          APK=app/build/outputs/apk/demo/app-demo.apk
+          test -f "$APK"
+          ! "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" | grep -F "android.permission.INTERNET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: takt-interactive-demo-apk
+          path: app/build/outputs/apk/demo/app-demo.apk

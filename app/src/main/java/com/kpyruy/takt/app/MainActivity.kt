@@ -69,6 +69,10 @@ class MainActivity : FragmentActivity() {
         val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         window.setBackgroundDrawable(taktWindowBackgroundColor(initialSettings, systemDark).toDrawable())
         TaktI18n.use(initialSettings.language)
+        if (com.kpyruy.takt.BuildConfig.DEMO_MODE) {
+            setContent { DemoTaktScreen(taktApplication) }
+            return
+        }
         setContent {
             PreferResponsiveDisplay(window)
             var showOnboarding by remember { mutableStateOf<Boolean?>(null) }

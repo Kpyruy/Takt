@@ -24,6 +24,16 @@ android {
         versionName = "0.4.0"
         testInstrumentationRunner = "com.kpyruy.takt.app.TaktTestRunner"
         manifestPlaceholders["appLabel"] = "Takt"
+        buildConfigField("boolean", "DEMO_MODE", "false")
+    }
+
+    buildTypes.create("demo") {
+        initWith(buildTypes.getByName("debug"))
+        applicationIdSuffix = ".demo"
+        versionNameSuffix = "+demo"
+        manifestPlaceholders["appLabel"] = "Takt Demo"
+        buildConfigField("boolean", "DEMO_MODE", "true")
+        matchingFallbacks += listOf("debug")
     }
 
     buildTypes.create("glassPreview") {
@@ -55,7 +65,7 @@ android {
     sourceSets.getByName("androidTest").assets.srcDir("$rootDir/core/database/schemas")
     sourceSets.getByName("androidTest").assets.srcDir("$rootDir/core/data/src/test/resources/teaching")
     sourceSets.getByName("androidTest").assets.srcDir("$rootDir/core/data/src/test/resources/documents")
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 
     if (releaseSigningReady) {

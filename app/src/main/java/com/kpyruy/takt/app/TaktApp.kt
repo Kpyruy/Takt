@@ -119,6 +119,7 @@ fun TaktApp(
     authenticateDevice: DeviceAuthenticationRequest,
     appReleaseRepository: AppReleaseRepository,
     onStartTour: () -> Unit = {},
+    demoMode: Boolean = false,
 ) {
     val releaseState by appReleaseRepository.state.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -161,7 +162,7 @@ fun TaktApp(
 
     LaunchedEffect(documentStore, documentStatus) {
         delay(1500)
-        if (!documentStore.isConnected) {
+        if (!demoMode && !documentStore.isConnected) {
             val result = snackbarHostState.showSnackbar(
                 message = t(UiKey.TEXT_CONNECT_DOCUMENTS_TAKT_TO_AUTOSAVE_AND_RESTORE_DATA),
                 actionLabel = t(UiKey.TEXT_CONNECT),
@@ -196,7 +197,7 @@ fun TaktApp(
         }
     }
     LaunchedEffect(uisPreview) {
-        if (uisPreview != null && currentRoute != SETTINGS_ROUTE) {
+        if (!demoMode && uisPreview != null && currentRoute != SETTINGS_ROUTE) {
             val result = snackbarHostState.showSnackbar(
                 message = t(UiKey.TEXT_UIS_FOUND_CHANGES_TO_REVIEW),
                 actionLabel = t(UiKey.TEXT_REVIEW),
@@ -274,7 +275,7 @@ fun TaktApp(
         )
     }
 
-    if (currentRoute != SETTINGS_ROUTE) {
+    if (!demoMode && currentRoute != SETTINGS_ROUTE) {
         releaseState.promptUpdate?.let { release ->
             AppUpdatePrompt(release = release, onDismiss = appReleaseRepository::dismissUpdate)
         }
@@ -375,6 +376,7 @@ fun TaktApp(
                     onAddCourse = { startCreate(CreateItemType.COURSE) },
                     onOpenSettings = { navController.navigate(SETTINGS_ROUTE) },
                     onDetailChanged = { studiesDetailVisible = it },
+                    demoMode = demoMode,
                     onOpenPaymentRecord = { url ->
                         val target = Uri.parse(url)
                         if (target.scheme == "https" && target.host == "is.stuba.sk" && target.path == "/auth/student/financovani.pl")
@@ -397,6 +399,7 @@ fun TaktApp(
                     onBack = { navController.popBackStack() },
                     onStartTour = onStartTour,
                     guidedPage = requestedPage,
+                    demoMode = demoMode,
                 )
             }
             composable(

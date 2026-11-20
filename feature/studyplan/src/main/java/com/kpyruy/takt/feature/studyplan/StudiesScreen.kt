@@ -66,6 +66,7 @@ fun StudiesScreen(
     onOpenSettings: () -> Unit,
     onOpenPaymentRecord: (String) -> Unit,
     onDetailChanged: (Boolean) -> Unit = {},
+    demoMode: Boolean = false,
 ) {
     val state by studentHubRepository.state.collectAsStateWithLifecycle()
     val courses = planning?.courses ?: remember(repository) { repository.observeCourses() }
@@ -80,7 +81,7 @@ fun StudiesScreen(
         state = state, localCourses = courses, settings = settings, gradeRepository = gradeRepository, uisManaged = hasAccount,
         onSelectStudy = { scope.launch { studentHubRepository.selectStudy(it) } },
         onDisplayNameChanged = { scope.launch { studentHubRepository.setDisplayName(it) } },
-        onRefresh = { scope.launch { studentHubRepository.refresh() } },
+        onRefresh = { if (!demoMode) scope.launch { studentHubRepository.refresh() } },
         onCourseClick = onCourseClick, onCourseStatus = { editingCourseId = it.id },
         onChooseSemester = { selectingSemester = true }, onAddCourse = onAddCourse,
         onOpenSettings = onOpenSettings, onOpenPaymentRecord = onOpenPaymentRecord, onDetailChanged = onDetailChanged,

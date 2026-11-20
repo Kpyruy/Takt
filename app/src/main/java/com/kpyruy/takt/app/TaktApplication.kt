@@ -42,7 +42,7 @@ class TaktApplication : Application(), ReminderCoordinatorOwner {
         val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         val releaseClient = GitHubReleaseClient.forPublicReleases()
         appReleaseRepository = AppReleaseRepository(installedVersion, SharedPreferencesAppReleaseStore(this), releaseClient::latest)
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        if (!com.kpyruy.takt.BuildConfig.DEMO_MODE) CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             dataContainer.documentStore.startAutoSync(this)
         }
     }
