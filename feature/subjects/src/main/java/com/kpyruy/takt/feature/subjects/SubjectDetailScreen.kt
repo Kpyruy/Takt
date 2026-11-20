@@ -93,6 +93,7 @@ fun SubjectDetailScreen(
     examRepository: ExamRepository,
     documentStore: TaktDocumentStore,
     uisManaged: Boolean = false,
+    demoMode: Boolean = false,
     courseId: String,
     onBack: () -> Unit,
     initialTab: String = "overview",
@@ -242,12 +243,14 @@ fun SubjectDetailScreen(
                     nextLesson = nextLesson,
                     onSettings = { showSettings = true },
                     documentsContent = {
-                        androidx.compose.runtime.key(documentAccountGeneration) { CourseDocumentsPanel(item, allCourses.filter { it.status == CourseStatus.ENROLLED }.map { it.code }.toSet(),
+                        if (demoMode) DemoCourseDocumentsPanel(item.code)
+                        else androidx.compose.runtime.key(documentAccountGeneration) { CourseDocumentsPanel(item, allCourses.filter { it.status == CourseStatus.ENROLLED }.map { it.code }.toSet(),
                             courseDocumentsRepository, downloads, uisManaged, authenticateTeaching, onOpenUisSettings, onOpenDocumentSettings,
                             documentFolderState != com.kpyruy.takt.core.data.DocumentSyncStatus.DISCONNECTED && documentStore.isConnected) }
                     },
                     teachersContent = {
-                        CourseTeachersPanel(item, teachingRepository, settings.language, uisManaged,
+                        if (demoMode) DemoCourseTeachersPanel()
+                        else CourseTeachersPanel(item, teachingRepository, settings.language, uisManaged,
                             authenticateTeaching, onOpenUisSettings)
                     },
                 )

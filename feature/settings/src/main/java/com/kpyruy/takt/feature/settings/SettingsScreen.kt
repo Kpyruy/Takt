@@ -105,7 +105,7 @@ fun SettingsScreen(
     var showPeriods by rememberSaveable { mutableStateOf(guidedPage == "periods") }
     var showUniversityAccount by rememberSaveable { mutableStateOf(false) }
     var showUisAutoSync by rememberSaveable { mutableStateOf(false) }
-    var showDocuments by rememberSaveable { mutableStateOf(guidedPage == "documents") }
+    var showDocuments by rememberSaveable { mutableStateOf(!demoMode && guidedPage == "documents") }
     var showAppUpdates by rememberSaveable { mutableStateOf(false) }
     val releaseState by appReleaseRepository.state.collectAsStateWithLifecycle()
     val hasUniversityAccount by universityAccountRepository.hasAccount.collectAsStateWithLifecycle()
@@ -266,7 +266,7 @@ fun SettingsScreen(
             settings = settings,
             onBack = { showPeriods = false },
             onSave = { periods -> settingsRepository.setSemesterPeriods(periods) },
-            onReviewDocuments = if (documentStore.isConnected) {
+            onReviewDocuments = if (!demoMode && documentStore.isConnected) {
                 { reviewDocuments(setOf(BackupSection.PERIODS)) }
             } else null,
         )
@@ -287,7 +287,7 @@ fun SettingsScreen(
         return
     }
 
-    if (showDocuments) {
+    if (!demoMode && showDocuments) {
         DocumentsSettingsPage(onBack = { showDocuments = false }) {
         SectionCard(modifier = Modifier.tourTarget("settings-documents")) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -472,7 +472,7 @@ fun SettingsScreen(
         )
 
         }
-        SettingsGroup(t(UiKey.TEXT_DATA)) {
+        if (!demoMode) SettingsGroup(t(UiKey.TEXT_DATA)) {
             SettingsNavigationTile("Documents/Takt", Icons.Outlined.Folder,
                 onClick = { backupMessage = null; showDocuments = true },
                 subtitle = t(if (documentStatus == DocumentSyncStatus.READY) UiKey.TEXT_CONNECTED else UiKey.TEXT_NOT_CONNECTED))

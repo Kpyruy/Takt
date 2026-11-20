@@ -174,8 +174,8 @@ fun TaktApp(
             if (result == SnackbarResult.ActionPerformed) folderPicker.launch(null)
         }
     }
-    LaunchedEffect(documentStatus) {
-        if (documentStatus == DocumentSyncStatus.CONFLICT || documentStatus == DocumentSyncStatus.ERROR) {
+    LaunchedEffect(documentStatus, demoMode) {
+        if (!demoMode && (documentStatus == DocumentSyncStatus.CONFLICT || documentStatus == DocumentSyncStatus.ERROR)) {
             val result = snackbarHostState.showSnackbar(
                 message = if (documentStatus == DocumentSyncStatus.CONFLICT) {
                     t(UiKey.TEXT_THE_COPY_IN_DOCUMENTS_TAKT_IS_DIFFERENT_FROM_THE_DATA_ON_THE_PHONE)
@@ -187,8 +187,8 @@ fun TaktApp(
             if (result == SnackbarResult.ActionPerformed) navController.navigate(SETTINGS_ROUTE)
         }
     }
-    LaunchedEffect(unmigratedMaterials) {
-        if (unmigratedMaterials > 0) {
+    LaunchedEffect(unmigratedMaterials, demoMode) {
+        if (!demoMode && unmigratedMaterials > 0) {
             val result = snackbarHostState.showSnackbar(
                 message = t(uiMessage(UiKey.FORMAT_COULD_NOT_COPY_VALUE_OLDER_MATERIALS, unmigratedMaterials)),
                 actionLabel = t(UiKey.WORK_DETAILS),
@@ -424,6 +424,7 @@ fun TaktApp(
                     examRepository = examRepository,
                     documentStore = documentStore,
                     uisManaged = uisAccount,
+                    demoMode = demoMode,
                     courseId = resolvedId,
                     teachingRepository = universityAccountRepository.teachingRepository,
                     courseDocumentsRepository = universityAccountRepository.courseDocumentsRepository,
