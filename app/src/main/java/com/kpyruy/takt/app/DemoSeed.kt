@@ -16,7 +16,7 @@ import java.time.LocalTime
 internal suspend fun seedInteractiveDemo(context: Context, data: TaktDataContainer) {
     check(com.kpyruy.takt.BuildConfig.DEMO_MODE)
     val state = context.getSharedPreferences("takt_demo_fixture", Context.MODE_PRIVATE)
-    if (state.getBoolean("seeded_v1", false)) return
+    if (!state.getBoolean("seeded_v1", false)) {
 
     val courses = listOf(
         sampleCourse("demo-physics", "FYZI", "Fyzika I", 6),
@@ -94,6 +94,26 @@ internal suspend fun seedInteractiveDemo(context: Context, data: TaktDataContain
         displayName = "Alex Demo",
     ))
     check(state.edit().putBoolean("seeded_v1", true).commit())
+    }
+
+    // One-time, non-destructive upgrade for demo APKs already installed on phones.
+    // Keep existing local tasks, grades, edited names and configured periods.
+    if (!state.getBoolean("seeded_v2", false)) {
+        val existingSettings = data.settingsRepository.settings.value
+        if (existingSettings.semesterPeriods[3]?.isEmpty != false) {
+            data.settingsRepository.setSemesterPeriods(
+                existingSettings.semesterPeriods + (3 to demoWinterSemester2026())
+            )
+        }
+        if (existingSettings.language == AppLanguage.UKRAINIAN) {
+            data.settingsRepository.setLanguage(AppLanguage.SLOVAK)
+        }
+        val hubStore = RoomStudentHubStore(data.database)
+        val current = hubStore.read() ?: error("Demo profile is missing")
+        val updated = withDemoIsicFee(current)
+        if (updated != current) hubStore.write(updated)
+        check(state.edit().putBoolean("seeded_v2", true).commit())
+    }
 }
 
 private fun sampleCourse(id: String, code: String, title: String, credits: Int) = CourseEntity(

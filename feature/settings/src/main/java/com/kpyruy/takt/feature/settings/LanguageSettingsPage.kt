@@ -43,6 +43,7 @@ internal fun LanguageSettingsPage(
     onSelected: (AppLanguage) -> Unit,
     onCourseNameSelected: (CourseNameLanguage) -> Unit,
     onUkrainianFallbackSelected: (CourseNameLanguage) -> Unit,
+    demoMode: Boolean = false,
 ) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -56,7 +57,8 @@ internal fun LanguageSettingsPage(
         )
         Text(t(UiKey.TEXT_APPLICATION_LANGUAGE), style = MaterialTheme.typography.titleLarge)
         LanguageRadioGroup(
-            options = listOf(AppLanguage.UKRAINIAN to t(UiKey.TEXT_UKRAINIAN), AppLanguage.ENGLISH to UiKey.TEXT_ENGLISH, AppLanguage.SLOVAK to UiKey.TEXT_SLOVEN_INA),
+            options = if (demoMode) listOf(AppLanguage.ENGLISH to UiKey.TEXT_ENGLISH, AppLanguage.SLOVAK to UiKey.TEXT_SLOVEN_INA)
+                else listOf(AppLanguage.UKRAINIAN to t(UiKey.TEXT_UKRAINIAN), AppLanguage.ENGLISH to UiKey.TEXT_ENGLISH, AppLanguage.SLOVAK to UiKey.TEXT_SLOVEN_INA),
             selected = selected, tagPrefix = "language", onSelect = onSelected,
         )
         Text(t(UiKey.TEXT_COURSE_NAME_LANGUAGE), style = MaterialTheme.typography.titleLarge)
@@ -64,7 +66,7 @@ internal fun LanguageSettingsPage(
             options = listOf(CourseNameLanguage.FOLLOW_APP to t(UiKey.TEXT_FOLLOW_APP_LANGUAGE), CourseNameLanguage.SLOVAK to UiKey.TEXT_SLOVEN_INA, CourseNameLanguage.ENGLISH to UiKey.TEXT_ENGLISH),
             selected = courseNameLanguage, tagPrefix = "course-name", onSelect = onCourseNameSelected,
         )
-        if (selected == AppLanguage.UKRAINIAN && courseNameLanguage == CourseNameLanguage.FOLLOW_APP) {
+        if (!demoMode && selected == AppLanguage.UKRAINIAN && courseNameLanguage == CourseNameLanguage.FOLLOW_APP) {
             Text(t(UiKey.TEXT_WHEN_THE_APP_IS_IN_UKRAINIAN), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             LanguageRadioGroup(

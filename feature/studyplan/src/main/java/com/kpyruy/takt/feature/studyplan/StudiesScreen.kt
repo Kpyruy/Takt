@@ -188,7 +188,7 @@ fun StudiesContent(
                 }) else null)
         }
         when {
-            detail == "profile" -> profileItems(snapshot, study, onEditName = { editName = true },
+            detail == "profile" -> profileItems(snapshot, study, demoMode = demoMode, onEditName = { editName = true },
                 onSelectStudy = { id -> onSelectStudy(id); detail = null })
             detail == "isic" || detail?.startsWith("fee:") == true -> feeItems(selectedFee ?: isic, study, snapshot?.identity, onOpenPaymentRecord)
             archivedCourse != null -> item {
@@ -451,7 +451,7 @@ private fun LazyListScope.financeItems(study: StudentStudy?, onFeeClick: (Studen
     }
 }
 
-private fun LazyListScope.profileItems(snapshot: StudentHubSnapshot?, study: StudentStudy?, onEditName: () -> Unit, onSelectStudy: (String) -> Unit) {
+private fun LazyListScope.profileItems(snapshot: StudentHubSnapshot?, study: StudentStudy?, demoMode: Boolean, onEditName: () -> Unit, onSelectStudy: (String) -> Unit) {
     item { StudyPane(Modifier.testTag("studies-profile-hero")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             EntityIconTile(MaterialTheme.colorScheme.primary, Modifier.size(62.dp)) { color ->
@@ -484,7 +484,7 @@ private fun LazyListScope.profileItems(snapshot: StudentHubSnapshot?, study: Stu
             NavigationRow(Icons.Outlined.History, item.title, listOfNotNull(item.periodLabel, t(UiKey.STUDIES_PREVIOUS)).joinToString(" · "), "studies-history-${item.id}") { onSelectStudy(item.id) }
         }
     } }
-    item { Muted(t(UiKey.STUDIES_PROFILE_NOTE)) }
+    if (!demoMode) item { Muted(t(UiKey.STUDIES_PROFILE_NOTE)) }
 }
 
 private fun LazyListScope.feeItems(fee: StudentFee?, study: StudentStudy?, identity: StudentIdentity?, onOpenRecord: (String) -> Unit) {

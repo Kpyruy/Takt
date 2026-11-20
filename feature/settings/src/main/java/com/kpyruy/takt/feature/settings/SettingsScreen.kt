@@ -224,6 +224,7 @@ fun SettingsScreen(
             selected = settings.language,
             courseNameLanguage = settings.courseNameLanguage,
             ukrainianFallback = settings.ukrainianCourseNameFallback,
+            demoMode = demoMode,
             onBack = { showLanguage = false },
             onSelected = { language ->
                 saves.queue { settingsRepository.setLanguage(language); showLanguage = false }
