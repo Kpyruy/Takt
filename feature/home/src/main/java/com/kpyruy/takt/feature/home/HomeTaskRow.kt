@@ -7,17 +7,20 @@ import com.kpyruy.takt.core.ui.i18n.t
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
-import com.kpyruy.takt.core.ui.components.glassSurface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,9 +45,15 @@ fun HomeTaskRow(task: StudyTask, courseCode: String, onCompletedChange: (Boolean
         else -> it.format(DateTimeFormatter.ofPattern("dd.MM"))
     } }
     val overdue = !task.completed && task.dueDate?.isBefore(today) == true
+    val shape = RoundedCornerShape(20.dp)
+    val colors = MaterialTheme.colorScheme
+    // One uniform translucent pane: no stacked glass sheen behind the title.
+    val cardFill = if (overdue) colors.errorContainer.copy(alpha = .84f)
+        else colors.surface.copy(alpha = .68f)
     SwipeCompletionBox(completed = task.completed, onCompletedChange = onCompletedChange) {
         Row(Modifier.fillMaxWidth().testTag("home-task-${task.id}").animateContentSize()
-            .glassSurface(tint = if (overdue) MaterialTheme.colorScheme.errorContainer else androidx.compose.ui.graphics.Color.Unspecified)
+            .clip(shape).background(cardFill, shape)
+            .border(1.dp, colors.outlineVariant.copy(alpha = .62f), shape)
             .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             EntityIconTile(com.kpyruy.takt.core.ui.theme.taktSubjectColor(task.courseId), Modifier.size(46.dp)) { foreground ->
@@ -54,25 +63,27 @@ fun HomeTaskRow(task: StudyTask, courseCode: String, onCompletedChange: (Boolean
                         task.title, tint = foreground, modifier = Modifier.size(27.dp))
                 }
             }
-            Column(Modifier.weight(1f).offset(y = 3.dp)) {
+            Column(Modifier.weight(1f)) {
                 HomeWorkTitle(task.title, courseCode, completed = task.completed,
-                    titleColor = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    titleColor = if (overdue) colors.error else colors.onSurface,
+                    dueLabel = due, dueColor = if (overdue) colors.error else colors.onSurfaceVariant)
                 WorkRequirementIcons(
                     requiredForExam = task.requiredForExam,
                     minimumPointsForExam = task.minimumPointsForExam,
                     admissionWarning = task.completed && !task.meetsAdmissionRequirement,
                     tagPrefix = "home-task-${task.id}",
                 )
-            }
-            if (task.maxPoints != null || due != null) Column(Modifier.padding(end = 7.dp), horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 task.maxPoints?.let { maximum ->
-                    Text(if (task.earnedPoints != null) t(uiMessage(UiKey.FORMAT_VALUE_VALUE_PTS, task.earnedPoints?.pointText(), maximum.pointText())) else t(uiMessage(UiKey.FORMAT_UP_TO_VALUE_PTS, maximum.pointText())),
-                        Modifier.glassSurface(tint = MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp, lineHeight = 19.sp), color = MaterialTheme.colorScheme.primary)
+                    Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
+                        Text(
+                            if (task.earnedPoints != null)
+                                t(uiMessage(UiKey.FORMAT_VALUE_VALUE_PTS, task.earnedPoints?.pointText(), maximum.pointText()))
+                            else t(uiMessage(UiKey.FORMAT_UP_TO_VALUE_PTS, maximum.pointText())),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                            color = colors.primary,
+                        )
+                    }
                 }
-                due?.let { Text(it, style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
-                    color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }
