@@ -475,6 +475,7 @@ fun TaktApp(
                         gradeRepository = gradeRepository,
                         studyContentRepository = studyContentRepository,
                         documentStore = documentStore,
+                        demoMode = demoMode,
                         universityAccountRepository = universityAccountRepository,
                         authenticateDevice = authenticateDevice,
                         onBack = {

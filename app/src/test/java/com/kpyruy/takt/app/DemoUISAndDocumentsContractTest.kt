@@ -29,5 +29,7 @@ class DemoUISAndDocumentsContractTest {
         assertTrue(app.contains("if (!demoMode && unmigratedMaterials > 0)"))
         val notes = source("feature/subjects/src/main/java/com/kpyruy/takt/feature/subjects/AddNoteSheet.kt")
         assertTrue(notes.contains("if (!demoMode) GlassSurface("))
+        val create = source("app/src/main/java/com/kpyruy/takt/app/CreateItemScreen.kt")
+        assertTrue(create.contains("demoMode = demoMode,"))
     }
 }

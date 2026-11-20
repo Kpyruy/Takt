@@ -64,6 +64,7 @@ fun CreateItemScreen(
     gradeRepository: GradeRepository,
     studyContentRepository: StudyContentRepository,
     documentStore: TaktDocumentStore,
+    demoMode: Boolean = false,
     universityAccountRepository: UniversityAccountRepository? = null,
     authenticateDevice: DeviceAuthenticationRequest? = null,
     onBack: () -> Unit,
@@ -224,6 +225,7 @@ fun CreateItemScreen(
                 documentStore = documentStore,
                 initialTitle = draft?.title.orEmpty(),
                 initialContent = draft?.details.orEmpty(),
+                demoMode = demoMode,
                 showHeading = false,
                 onSave = { note ->
                     saves.launch {
