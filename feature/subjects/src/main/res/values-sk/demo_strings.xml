@@ -1,0 +1,16 @@
+<resources>
+    <string name="demo_documents_title">Ukážkové dokumenty</string>
+    <string name="demo_documents_subtitle">Simulované študijné materiály · offline ukážka</string>
+    <string name="demo_doc_lecture">PDF · prednáška</string>
+    <string name="demo_doc_exercises">PDF · cvičenie</string>
+    <string name="demo_doc_project">PDF · projekt</string>
+    <string name="demo_doc_notes">TXT · poznámky</string>
+    <string name="demo_doc_lecture_preview">Úvod do predmetu. Základné pojmy, ciele a odporúčaná literatúra. Toto je iba simulovaný dokument.</string>
+    <string name="demo_doc_exercises_preview">Modelové zadanie: vyriešte tri príklady a vysvetlite jednotlivé výpočtové kroky. Simulované údaje.</string>
+    <string name="demo_doc_project_preview">Ukážkové požiadavky projektu: návrh riešenia, implementácia a krátka správa. Simulované údaje.</string>
+    <string name="demo_doc_notes_preview">Ukážkové študijné poznámky: definície, vzorce a príklady na precvičenie. Simulované údaje.</string>
+    <string name="demo_close">Zavrieť</string>
+    <string name="demo_teachers_title">Vyučujúci</string>
+    <string name="demo_teacher_name">Ing. Alex Demo, PhD. · prednášajúci</string>
+    <string name="demo_teacher_subtitle">Ukážkový vyučujúci · simulované údaje</string>
+</resources>

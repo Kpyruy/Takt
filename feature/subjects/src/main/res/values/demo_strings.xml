@@ -1,0 +1,16 @@
+<resources>
+    <string name="demo_documents_title">Sample documents</string>
+    <string name="demo_documents_subtitle">Fictional study materials · offline preview</string>
+    <string name="demo_doc_lecture">PDF · lecture</string>
+    <string name="demo_doc_exercises">PDF · exercises</string>
+    <string name="demo_doc_project">PDF · project</string>
+    <string name="demo_doc_notes">TXT · notes</string>
+    <string name="demo_doc_lecture_preview">Introduction to the subject, concepts and recommended reading. This is a simulated document.</string>
+    <string name="demo_doc_exercises_preview">Example assignment: solve three problems and explain each calculation. Simulated data.</string>
+    <string name="demo_doc_project_preview">Sample project: design a solution, implement it and prepare a short report. Simulated data.</string>
+    <string name="demo_doc_notes_preview">Sample study notes: definitions, formulas and worked examples. Simulated data.</string>
+    <string name="demo_close">Close</string>
+    <string name="demo_teachers_title">Teachers</string>
+    <string name="demo_teacher_name">Ing. Alex Demo, PhD. · lecturer</string>
+    <string name="demo_teacher_subtitle">Fictional teacher · simulated data</string>
+</resources>

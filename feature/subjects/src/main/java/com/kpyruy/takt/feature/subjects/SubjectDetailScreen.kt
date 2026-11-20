@@ -387,6 +387,7 @@ fun SubjectDetailScreen(
             courseCode = item.code,
             documentStore = documentStore,
             initialNote = editingNote,
+            demoMode = demoMode,
             onDismiss = {
                 showAddNote = false
                 editingNoteId = null

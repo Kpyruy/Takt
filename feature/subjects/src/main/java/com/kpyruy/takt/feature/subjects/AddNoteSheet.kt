@@ -62,6 +62,7 @@ fun AddNoteSheet(
     courseCode: String,
     documentStore: TaktDocumentStore,
     initialNote: CourseNote? = null,
+    demoMode: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (CourseNote) -> Unit,
 ) {
@@ -71,6 +72,7 @@ fun AddNoteSheet(
             courseCode = courseCode,
             documentStore = documentStore,
             initialNote = initialNote,
+            demoMode = demoMode,
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -89,6 +91,7 @@ fun AddNoteForm(
     initialNote: CourseNote? = null,
     initialTitle: String = "",
     initialContent: String = "",
+    demoMode: Boolean = false,
     modifier: Modifier = Modifier,
     showHeading: Boolean = true,
     onSave: (CourseNote) -> Unit,
@@ -211,7 +214,7 @@ fun AddNoteForm(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            GlassSurface(Modifier.weight(1f), shape = RoundedCornerShape(18.dp)) {
+            if (!demoMode) GlassSurface(Modifier.weight(1f), shape = RoundedCornerShape(18.dp)) {
                 TextButton(onClick = {
                     if (documentStore.isConnected) filesPicker.launch(arrayOf("*/*")) else folderPicker.launch(null)
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {

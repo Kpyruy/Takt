@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,25 +37,23 @@ private data class DemoDocument(val name: String, val description: String, val p
 
 @Composable
 internal fun DemoCourseDocumentsPanel(courseCode: String) {
-    val docs = remember(courseCode) {
-        listOf(
-            DemoDocument("Prednaska_01_Uvod.pdf", "PDF · prednáška",
-                "Úvod do predmetu. Základné pojmy, ciele a odporúčaná literatúra. Toto je iba simulovaný dokument."),
-            DemoDocument("Cvicenie_02_Zadania.pdf", "PDF · cvičenie",
-                "Modelové zadanie: vyriešte tri príklady a vysvetlite jednotlivé výpočtové kroky. Simulované údaje."),
-            DemoDocument("Semestralny_projekt.pdf", "PDF · projekt",
-                "Ukážkové požiadavky projektu: návrh riešenia, implementácia a krátka správa. Simulované údaje."),
-            DemoDocument("Studijne_poznamky.txt", "TXT · poznámky",
-                "Ukážkové študijné poznámky: definície, vzorce a príklady na precvičenie. Simulované údaje."),
-        )
-    }
+    val docs = listOf(
+        DemoDocument("Prednaska_01_Uvod.pdf", stringResource(R.string.demo_doc_lecture),
+            stringResource(R.string.demo_doc_lecture_preview)),
+        DemoDocument("Cvicenie_02_Zadania.pdf", stringResource(R.string.demo_doc_exercises),
+            stringResource(R.string.demo_doc_exercises_preview)),
+        DemoDocument("Semestralny_projekt.pdf", stringResource(R.string.demo_doc_project),
+            stringResource(R.string.demo_doc_project_preview)),
+        DemoDocument("Studijne_poznamky.txt", stringResource(R.string.demo_doc_notes),
+            stringResource(R.string.demo_doc_notes_preview)),
+    )
     var selected by remember(courseCode) { mutableStateOf<DemoDocument?>(null) }
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text("Ukážkové dokumenty", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.demo_documents_title), style = MaterialTheme.typography.titleSmall)
         }
-        Text("Simulované študijné materiály · bez pripojenia k UIS",
+        Text(stringResource(R.string.demo_documents_subtitle),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         docs.forEach { document ->
             Row(
@@ -77,7 +76,7 @@ internal fun DemoCourseDocumentsPanel(courseCode: String) {
             onDismissRequest = { selected = null },
             title = { Text(document.name) },
             text = { Text(document.preview) },
-            confirmButton = { TextButton(onClick = { selected = null }) { Text("Zavrieť") } },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text(stringResource(R.string.demo_close)) } },
         )
     }
 }
@@ -87,11 +86,11 @@ internal fun DemoCourseTeachersPanel() {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Outlined.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text("Vyučujúci", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.demo_teachers_title), style = MaterialTheme.typography.titleSmall)
         }
-        Text("Ing. Alex Demo, PhD. · prednášajúci",
+        Text(stringResource(R.string.demo_teacher_name),
             style = MaterialTheme.typography.bodyMedium)
-        Text("Ukážkový vyučujúci · simulované údaje",
+        Text(stringResource(R.string.demo_teacher_subtitle),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

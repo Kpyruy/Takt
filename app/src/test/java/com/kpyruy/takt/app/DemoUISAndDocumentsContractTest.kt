@@ -16,6 +16,8 @@ class DemoUISAndDocumentsContractTest {
         val panel = source("feature/subjects/src/main/java/com/kpyruy/takt/feature/subjects/DemoCourseDocumentsPanel.kt")
         assertTrue(panel.contains("Prednaska_01_Uvod.pdf"))
         assertTrue(panel.contains("AlertDialog("))
+        assertTrue(panel.contains("stringResource(R.string.demo_documents_title)"))
+        assertTrue(panel.contains("stringResource(R.string.demo_documents_subtitle)"))
     }
 
     @Test fun demoHidesDocumentsTaktAndBackupFolderPrompts() {
@@ -25,5 +27,7 @@ class DemoUISAndDocumentsContractTest {
         val app = source("app/src/main/java/com/kpyruy/takt/app/TaktApp.kt")
         assertTrue(app.contains("if (!demoMode && (documentStatus =="))
         assertTrue(app.contains("if (!demoMode && unmigratedMaterials > 0)"))
+        val notes = source("feature/subjects/src/main/java/com/kpyruy/takt/feature/subjects/AddNoteSheet.kt")
+        assertTrue(notes.contains("if (!demoMode) GlassSurface("))
     }
 }
