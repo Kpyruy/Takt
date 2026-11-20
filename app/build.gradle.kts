@@ -82,6 +82,7 @@ android {
 dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:database"))
+    implementation(libs.room.runtime)
     implementation(project(":core:model"))
     implementation(project(":core:ui"))
     implementation(project(":feature:home"))
