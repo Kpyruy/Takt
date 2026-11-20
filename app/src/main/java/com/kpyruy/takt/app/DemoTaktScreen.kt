@@ -4,7 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
+import android.view.Window
+import com.kpyruy.takt.core.ui.components.TaktGlassBackground
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,7 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun DemoTaktScreen(app: TaktApplication) {
+internal fun DemoTaktScreen(app: TaktApplication, window: Window) {
     val data = app.dataContainer
     val settings by data.settingsRepository.settings.collectAsStateWithLifecycle()
     var ready by remember { mutableStateOf(false) }
@@ -46,8 +49,10 @@ internal fun DemoTaktScreen(app: TaktApplication) {
     SideEffect { TaktI18n.use(settings.language) }
 
     TaktTheme(settings = settings) {
+        TaktSystemBars(window)
+        TaktGlassBackground(modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
                 Text(
                     text = stringResource(com.kpyruy.takt.R.string.demo_banner),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -75,6 +80,7 @@ internal fun DemoTaktScreen(app: TaktApplication) {
                     demoMode = true,
                 )
             }
+        }
         }
     }
 }

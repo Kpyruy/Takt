@@ -70,7 +70,7 @@ class MainActivity : FragmentActivity() {
         window.setBackgroundDrawable(taktWindowBackgroundColor(initialSettings, systemDark).toDrawable())
         TaktI18n.use(initialSettings.language)
         if (com.kpyruy.takt.BuildConfig.DEMO_MODE) {
-            setContent { DemoTaktScreen(taktApplication) }
+            setContent { DemoTaktScreen(taktApplication, window) }
             return
         }
         setContent {

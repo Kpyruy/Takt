@@ -149,7 +149,7 @@ fun TaktGlassBackground(
     }
     val requestedKey by rememberUpdatedState(previewKey ?: photoKey ?: key)
     val parent = LocalGlassBackdrop.current
-    val backdrop = remember(dark, wallpaper, previewKey, drawWallpaper, parent) {
+    val backdrop = remember(dark, wallpaper, previewKey, drawWallpaper, parent, key) {
         GlassBackdrop(when {
             previewKey != null -> previewPhotoPixelCache.peek(previewKey)
             photoKey != null -> photoPixelCache.peek(photoKey)

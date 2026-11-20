@@ -79,6 +79,7 @@ fun StudiesScreen(
     var selectingSemester by rememberSaveable { mutableStateOf(false) }
     StudiesContent(
         state = state, localCourses = courses, settings = settings, gradeRepository = gradeRepository, uisManaged = hasAccount,
+        demoMode = demoMode,
         onSelectStudy = { scope.launch { studentHubRepository.selectStudy(it) } },
         onDisplayNameChanged = { scope.launch { studentHubRepository.setDisplayName(it) } },
         onRefresh = { if (!demoMode) scope.launch { studentHubRepository.refresh() } },
@@ -114,6 +115,7 @@ fun StudiesContent(
     settings: AppSettings = AppSettings(),
     gradeRepository: GradeRepository? = null,
     uisManaged: Boolean = false,
+    demoMode: Boolean = false,
     onSelectStudy: (String) -> Unit = {},
     onDisplayNameChanged: (String) -> Unit = {},
     onRefresh: () -> Unit = {},
@@ -199,7 +201,7 @@ fun StudiesContent(
                     }
                 }
                 if (archived) item { StudyPane { Text(t(UiKey.STUDIES_ARCHIVE_NOTE), style = MaterialTheme.typography.bodySmall); snapshot?.currentStudyId?.let { id -> TextButton(onClick = { onSelectStudy(id) }, modifier = Modifier.testTag("studies-return-current")) { Text(t(UiKey.STUDIES_RETURN_CURRENT)) } } } }
-                if (state.problem in setOf(StudentHubProblem.SIGN_IN_REQUIRED, StudentHubProblem.SECOND_FACTOR_REQUIRED, StudentHubProblem.SAVE_FAILED) && !state.loading)
+                if (!demoMode && state.problem in setOf(StudentHubProblem.SIGN_IN_REQUIRED, StudentHubProblem.SECOND_FACTOR_REQUIRED, StudentHubProblem.SAVE_FAILED) && !state.loading)
                     item { StudyStatus(state, onRefresh, onOpenSettings) }
                 when (tab) {
                     0 -> {
