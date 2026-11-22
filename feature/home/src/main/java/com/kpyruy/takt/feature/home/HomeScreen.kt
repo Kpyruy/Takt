@@ -11,7 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.outlined.PersonOff
 import com.kpyruy.takt.core.ui.components.lessonInteraction
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -31,6 +31,7 @@ import com.kpyruy.takt.core.ui.components.LessonTestBadge
 import com.kpyruy.takt.core.model.LessonType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -44,7 +45,10 @@ import androidx.compose.ui.graphics.Color
 import com.kpyruy.takt.core.ui.components.TaktIconButton
 import com.kpyruy.takt.core.ui.components.SectionCard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -97,6 +101,11 @@ fun HomeScreen(
     }
     val today = clock.toLocalDate()
     var selectedDate by remember(today) { mutableStateOf(today) }
+    var weekStripReset by remember(today) { mutableIntStateOf(0) }
+    val returnToToday = {
+        selectedDate = today
+        weekStripReset++
+    }
     val now = clock.toLocalTime()
     val timeWidth = 43.dp * maxOf(1f, LocalDensity.current.fontScale * .9f)
     val currentSemester = settings.effectiveCurrentSemester(courses)
@@ -124,8 +133,9 @@ fun HomeScreen(
     val assessmentDeadlines = remember(assessments, selectedDate) { assessments.filter { it.dueDate == selectedDate && !it.isAwaitingResult } }
     val locale = TaktI18n.locale
     val time = remember { DateTimeFormatter.ofPattern("HH:mm") }
-    val weekday = remember(locale) { DateTimeFormatter.ofPattern("EEEE", locale) }
-    val month = remember(locale) { DateTimeFormatter.ofPattern("LLLL", locale) }
+    val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE, d MMMM", locale) }
+    val weekNumber = selectedDate.get(WeekFields.ISO.weekOfWeekBasedYear())
+    val returnLabel = t(UiKey.TEXT_HOME_RETURN_TO_TODAY)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
 
@@ -133,16 +143,21 @@ fun HomeScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(t(UiKey.TEXT_TODAY), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Text(selectedDate.format(weekday).replaceFirstChar { it.uppercase() } + ", " +
-                    selectedDate.format(DateTimeFormatter.ofPattern("d MMMM", locale)),
-                    style = MaterialTheme.typography.bodyLarge, color = muted)
+            Column(Modifier.weight(1f).testTag("home-date-header")
+                .pointerInput(today) { detectTapGestures(onDoubleTap = { returnToToday() }) }
+                .semantics(mergeDescendants = true) {
+                    customActions = listOf(CustomAccessibilityAction(returnLabel) { returnToToday(); true })
+                },
+            ) {
+                Text(selectedDate.format(dateFormat).replaceFirstChar { it.titlecase(locale) },
+                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(t(uiMessage(UiKey.FORMAT_HOME_WEEK_NUMBER, weekNumber)),
+                    style = MaterialTheme.typography.bodyMedium, color = muted)
             }
             TaktIconButton(Icons.Outlined.Settings, t(UiKey.TEXT_SETTINGS), onClick = onOpenSettings)
         }
         Spacer(Modifier.height(16.dp))
-        key(today) { HomeWeekStrip(selected = selectedDate, onSelect = { selectedDate = it }) }
+        key(today, weekStripReset) { HomeWeekStrip(selected = selectedDate, onSelect = { selectedDate = it }) }
         Spacer(Modifier.height(22.dp))
         if (courses.isEmpty()) {
             SectionCard {
