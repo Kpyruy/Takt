@@ -1437,6 +1437,8 @@ object UiKey {
     const val FORMAT_MIN_VALUE_PTS = "format.min_value_pts"
     const val FORMAT_REQUIRED_FOR_EXAMVALUE_BC3F4853 = "format.required_for_examvalue_bc3f4853"
     const val FORMAT_VALUE_WEEK = "format.value_week"
+    const val FORMAT_HOME_WEEK_NUMBER = "format.home_week_number"
+    const val TEXT_HOME_RETURN_TO_TODAY = "text.home_return_to_today"
     const val FORMAT_COMPLETE_VALUE = "format.complete_value"
     const val FORMAT_ACTIVE_VALUE = "format.active_value"
     const val FORMAT_ROOM_VALUE = "format.room_value"
