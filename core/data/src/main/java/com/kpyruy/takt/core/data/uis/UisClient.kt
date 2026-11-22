@@ -1,5 +1,7 @@
 package com.kpyruy.takt.core.data.uis
 
+import android.os.Build
+import android.os.Trace
 import java.io.IOException
 import java.net.UnknownHostException
 import java.net.SocketTimeoutException
@@ -20,6 +22,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.time.LocalDate
@@ -340,7 +343,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
             activeCall.set(call)
             if (cancelled.get() || closed.get()) call.cancel()
             checkTransferActive()
-            call.execute().use { response ->
+            call.measureResponse("documentDownload") { response ->
                 if (response.code in listOf(301, 302, 303, 307, 308)) {
                     val next = url.resolve(response.header("Location") ?: error("Missing redirect")) ?: error("Invalid redirect")
                     if (sameOrigin(next) && next.encodedPath in setOf("/system/login.pl", "/auth/system/login.pl"))
@@ -425,10 +428,10 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         val call = http.newCall(request)
         activeCall.set(call)
         if (closed.get() || operationCancellation?.get() == true) call.cancel()
-        return call.execute().use { response ->
+        return call.measureResponse("teacherPhoto") { response ->
             if (!response.isSuccessful || response.header("Content-Type")?.substringBefore(';') !in
-                setOf("image/jpeg", "image/png", "image/webp", "image/gif")) return@use null
-            val source = response.body?.source() ?: return@use null
+                setOf("image/jpeg", "image/png", "image/webp", "image/gif")) return@measureResponse null
+            val source = response.body?.source() ?: return@measureResponse null
             source.request(350_001)
             if (source.buffer.size > 350_000) null else source.readByteArray()
         }
@@ -592,7 +595,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
             val call = http.newCall(request)
             activeCall.set(call)
             if (closed.get() || operationCancellation?.get() == true) call.cancel()
-            call.execute().use { response ->
+            call.measureResponse(request.url.routeForTiming()) { response ->
                 if (response.code in listOf(301, 302, 303)) {
                     val next = request.url.resolve(response.header("Location") ?: error("Missing redirect"))
                         ?: error("Invalid redirect")
@@ -610,6 +613,31 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
             }
         }
         throw ProtocolFailure(UisFailureReason.TOO_MANY_REDIRECTS)
+    }
+
+    // Use fixed labels even when UIS chooses a redirect destination.
+    private fun HttpUrl.routeForTiming(): String = when (encodedPath) {
+        "/system/login.pl", "/auth/system/login.pl", "/system/ajax_handler.pl" -> "signIn"
+        "/auth/studijni/studijni_povinnosti.pl" -> "studyPlan"
+        "/auth/student/moje_studium.pl" -> "studiesPortal"
+        "/auth/student/studium.pl" -> "studyDetails"
+        "/auth/student/pruchod_studiem.pl" -> "results"
+        "/auth/student/financovani.pl" -> "fees"
+        "/auth/student/vypl_stip_student.pl" -> "scholarships"
+        "/auth/student/harmonogram.pl" -> "academicCalendar"
+        "/auth/katalog/rozvrhy_view.pl" -> "timetable"
+        "/auth/katalog/syllabus.pl" -> "syllabus"
+        "/auth/lide/clovek.pl" -> "teacherProfile"
+        "/auth/dok_server/", "/auth/dok_server/index.pl" -> "documentIndex"
+        "/auth/dok_server/slozka.pl" -> "documentFolder"
+        "/auth/dok_server/dokumenty_cteni.pl" -> "documentDetails"
+        else -> "other"
+    }
+
+    private inline fun <T> Call.measureResponse(route: String, read: (Response) -> T): T {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !Trace.isEnabled()) return execute().use(read)
+        Trace.beginSection("Takt.UIS.response.$route")
+        return try { execute().use(read) } finally { Trace.endSection() }
     }
 
     private fun sameOrigin(url: HttpUrl) = url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
