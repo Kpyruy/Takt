@@ -42,6 +42,7 @@ import com.kpyruy.takt.feature.subjects.AddNoteForm
 import com.kpyruy.takt.core.data.TaktDocumentStore
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.data.UniversityAccountRepository
+import com.kpyruy.takt.core.data.supportsUisExams
 import com.kpyruy.takt.core.model.DeviceAuthenticationResult
 import com.kpyruy.takt.feature.settings.DeviceAuthenticationRequest
 import android.security.keystore.UserNotAuthenticatedException
@@ -68,16 +69,24 @@ fun CreateItemScreen(
     authenticateDevice: DeviceAuthenticationRequest? = null,
     onBack: () -> Unit,
     onSaved: () -> Unit,
+    onOpenUisSettings: () -> Unit = {},
 ) {
     // Saving may resume from a Room transaction; navigation and feedback belong on Main.
     val saves = rememberSaveAction()
     SaveErrorDialog(saves)
     val haptics = rememberTaktHaptics()
     val settings = settingsRepository.settings.collectAsState().value
-    val academicSemester = courses.firstOrNull { it.id == courseId }?.let {
+    val course = courses.firstOrNull { it.id == courseId }
+    val academicSemester = course?.let {
         settings.academicSemester(it, settings.effectiveCurrentSemester(courses))
     }
     val uisAccount = universityAccountRepository?.hasAccount?.collectAsState()?.value == true
+    if (type == CreateItemType.EXAM && uisAccount &&
+        course != null && course.supportsUisExams()
+    ) {
+        UisExamTermsScreen(course, courses, universityAccountRepository, authenticateDevice, onBack, onOpenUisSettings)
+        return
+    }
 
     Column(
         modifier = Modifier

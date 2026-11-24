@@ -6,7 +6,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -136,6 +139,8 @@ fun WeekTimetable(
                             }
                             lanes.forEach { lane ->
                                 val event = lane.event
+                                val isExam = event.isTimetableExam()
+                                val typeLabel = t(if (isExam) UiKey.TEXT_EXAM else event.lessonType.label)
                                 val width = columnWidth / lane.laneCount.toFloat()
                                 val topMinutes = event.startTime.hour * 60 + event.startTime.minute - startHour * 60
                                 val eventHeight = hourHeight * (TimetableLayout.durationMinutes(event) / 60f)
@@ -155,11 +160,12 @@ fun WeekTimetable(
                                         .alpha(if (muted) 0.6f else 1f)
                                         .testTag("week-timetable-event-${event.id}")
                                         .semantics {
-                                            contentDescription = listOfNotNull(event.title, t(event.lessonType.label),
+                                            contentDescription = listOfNotNull(event.title, typeLabel,
                                                 "${event.startTime}–${event.endTime}", event.room, status,
                                                 if (hasTest(event)) t(UiKey.TEXT_TEST) else null).joinToString(", ")
                                         }
-                                        .lessonInteraction({ onEventClick(event) }, { onEventLongClick(event) }),
+                                        .then(if (isExam) Modifier.clickable { onEventClick(event) }
+                                        else Modifier.lessonInteraction({ onEventClick(event) }, { onEventLongClick(event) })),
                                     shape = MaterialTheme.shapes.small,
                                     color = subjectColor.copy(alpha = if (muted) 0.04f else 0.1f),
                                 ) {
@@ -178,8 +184,9 @@ fun WeekTimetable(
                                             style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                         Row(verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            LessonTypeIcon(event.lessonType)
-                                            Text(t(event.lessonType.label), style = MaterialTheme.typography.labelSmall,
+                                            if (isExam) Icon(Icons.Outlined.School, null, Modifier.size(16.dp))
+                                            else LessonTypeIcon(event.lessonType)
+                                            Text(typeLabel, style = MaterialTheme.typography.labelSmall,
                                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         event.room?.let {

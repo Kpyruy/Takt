@@ -45,6 +45,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.kpyruy.takt.core.data.UisExamTerm
+import com.kpyruy.takt.core.ui.components.StatusPill
+import com.kpyruy.takt.core.ui.components.TaktPrimaryButton
+import java.time.LocalDate
 import com.kpyruy.takt.core.model.ExamEligibility
 import com.kpyruy.takt.core.model.ExamInfo
 import com.kpyruy.takt.core.model.GradeItem
@@ -75,6 +79,8 @@ internal fun CourseExamTab(
     examInfo: ExamInfo?,
     onSaveExamInfo: (ExamInfo) -> Unit,
     onAdmission: () -> Unit,
+    registeredExams: List<UisExamTerm>,
+    onOpenExamTerms: (() -> Unit)?,
 ) {
     var showEditor by remember { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf(GradeLetter.A) }
@@ -86,17 +92,35 @@ internal fun CourseExamTab(
     val needed = projection.examPointsNeeded[target]
     val threshold = gradeScale.bands.first { it.grade == target }.minimumPercentage
     val pendingOther = coursework.filterNot { it.completed }.sumOf { it.maxPoints }
+    val datedAssessments = gradeItems.filter { it.type == GradeItemType.EXAM && it.dueDate != null }
+    val today = LocalDate.now()
+    val nextAssessment = datedAssessments.filter { it.dueDate?.isBefore(today) == false }.minByOrNull { requireNotNull(it.dueDate) }
+        ?: datedAssessments.maxByOrNull { requireNotNull(it.dueDate) }
+    val scheduled = examInfo ?: nextAssessment?.let { ExamInfo(courseId, it.id, it.dueDate, null, null, null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        GlassSurface(Modifier.fillMaxWidth().clickable { showEditor = true }, shape = RoundedCornerShape(22.dp)) {
+        registeredExams.forEach { term ->
+            SectionCard {
+                StatusPill(t(UiKey.UIS_EXAM_REGISTERED))
+                Text(term.start.format(DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", TaktI18n.locale)) +
+                    term.end?.let { " – ${it.toLocalTime()}" }.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                term.room?.let { SmallText(it) }
+            }
+        }
+        if (onOpenExamTerms != null) {
+            TaktPrimaryButton(onOpenExamTerms, Modifier.fillMaxWidth()) { Text(t(UiKey.UIS_EXAM_TERMS)) }
+        }
+        if (onOpenExamTerms == null || scheduled != null) GlassSurface(
+            Modifier.fillMaxWidth().clickable { showEditor = true }, shape = RoundedCornerShape(22.dp)
+        ) {
             Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text(examInfo?.date?.dayOfMonth?.toString() ?: "—", fontSize = 49.sp, lineHeight = 54.sp, fontWeight = FontWeight.Bold)
+                    Text(scheduled?.date?.dayOfMonth?.toString() ?: "—", fontSize = 49.sp, lineHeight = 54.sp, fontWeight = FontWeight.Bold)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(examInfo?.date?.format(DateTimeFormatter.ofPattern("MMM yyyy", TaktI18n.locale))?.uppercase(TaktI18n.locale) ?: t(UiKey.TEXT_EXAM),
+                    Text(scheduled?.date?.format(DateTimeFormatter.ofPattern("MMM yyyy", TaktI18n.locale))?.uppercase(TaktI18n.locale) ?: t(UiKey.TEXT_EXAM),
                         style = MaterialTheme.typography.titleMedium)
-                    Text(listOfNotNull(examInfo?.startTime?.toString(), examInfo?.room).joinToString(" · ").ifBlank { t(UiKey.TEXT_ADD_DATE_AND_ROOM) }, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
-                    SmallText(t(uiMessage(UiKey.FORMAT_FINAL_EXAM_ATTEMPT_VALUE_OF_VALUE, examInfo?.attemptNumber ?: 1, examInfo?.maxAttempts ?: 3)))
+                    Text(listOfNotNull(scheduled?.startTime?.toString(), scheduled?.room).joinToString(" · ").ifBlank { t(UiKey.TEXT_ADD_DATE_AND_ROOM) }, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                    SmallText(t(uiMessage(UiKey.FORMAT_FINAL_EXAM_ATTEMPT_VALUE_OF_VALUE, scheduled?.attemptNumber ?: 1, scheduled?.maxAttempts ?: 3)))
                 }
                 Icon(Icons.Default.CalendarMonth, t(UiKey.TEXT_EDIT_EXAM_DATA), Modifier.size(20.dp))
             }
@@ -151,7 +175,7 @@ internal fun CourseExamTab(
     if (showEditor) {
         EditExamInfoSheet(
             courseId = courseId,
-            initial = examInfo,
+            initial = scheduled,
             gradeItems = gradeItems,
             onDismiss = { showEditor = false },
             onSave = {

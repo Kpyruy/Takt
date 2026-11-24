@@ -65,6 +65,8 @@ import com.kpyruy.takt.core.data.BackupRepository
 import com.kpyruy.takt.core.data.TaktDocumentStore
 import com.kpyruy.takt.core.data.DocumentSyncStatus
 import com.kpyruy.takt.core.data.ExamRepository
+import com.kpyruy.takt.core.data.supportsUisExams
+import com.kpyruy.takt.core.data.findCourse
 import com.kpyruy.takt.core.data.GradeRepository
 import com.kpyruy.takt.core.data.PlanningSnapshot
 import com.kpyruy.takt.core.data.ScheduleRepository
@@ -142,6 +144,7 @@ fun TaktApp(
     val saves = rememberSaveAction()
     SaveErrorDialog(saves)
     val uisAccount by universityAccountRepository.hasAccount.collectAsStateWithLifecycle()
+    val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
     val haptics = rememberTaktHaptics()
     val snackbarHostState = remember { SnackbarHostState() }
     val documentStatus by documentStore.status.collectAsStateWithLifecycle()
@@ -340,6 +343,8 @@ fun TaktApp(
             composable(Destination.CALENDAR.route) {
                 CalendarScreen(
                     planningSnapshot = planningSnapshot,
+                    registeredExams = examRegistrations,
+                    onOpenExam = { courseId -> navController.navigate("subject/${Uri.encode(courseId)}?tab=exam") },
                     studyContentRepository = studyContentRepository,
                     onOpenCourse = ::openCourse,
                     onOpenAssessment = { item ->
@@ -418,6 +423,10 @@ fun TaktApp(
                     documentStore = documentStore,
                     uisManaged = uisAccount,
                     courseId = resolvedId,
+                    registeredExams = examRegistrations.filter { it.findCourse(courses)?.id == resolvedId },
+                    onOpenExamTerms = if (uisAccount && resolvedCourse?.supportsUisExams() == true) {
+                        { startCreate(CreateItemType.EXAM, resolvedId) }
+                    } else null,
                     teachingRepository = universityAccountRepository.teachingRepository,
                     courseDocumentsRepository = universityAccountRepository.courseDocumentsRepository,
                     authenticateTeaching = authenticateDevice,
@@ -469,6 +478,7 @@ fun TaktApp(
                         documentStore = documentStore,
                         universityAccountRepository = universityAccountRepository,
                         authenticateDevice = authenticateDevice,
+                        onOpenUisSettings = { settingsEntryPage = null; navController.navigate(SETTINGS_ROUTE) },
                         onBack = {
                             pendingCreateDraft = null
                             navController.popBackStack()

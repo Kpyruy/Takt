@@ -109,6 +109,31 @@ class CalendarPolishTest {
         }
     }
 
+    @Test fun examDateEnteredOnSubjectAppearsInDayAndMonthWithoutGradeItem() {
+        val data = (compose.activity.application as TaktApplication).dataContainer
+        val today = LocalDate.now()
+        val courseId = runBlocking { data.studyPlanRepository.observeCourses().first().first().id }
+        val previous = runBlocking { data.examRepository.observeExamInfo(courseId).first() }
+        try {
+            runBlocking {
+                data.examRepository.upsertExamInfo(ExamInfo(courseId, null, today,
+                    LocalTime.of(13, 0), LocalTime.of(14, 0), "Exam room"))
+            }
+            compose.onNodeWithText("Календар").performClick()
+            val exam = compose.onNodeWithTag("calendar-exam-$courseId")
+            exam.assertTextContains("13:00–14:00", substring = true)
+            exam.assertTextContains("Exam room", substring = true)
+            compose.onNodeWithTag("calendar-view-month").performClick()
+            compose.onNodeWithTag("month-marker-exam-${today.toEpochDay()}", useUnmergedTree = true).assertExists()
+            exam.assertExists()
+        } finally {
+            runBlocking {
+                if (previous == null) data.database.examDao().deleteExamInfo(courseId)
+                else data.examRepository.upsertExamInfo(previous)
+            }
+        }
+    }
+
     @Test fun homePeriodSelectionSurvivesLeavingHomeAndProgressHasNoNearestStep() {
         val data = (compose.activity.application as TaktApplication).dataContainer
         try {

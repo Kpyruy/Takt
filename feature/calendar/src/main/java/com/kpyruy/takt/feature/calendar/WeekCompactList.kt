@@ -52,6 +52,7 @@ fun WeekCompactList(
     onSelectDate: (LocalDate) -> Unit,
     onEventClick: (ResolvedScheduleEvent) -> Unit,
     onEventLongClick: (ResolvedScheduleEvent) -> Unit,
+    examContent: @Composable (LocalDate) -> Unit = {},
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -68,6 +69,7 @@ fun WeekCompactList(
                     Text(date.format(dayDate), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                examContent(date)
                 TaktSurface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 7.dp),

@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.model.GradeItem
@@ -34,23 +35,45 @@ internal fun CalendarAssessmentStrip(item: GradeItem, courseTitle: String, onCli
         GradeItemType.EXAM -> Icons.Outlined.School
         else -> Icons.Outlined.Assignment
     }
-    val subjectColor = taktSubjectColor(item.courseId)
+    CalendarWorkStrip(item.courseId, "calendar-assessment-${item.id}", item.title,
+        "${t(item.type.label)} · $courseTitle", icon,
+        if (item.completed) "${item.earnedPoints.pointLabel()}/${item.maxPoints.pointLabel()}"
+        else t(uiMessage(UiKey.FORMAT_UP_TO_VALUE_PTS, item.maxPoints.pointLabel())), onClick)
+}
+
+@Composable
+internal fun CalendarExamStrip(exam: CalendarExam, courseTitle: String, onClick: () -> Unit) {
+    val time = exam.start?.let { start -> exam.end?.let { "$start–$it" } ?: start.toString() }
+    CalendarWorkStrip(exam.courseId, "calendar-exam-${exam.id}", courseTitle,
+        listOfNotNull(t(UiKey.TEXT_EXAM), time, exam.room).joinToString(" · "),
+        Icons.Outlined.School, null, onClick)
+}
+
+@Composable
+private fun CalendarWorkStrip(
+    courseId: String,
+    tag: String,
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    trailing: String?,
+    onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().testTag("calendar-assessment-${item.id}"),
+        modifier = Modifier.fillMaxWidth().testTag(tag),
         shape = RoundedCornerShape(13.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            Icon(icon, contentDescription = null, tint = subjectColor)
+            Icon(icon, contentDescription = null, tint = taktSubjectColor(courseId))
             Column(Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.titleSmall)
-                Text("${t(item.type.label)} · $courseTitle", style = MaterialTheme.typography.bodySmall,
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(if (item.completed) "${item.earnedPoints.pointLabel()}/${item.maxPoints.pointLabel()}" else t(uiMessage(UiKey.FORMAT_UP_TO_VALUE_PTS, item.maxPoints.pointLabel())),
-                style = MaterialTheme.typography.labelSmall,
+            if (trailing != null) Text(trailing, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

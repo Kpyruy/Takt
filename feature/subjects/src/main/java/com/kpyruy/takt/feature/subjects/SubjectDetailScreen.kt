@@ -69,6 +69,7 @@ import com.kpyruy.takt.core.model.CourseGradingType
 import com.kpyruy.takt.core.model.CourseNote
 import com.kpyruy.takt.core.model.ExamEligibilityCalculator
 import com.kpyruy.takt.core.model.GradeItem
+import com.kpyruy.takt.core.data.UisExamTerm
 import com.kpyruy.takt.core.model.GradeScale
 import com.kpyruy.takt.core.model.StudyTask
 import com.kpyruy.takt.core.ui.components.ScreenHeader
@@ -102,6 +103,8 @@ fun SubjectDetailScreen(
     authenticateTeaching: (String, (com.kpyruy.takt.core.model.DeviceAuthenticationResult) -> Unit) -> Unit = { _, reply -> reply(com.kpyruy.takt.core.model.DeviceAuthenticationResult.ERROR) },
     onOpenUisSettings: () -> Unit = {},
     onOpenDocumentSettings: () -> Unit = onOpenUisSettings,
+    registeredExams: List<UisExamTerm> = emptyList(),
+    onOpenExamTerms: (() -> Unit)? = null,
 ) {
     val documentFolderState by documentStore.status.collectAsStateWithLifecycle()
     val documentAccountGeneration by (courseDocumentsRepository?.accountGeneration ?: remember { kotlinx.coroutines.flow.MutableStateFlow(0L) }).collectAsStateWithLifecycle()
@@ -170,7 +173,7 @@ fun SubjectDetailScreen(
         settings.academicSemester(item, settings.effectiveCurrentSemester(allCourses))
     ]
     val showFinalGrade = examPeriod?.containsExamDate(today) == true
-    val tabs = if (item.gradingType != CourseGradingType.PASS_FAIL) {
+    val tabs = if (item.gradingType != CourseGradingType.PASS_FAIL || registeredExams.isNotEmpty()) {
         listOf("overview", "tasks", "exam", "notes")
     } else {
         listOf("overview", "tasks", "notes")
@@ -275,6 +278,8 @@ fun SubjectDetailScreen(
                     tasks = tasks,
                     eligibility = eligibility,
                     examInfo = examInfo,
+                    registeredExams = registeredExams,
+                    onOpenExamTerms = onOpenExamTerms,
                     onAdmission = { selectedTab = "tasks" },
                     onSaveExamInfo = { info ->
                         saves.queue {

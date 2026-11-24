@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.data.AppSettingsRepository
+import com.kpyruy.takt.core.data.UisExamTerm
 import com.kpyruy.takt.core.data.GradeRepository
 import com.kpyruy.takt.core.data.ScheduleRepository
 import com.kpyruy.takt.core.data.StudyContentRepository
@@ -105,6 +106,8 @@ fun CalendarScreen(
     onEventLongClick: (ResolvedScheduleEvent) -> Unit,
     guidedViewMode: Int? = null,
     guidedWeekLayout: WeekLayout? = null,
+    registeredExams: List<UisExamTerm> = emptyList(),
+    onOpenExam: (String) -> Unit = onOpenCourse,
 ) {
     val current by planningSnapshot.collectAsStateWithLifecycle()
     val planning = current ?: return
@@ -143,6 +146,15 @@ fun CalendarScreen(
     val week = selectedDate.get(WeekFields.ISO.weekOfWeekBasedYear())
     val parity = settings.effectiveParity(selectedDate)
     val courseTitles = remember(courses) { courses.associate { it.id to it.title } }
+    val examsByDate = remember(planning.examInfos, registeredExams, courses) {
+        calendarExams(planning.examInfos, registeredExams, courses).groupBy { it.date }
+    }
+    val timetableExamsByDate = remember(examsByDate, courseTitles) {
+        examsByDate.mapValues { (_, exams) -> exams.mapNotNull { it.timetableBlock(courseTitles.getValue(it.courseId)) } }
+    }
+    val datedExamLinks = remember(examsByDate) {
+        examsByDate.values.flatten().mapNotNull { exam -> exam.gradeItemId?.let { it to exam.date } }.toSet()
+    }
     val currentSemester = settings.effectiveCurrentSemester(courses)
     val courseSemesters = remember(courses, currentSemester) {
         courses.associate { it.id to settings.academicSemester(it, currentSemester) }
@@ -188,8 +200,8 @@ fun CalendarScreen(
             .filter { it.dueDate != null }.groupBy { it.dueDate }
     }
     val allTasksByDate = remember(tasks) { tasks.filter { it.dueDate != null }.groupBy { it.dueDate } }
-    val assessmentsByDate = remember(assessments) {
-        assessments.filter { it.dueDate != null }.groupBy { it.dueDate }
+    val assessmentsByDate = remember(assessments, datedExamLinks) {
+        assessments.filter { it.dueDate != null && (it.id to it.dueDate) !in datedExamLinks }.groupBy { it.dueDate }
     }
     fun eventsForDate(date: LocalDate): List<ResolvedScheduleEvent> = eventsByDate[date] ?: resolveEvents(date)
     fun hasTest(event: ResolvedScheduleEvent): Boolean =
@@ -291,6 +303,8 @@ fun CalendarScreen(
                         events = eventsForDate(selectedDate),
                         deadlines = pendingTasksByDate[selectedDate].orEmpty(),
                         assessments = assessmentsByDate[selectedDate].orEmpty(),
+                        exams = examsByDate[selectedDate].orEmpty(),
+                        onOpenExam = onOpenExam,
                         courseTitles = courseTitles,
                         today = today,
                         settings = settings,
@@ -313,11 +327,15 @@ fun CalendarScreen(
                         initiallyVisibleDate = selectedDate,
                             dates = dates,
                             clock = clock,
-                            eventsForDate = ::eventsForDate,
+                            eventsForDate = { date -> eventsForDate(date) + timetableExamsByDate[date].orEmpty() },
                             assessmentCountForDate = { date -> pendingTasksByDate[date].orEmpty().size +
-                                assessmentsByDate[date].orEmpty().size },
-                            hasTest = ::hasTest,
-                            onEventClick = { event -> event.courseId?.let(onOpenCourse) ?: onEventLongClick(event) },
+                                assessmentsByDate[date].orEmpty().size + examsByDate[date].orEmpty().size -
+                                timetableExamsByDate[date].orEmpty().size },
+                            hasTest = { event -> !event.isTimetableExam() && hasTest(event) },
+                            onEventClick = { event ->
+                                if (event.isTimetableExam()) event.courseId?.let(onOpenExam)
+                                else event.courseId?.let(onOpenCourse) ?: onEventLongClick(event)
+                            },
                             onEventLongClick = onEventLongClick,
                             onSelectDate = {
                                 selectDate(it)
@@ -331,6 +349,11 @@ fun CalendarScreen(
                             workCountForDate = { date -> pendingTasksByDate[date].orEmpty().size +
                                 assessmentsByDate[date].orEmpty().size },
                             hasTest = ::hasTest,
+                            examContent = { date ->
+                                examsByDate[date].orEmpty().forEach { exam ->
+                                    CalendarExamStrip(exam, courseTitles.getValue(exam.courseId)) { onOpenExam(exam.courseId) }
+                                }
+                            },
                             onSelectDate = {
                                 selectDate(it)
                                 viewMode = CalendarViewMode.DAY
@@ -351,10 +374,12 @@ fun CalendarScreen(
                             days = monthDays,
                             selectedDate = selectedDate,
                             today = today,
-                            markersForDate = { date -> CalendarDayMarkers.from(
-                                eventsForDate(date), allTasksByDate[date].orEmpty(),
-                                assessmentsByDate[date].orEmpty(),
-                            ) },
+                            markersForDate = { date ->
+                                val markers = CalendarDayMarkers.from(
+                                    eventsForDate(date), allTasksByDate[date].orEmpty(), assessmentsByDate[date].orEmpty(),
+                                )
+                                markers.copy(exams = markers.exams || date in examsByDate)
+                            },
                             lessonsAreMuted = { date -> eventsForDate(date).let { events ->
                                 events.isNotEmpty() && events.all { it.isVisuallyMuted(clock) }
                             } },
@@ -365,6 +390,10 @@ fun CalendarScreen(
                             selectedDate.format(selectedDateFormatter).replaceFirstChar { it.uppercase() },
                             style = MaterialTheme.typography.titleMedium,
                         )
+
+                        examsByDate[selectedDate].orEmpty().forEach { exam ->
+                            CalendarExamStrip(exam, courseTitles.getValue(exam.courseId)) { onOpenExam(exam.courseId) }
+                        }
 
                         val deadlines = pendingTasksByDate[selectedDate].orEmpty()
                         val datedAssessments = assessmentsByDate[selectedDate].orEmpty()
@@ -418,6 +447,8 @@ private fun SelectedDayAgenda(
     events: List<ResolvedScheduleEvent>,
     deadlines: List<com.kpyruy.takt.core.model.StudyTask>,
     assessments: List<GradeItem>,
+    exams: List<CalendarExam>,
+    onOpenExam: (String) -> Unit,
     courseTitles: Map<String, String>,
     today: LocalDate,
     settings: AppSettings,
@@ -435,6 +466,9 @@ private fun SelectedDayAgenda(
             deadlines.forEach { task ->
                 CalendarDeadlineStrip(task = task, onCompletedChange = { onDeadlineCompleted(task, it) })
             }
+        }
+        exams.forEach { exam ->
+            CalendarExamStrip(exam, courseTitles.getValue(exam.courseId)) { onOpenExam(exam.courseId) }
         }
         assessments.forEach { item ->
             CalendarAssessmentStrip(
