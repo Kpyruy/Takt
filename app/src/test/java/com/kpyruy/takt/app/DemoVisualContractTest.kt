@@ -1,6 +1,7 @@
 package com.kpyruy.takt.app
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,9 +21,9 @@ class DemoVisualContractTest {
         assertTrue("Demo theme switching must update system bars", demo.contains("TaktSystemBars(window)"))
     }
 
-    @Test fun demoBannerDoesNotOverlapAndroidStatusBar() {
+    @Test fun demoOpensWithoutABanner() {
         val demo = source("app/src/main/java/com/kpyruy/takt/app/DemoTaktScreen.kt")
-        assertTrue("Banner must respect system status bar insets", demo.contains("statusBarsPadding()"))
+        assertFalse("Demo must open without a banner", demo.contains("R.string.demo_banner"))
     }
 
     @Test fun studyScreenMustHideUISLoginPromptInDemo() {

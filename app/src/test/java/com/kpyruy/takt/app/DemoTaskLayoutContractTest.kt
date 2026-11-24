@@ -11,9 +11,9 @@ class DemoTaskLayoutContractTest {
         .first { File(it, "settings.gradle.kts").isFile }
     private fun read(path: String) = File(root, path).readText()
 
-    @Test fun demoDoesNotApplyStatusBarInsetsTwice() {
+    @Test fun demoUsesStandardScaffoldInsets() {
         val src = read("app/src/main/java/com/kpyruy/takt/app/TaktApp.kt")
-        assertTrue(src.contains("contentWindowInsets = if (demoMode) WindowInsets(0, 0, 0, 0)"))
+        assertFalse(src.contains("contentWindowInsets = if (demoMode)"))
     }
 
     @Test fun taskCardHasOnlyOneFlatSurfaceAndNoExtraGlassGradient() {

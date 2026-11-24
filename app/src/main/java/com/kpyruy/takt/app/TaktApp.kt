@@ -19,8 +19,6 @@ import com.kpyruy.takt.core.ui.motion.TaktMotion
 import com.kpyruy.takt.core.model.ResolvedScheduleEvent
 import com.kpyruy.takt.feature.calendar.ScheduleEventEditor
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -295,8 +293,6 @@ fun TaktApp(
                 TaktFloatingAddFab(selected = addSelected) { showGlobalAdd = true }
         },
         containerColor = Color.Transparent,
-        // The demo banner already consumes status-bar space; don't apply it twice.
-        contentWindowInsets = if (demoMode) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
             if (showRootNavigation) {
                 TaktBottomNavigation(
