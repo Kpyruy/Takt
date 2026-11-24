@@ -28,6 +28,33 @@ import kotlin.coroutines.suspendCoroutine
 
 /** Real restore, settings and authenticated import boundary; only HTTPS responses are synthetic. */
 class UisRestoredSemesterTest {
+    @Test fun offlineRestoreResolvesCurrentStudyBeforeRetakesAndIgnoresViewedArchive() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = "offline-semester-${System.nanoTime()}"
+        val settings = SharedPreferencesAppSettingsRepository(context, preferences)
+        val database = Room.inMemoryDatabaseBuilder(context, TaktDatabase::class.java).build()
+        try {
+            val backup = RoomBackupRepository(database, settings)
+            val studyPlan = RoomStudyPlanRepository(database, settings)
+            backup.importJson(BackupPayloadCodec.encode(BackupPayload(
+                courses = listOf(BackupCourse("retake", "RETAKE", "Retake", 5, 5, "enrolled", "COMPULSORY")),
+                studentHub = BackupStudentHub(studies = listOf(
+                    BackupStudentStudy("101", "Current", active = true, currentSemester = 3),
+                    BackupStudentStudy("102", "Archive", active = false, currentSemester = 7),
+                ), currentStudyId = "101", viewedStudyId = "102"),
+            )))
+            val persisted = settings.settings.value
+            assertNull(persisted.uisCurrentSemester)
+            val cached = RoomStudentHubStore(database).read()
+            val courses = studyPlan.observeCourses().first()
+            assertEquals(5, persisted.effectiveCurrentSemester(courses))
+            assertEquals(3, persisted.withCachedStudySemester(cached, false).effectiveCurrentSemester(courses))
+        } finally {
+            database.close()
+            context.deleteSharedPreferences(preferences)
+        }
+    }
+
     @Test fun restoreBeforeUisImportKeepsDetectedSemesterWhenResultsFail() = runBlocking {
         verifyPostLogin(alreadyImported = false)
     }

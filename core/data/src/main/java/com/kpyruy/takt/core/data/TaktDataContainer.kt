@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -48,7 +49,8 @@ class TaktDataContainer(context: Context) {
         )
         .build()
 
-    val settingsRepository: AppSettingsRepository = SharedPreferencesAppSettingsRepository(context)
+    private val savedSettings = SharedPreferencesAppSettingsRepository(context)
+    val settingsRepository: AppSettingsRepository = savedSettings
     val studyPlanRepository: StudyPlanRepository = RoomStudyPlanRepository(database, settingsRepository)
     val scheduleRepository: ScheduleRepository = RoomScheduleRepository(database)
     val gradeRepository: GradeRepository = RoomGradeRepository(database)
@@ -79,26 +81,26 @@ class TaktDataContainer(context: Context) {
         exceptions = scheduleRepository.observeExceptions().first(),
         tasks = studyContentRepository.observeAllTasks().first(),
         assessments = gradeRepository.observeAllItems().first(),
-        settings = settingsRepository.settings.value,
+        settings = savedSettings.settings.value.withCachedStudySemester(
+            universityAccountRepository.studentHubRepository.readCachedSnapshot(),
+            universityAccountRepository.hasAccount.value,
+        ),
         examInfos = examRepository.observeAllExamInfo().first(),
     ) }
 
     /** Wait for the shared first frame to catch up after an onboarding restore. */
     suspend fun awaitRestoredPlanning() {
-        val expected = PlanningSnapshot(
-            courses = studyPlanRepository.observeCourses().first(),
-            absences = scheduleRepository.observeAbsences().first(),
-            rules = scheduleRepository.observeRules().first(),
-            oneOffEvents = scheduleRepository.observeOneOffEvents().first(),
-            exceptions = scheduleRepository.observeExceptions().first(),
-            tasks = studyContentRepository.observeAllTasks().first(),
-            assessments = gradeRepository.observeAllItems().first(),
-            settings = settingsRepository.settings.first(),
-            examInfos = examRepository.observeAllExamInfo().first(),
-        )
+        val expected = readPlanningSnapshot()
         withTimeoutOrNull(5_000L) { planningSnapshot.first { it == expected } }
     }
     val documentStore = TaktDocumentStore(context.applicationContext, database, backupRepository, settingsRepository)
     val firstRunRepository = FirstRunRepository(context.applicationContext, this)
-    init { scope.launch { runCatching { backupRepository.recoverPendingRestore() } } }
+    init {
+        scope.launch { runCatching { backupRepository.recoverPendingRestore() } }
+        scope.launch {
+            combine(universityAccountRepository.studentHubRepository.state, universityAccountRepository.hasAccount) { hub, linked ->
+                hub.snapshot to linked
+            }.collect { (snapshot, linked) -> savedSettings.updateCachedStudySemester(snapshot, linked) }
+        }
+    }
 }

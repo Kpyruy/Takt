@@ -8,6 +8,20 @@ import org.junit.Test
 class AppSettingsTest {
     private val oddDate = LocalDate.of(2026, 9, 21)
 
+    @Test fun restoredActiveStudySemesterPrecedesRetakesAndRespectsManualOfflineSelection() {
+        val retake = Course("retake", "RET", "Retake", 5, 5, CourseStatus.ENROLLED)
+        val hub = StudentHubSnapshot(studies = listOf(
+            StudentStudy("current", "Current", active = true, currentSemester = 3),
+            StudentStudy("archive", "Archive", active = false, currentSemester = 7),
+        ), currentStudyId = "current", viewedStudyId = "archive")
+        assertEquals(3, AppSettings().withCachedStudySemester(hub, false).effectiveCurrentSemester(listOf(retake)))
+        val manual = AppSettings(currentSemester = 5)
+        assertEquals(5, manual.withCachedStudySemester(hub, false).effectiveCurrentSemester(listOf(retake)))
+        assertEquals(3, manual.withCachedStudySemester(hub, true).effectiveCurrentSemester(listOf(retake)))
+        assertEquals(4, AppSettings(uisCurrentSemester = 4).withCachedStudySemester(hub, true)
+            .effectiveCurrentSemester(listOf(retake)))
+    }
+
     @Test
     fun automaticParity_usesIsoCalendarWeek() {
         val settings = AppSettings()

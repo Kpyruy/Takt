@@ -114,6 +114,9 @@ data class AppSettings(
     /** App-private imported file name; never a picker URI or a portable backup field. */
     val customWallpaper: String? = null,
     val addButtonPlacement: AddButtonPlacement = AddButtonPlacement.CENTER,
+    /** Derived from the cached active study, separate from saved semester selections. */
+    val cachedStudySemester: Int? = null,
+    val preferCachedStudySemester: Boolean = false,
 ) {
     val selectedCustomTheme: CustomColorTheme?
         get() = customThemes.firstOrNull { it.id == selectedCustomThemeId }?.normalizedOrNull()
@@ -146,11 +149,18 @@ data class AppSettings(
     }
     fun effectiveCurrentSemester(courses: List<Course>): Int? =
         uisCurrentSemester
+            ?: cachedStudySemester?.takeIf { preferCachedStudySemester }
             ?: currentSemester?.takeIf { selected -> courses.any { it.semester == selected } }
+            ?: cachedStudySemester
             ?: courses.filter { it.status == CourseStatus.ENROLLED }.maxOfOrNull { it.semester }
             ?: courses.filter { it.status != CourseStatus.FULFILLED && it.status != CourseStatus.NOT_NEEDED }
                 .minOfOrNull { it.semester }
             ?: courses.maxOfOrNull { it.semester }
+
+    fun withCachedStudySemester(snapshot: StudentHubSnapshot?, uisManaged: Boolean): AppSettings {
+        val cached = snapshot?.currentStudy()?.takeIf { it.active }?.currentSemester
+        return copy(cachedStudySemester = cached, preferCachedStudySemester = cached != null && uisManaged)
+    }
 
     fun academicSemester(course: Course, current: Int?): Int =
         if (course.status == CourseStatus.ENROLLED) current ?: course.semester else course.semester

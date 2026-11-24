@@ -39,8 +39,9 @@ fun StudentStudy.outstandingFees(): Map<String, Long>? {
     }
     return totals
 }
+fun StudentHubSnapshot.currentStudy(): StudentStudy? = studies.firstOrNull { it.id == currentStudyId }
 fun StudentHubSnapshot.viewedStudy(): StudentStudy? = studies.firstOrNull { it.id == viewedStudyId }
-    ?: studies.firstOrNull { it.id == currentStudyId } ?: studies.firstOrNull()
+    ?: currentStudy() ?: studies.firstOrNull()
 fun StudentHubSnapshot.withViewedStudy(id: String): StudentHubSnapshot {
     require(studies.any { it.id == id })
     return copy(viewedStudyId = id)

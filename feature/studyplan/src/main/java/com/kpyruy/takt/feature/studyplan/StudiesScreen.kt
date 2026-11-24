@@ -138,8 +138,8 @@ fun StudiesContent(
     }
     val currentSemester = when {
         archived -> study?.currentSemester
-        uisManaged -> settings.uisCurrentSemester ?: study?.currentSemester
-        else -> settings.effectiveCurrentSemester(courses) ?: study?.currentSemester
+        else -> (if (snapshot == null) settings else settings.withCachedStudySemester(snapshot, uisManaged))
+            .effectiveCurrentSemester(courses)
     }
     var tab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
     var filter by rememberSaveable(initialProgressFilter) { mutableIntStateOf(initialProgressFilter) }

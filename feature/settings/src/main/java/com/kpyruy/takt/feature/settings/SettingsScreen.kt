@@ -259,9 +259,10 @@ fun SettingsScreen(
         return
     }
     if (showPeriods) {
+        val currentSemester = settings.effectiveCurrentSemester(courses)
         SemesterPeriodsPage(
-            semesters = (courses.map { it.semester } + settings.semesterPeriods.keys).distinct().sorted(),
-            currentSemester = settings.effectiveCurrentSemester(courses),
+            semesters = (courses.map { it.semester } + settings.semesterPeriods.keys + listOfNotNull(currentSemester)).distinct().sorted(),
+            currentSemester = currentSemester,
             settings = settings,
             onBack = { showPeriods = false },
             onSave = { periods -> settingsRepository.setSemesterPeriods(periods) },

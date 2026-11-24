@@ -14,6 +14,7 @@ import com.kpyruy.takt.core.model.ThemeFamily
 import com.kpyruy.takt.core.model.WeekLayout
 import com.kpyruy.takt.core.model.HomeWorkFilter
 import com.kpyruy.takt.core.model.SemesterPeriod
+import com.kpyruy.takt.core.model.StudentHubSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -125,6 +126,10 @@ class SharedPreferencesAppSettingsRepository(
         state.value = state.value.copy(uisCurrentSemester = semester)
     }
 
+    internal fun updateCachedStudySemester(snapshot: StudentHubSnapshot?, linked: Boolean) = synchronized(writer) {
+        state.value = state.value.withCachedStudySemester(snapshot, linked)
+    }
+
     override fun beginBackupRestore(): BackupSettingsLease = synchronized(writer) {
         check(!restoring) { "Backup restore is already in progress" }
         restoring = true
@@ -132,7 +137,8 @@ class SharedPreferencesAppSettingsRepository(
             override val before = state.value
             override fun persist(settings: AppSettings) = synchronized(writer) { writeAll(settings) }
             override fun publishAndRelease() = synchronized(writer) {
-                var loaded = read()
+                var loaded = read().copy(cachedStudySemester = state.value.cachedStudySemester,
+                    preferCachedStudySemester = state.value.preferCachedStudySemester)
                 if (pendingUis) {
                     val queued = pendingUisValue
                     check(preferences.edit().apply {

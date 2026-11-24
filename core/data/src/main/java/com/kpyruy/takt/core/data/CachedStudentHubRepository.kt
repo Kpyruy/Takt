@@ -26,6 +26,7 @@ class CachedStudentHubRepository(
     private val requests=Mutex()
     private var retryJob: Job? = null
     private fun accepted(value:StudentHubSnapshot?)=value?.takeIf { !hasAccount() || ownerKey()!=null && it.ownerKey==ownerKey() }
+    internal suspend fun readCachedSnapshot(): StudentHubSnapshot? = accepted(store.read())
     init { scope.launch {
         try { store.snapshots.collect { current -> mutable.value=mutable.value.copy(snapshot=accepted(current)) } }
         catch(cancelled:CancellationException){throw cancelled}
