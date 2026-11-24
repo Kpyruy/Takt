@@ -1455,7 +1455,7 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.FORMAT_MIN_VALUE_PTS to LocalizedText(" · min. __ARG0__ pts", " · мін. __ARG0__ б.", " · min. __ARG0__ bodov"),
     UiKey.FORMAT_REQUIRED_FOR_EXAMVALUE_BC3F4853 to LocalizedText("Required for exam__ARG0__", "Для допуску__ARG0__", "Potrebné na skúšku__ARG0__"),
     UiKey.FORMAT_VALUE_WEEK to LocalizedText(" · __ARG0__ week", " · __ARG0__ тиждень", " · __ARG0__ týždeň"),
-    UiKey.FORMAT_HOME_WEEK_NUMBER to LocalizedText("Week __ARG0__", "Тиждень __ARG0__", "Týždeň __ARG0__"),
+    UiKey.FORMAT_HOME_WEEK_NUMBER to LocalizedText("Teaching week __ARG0__", "Навчальний тиждень __ARG0__", "Týždeň výučby __ARG0__"),
     UiKey.TEXT_HOME_RETURN_TO_TODAY to LocalizedText("Return to today", "Повернутися до сьогодні", "Späť na dnes"),
     UiKey.FORMAT_COMPLETE_VALUE to LocalizedText("Complete: __ARG0__", "Завершити: __ARG0__", "Dokončiť: __ARG0__"),
     UiKey.FORMAT_ACTIVE_VALUE to LocalizedText("Active · __ARG0__", "Активні · __ARG0__", "Aktívne · __ARG0__"),

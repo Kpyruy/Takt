@@ -22,6 +22,17 @@ data class TeachingWeekOptions(
 /** Week 1 is the calendar week containing the saved study start, clipped to study dates.
  * Academic numbering never replaces the schedule's ISO/configured parity. */
 object TeachingWeekSchedule {
+    fun weekNumber(period: SemesterPeriod?, date: LocalDate): Int? {
+        val start = period?.studyStart ?: return null
+        val end = period.studyEnd ?: return null
+        return if (date in start..end) weekNumberSince(start, date) else null
+    }
+
+    private fun firstMonday(start: LocalDate): LocalDate = start.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+    private fun weekNumberSince(start: LocalDate, date: LocalDate): Int =
+        ChronoUnit.WEEKS.between(firstMonday(start), date).toInt() + 1
+
     fun resolve(
         period: SemesterPeriod?,
         courseId: String,
@@ -36,8 +47,8 @@ object TeachingWeekSchedule {
         }
         val courseRules = rules.filter { it.courseId == courseId }
         if (courseRules.isEmpty()) return TeachingWeekOptions(setupIssue = TeachingWeekSetupIssue.COURSE_SCHEDULE)
-        val firstMonday = start.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val count = (ChronoUnit.DAYS.between(firstMonday, end) / 7 + 1).toInt()
+        val firstMonday = firstMonday(start)
+        val count = weekNumberSince(start, end)
         val weeks = (0 until count).map { index ->
             val monday = firstMonday.plusWeeks(index.toLong())
             val weekStart = maxOf(start, monday)

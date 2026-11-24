@@ -67,7 +67,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
-import java.time.temporal.WeekFields
+import com.kpyruy.takt.core.model.TeachingWeekSchedule
 import java.util.Locale
 
 @Composable
@@ -134,7 +134,7 @@ fun HomeScreen(
     val locale = TaktI18n.locale
     val time = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE, d MMMM", locale) }
-    val weekNumber = selectedDate.get(WeekFields.ISO.weekOfWeekBasedYear())
+    val weekNumber = TeachingWeekSchedule.weekNumber(currentSemester?.let { settings.semesterPeriods[it] }, today)
     val returnLabel = t(UiKey.TEXT_HOME_RETURN_TO_TODAY)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
@@ -149,10 +149,13 @@ fun HomeScreen(
                     customActions = listOf(CustomAccessibilityAction(returnLabel) { returnToToday(); true })
                 },
             ) {
-                Text(selectedDate.format(dateFormat).replaceFirstChar { it.titlecase(locale) },
-                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text(t(uiMessage(UiKey.FORMAT_HOME_WEEK_NUMBER, weekNumber)),
-                    style = MaterialTheme.typography.bodyMedium, color = muted)
+                Text(t(UiKey.TEXT_TODAY), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                Text(today.format(dateFormat).replaceFirstChar { it.titlecase(locale) },
+                    style = MaterialTheme.typography.bodyLarge, color = muted)
+                if (weekNumber != null) {
+                    Text(t(uiMessage(UiKey.FORMAT_HOME_WEEK_NUMBER, weekNumber)),
+                        style = MaterialTheme.typography.bodyMedium, color = muted)
+                }
             }
             TaktIconButton(Icons.Outlined.Settings, t(UiKey.TEXT_SETTINGS), onClick = onOpenSettings)
         }

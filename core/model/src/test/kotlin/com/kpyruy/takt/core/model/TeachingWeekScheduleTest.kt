@@ -30,6 +30,12 @@ class TeachingWeekScheduleTest {
         assertEquals(listOf(start.plusDays(4)), result.weeks[0].occurrences.map { it.date })
         assertEquals(start.plusWeeks(1).plusDays(1), result.weeks[1].end)
         assertEquals(listOf(start.plusWeeks(1)), result.weeks[1].occurrences.map { it.date })
+        assertNull(TeachingWeekSchedule.weekNumber(partial, start.plusDays(1)))
+        result.weeks.forEach { week ->
+            assertEquals(week.number, TeachingWeekSchedule.weekNumber(partial, week.start))
+            assertEquals(week.number, TeachingWeekSchedule.weekNumber(partial, week.end))
+        }
+        assertNull(TeachingWeekSchedule.weekNumber(partial, start.plusWeeks(1).plusDays(2)))
     }
 
     @Test fun teachingWeekNumberDoesNotReplaceIsoParity() {
