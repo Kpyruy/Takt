@@ -26,6 +26,13 @@ android {
         manifestPlaceholders["appLabel"] = "Takt"
     }
 
+    buildTypes.create("dev") {
+        initWith(buildTypes.getByName("debug"))
+        applicationIdSuffix = ".dev"
+        manifestPlaceholders["appLabel"] = "Takt Dev"
+        matchingFallbacks += listOf("debug")
+    }
+
     buildTypes.create("glassPreview") {
         initWith(buildTypes.getByName("debug"))
         applicationIdSuffix = ".glass"
@@ -66,6 +73,13 @@ android {
             keyPassword = releaseKeyPassword
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("dev")) { variant ->
+    variant.outputs.forEach { output ->
+        output.versionName.set("0.5.0+dev")
+        output.versionCode.set(5)
     }
 }
 
