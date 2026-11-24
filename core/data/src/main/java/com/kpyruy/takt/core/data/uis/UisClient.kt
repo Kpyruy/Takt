@@ -27,6 +27,9 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.time.LocalDate
 import com.kpyruy.takt.core.model.SemesterPeriod
+import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
+import com.kpyruy.takt.core.data.UisExamTerm
+import java.time.ZoneId
 
 /** Blocking, single-session client. Used only on Dispatchers.IO; never logs request data. */
 internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".toHttpUrl()) {
@@ -190,6 +193,68 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         return study.copy(courses=courses,earnedCredits=study.earnedCredits?:plan.earnedCredits,
             requiredCredits=study.requiredCredits?:plan.requiredCredits,currentSemester=study.currentSemester?:plan.currentSemester,
             fees=fees,scholarships=scholarships,feesLoaded=true,scholarshipsLoaded=true,updatedAtEpochMillis=System.currentTimeMillis(),periodId=plan.periodId)
+    }
+
+    fun readExamTerms(): List<UisExamTerm> = examTerms(readExamList())
+
+    fun setExamRegistration(selected: UisExamTerm, register: Boolean): Pair<List<UisExamTerm>, Boolean> {
+        val sittings = readExamList()
+        val target = sittings.singleOrNull { current ->
+            current.term.id == selected.id && current.term.sourceCourseId == selected.sourceCourseId &&
+                current.term.courseCode == selected.courseCode &&
+                current.term.periodId == selected.periodId && current.term.start == selected.start &&
+                current.term.kind == selected.kind && current.term.room == selected.room
+        } ?: return examTerms(sittings) to false
+        if (target.term.registered == register) return examTerms(sittings) to true
+        if (register && !target.term.canRegister || !register && !target.term.canCancel) {
+            return examTerms(sittings) to false
+        }
+
+        val link = if (register) target.register else target.cancel
+        if (link != null) {
+            submitExamAction(link)
+        } else {
+            val form = target.registrationForm ?: return examTerms(sittings) to false
+            val page = exchange(form)
+            if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
+            val submission = UisExamParser.registrationSubmission(page.html, page.url, target)
+                ?: return examTerms(sittings) to false
+            submitExamAction(submission.url, page.url, submission.fields)
+        }
+        val updated = readExamList()
+        val confirmed = updated.any { it.term.id == target.term.id && it.term.registered } == register
+        return examTerms(updated) to confirmed
+    }
+
+    private fun submitExamAction(url: HttpUrl, referer: HttpUrl? = null, fields: List<Pair<String, String>>? = null) {
+        try {
+            exchange(url, referer = referer, repeatedFields = fields, destinationAllowed = { next ->
+                next.encodedPath in setOf(UIS_EXAM_LIST, UIS_EXAM_APPLICATION) &&
+                    next.encodedQuery.orEmpty().split(';', '&').all { part ->
+                        part.isEmpty() || part.substringBefore('=') in setOf("studium", "obdobi", "termin", "zalozka", "lang")
+                    }
+            })
+        } catch (failure: Exception) {
+            // AIS may have received the request. Read it back before reporting the result.
+            if (failure !is IOException && failure !is HttpFailure && failure !is ProtocolFailure) throw failure
+        }
+    }
+
+    private fun readExamList(): List<UisExamParser.Sitting> {
+        val (study, period) = primaryStudyContext ?: readStudyPlan().let { it.studyId to it.periodId }
+        val url = origin.resolve("$UIS_EXAM_LIST?studium=$study;obdobi=$period;zalozka=1;lang=en")!!
+        val page = exchange(url)
+        if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
+        require(page.url.encodedPath == UIS_EXAM_LIST)
+        return UisExamParser.list(page.html, page.url, study, period, LocalDate.now(ZoneId.of("Europe/Bratislava")))
+    }
+
+    private fun examTerms(sittings: List<UisExamParser.Sitting>): List<UisExamTerm> = sittings.map { sitting ->
+        if (!sitting.term.registered) return@map sitting.term
+        val details = sitting.details.newBuilder().encodedQuery(sitting.details.encodedQuery + ";lang=en").build()
+        val page = try { exchange(details) } catch (_: IOException) { return@map sitting.term }
+        if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
+        sitting.term.copy(durationMinutes = UisExamParser.duration(page.html))
     }
 
     fun readStudyResults(studyId: String, periodId: String): Map<String, UisStudyResult> {
@@ -623,6 +688,9 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         "/auth/student/studium.pl" -> "studyDetails"
         "/auth/student/pruchod_studiem.pl" -> "results"
         "/auth/student/financovani.pl" -> "fees"
+        UIS_EXAM_LIST -> "examDates"
+        UIS_EXAM_DETAILS -> "examDetails"
+        UIS_EXAM_APPLICATION -> "examRegistration"
         "/auth/student/vypl_stip_student.pl" -> "scholarships"
         "/auth/student/harmonogram.pl" -> "academicCalendar"
         "/auth/katalog/rozvrhy_view.pl" -> "timetable"

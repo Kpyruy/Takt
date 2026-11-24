@@ -3,6 +3,9 @@ package com.kpyruy.takt.core.data.uis
 import android.os.Build
 import android.os.Trace
 import com.kpyruy.takt.core.data.UniversityCredentials
+import com.kpyruy.takt.core.data.UisExamTerm
+import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
+import com.kpyruy.takt.core.data.TeachingSessionUnavailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +47,21 @@ class UisSession {
         val current = client ?: return@withOperation
         if (mutableState.value != UisResult.CONNECTED) return@withOperation
         execute(current) { current.checkSession() }
+    }
+
+    internal suspend fun readExamTerms() = examOperation("readExamTerms") { readExamTerms() }
+
+    internal suspend fun setExamRegistration(term: UisExamTerm, register: Boolean) =
+        examOperation("setExamRegistration") { setExamRegistration(term, register) }
+
+    private suspend fun <T> examOperation(name: String, action: UisClient.() -> T): T = withOperation(name) {
+        val current = client?.takeIf { mutableState.value == UisResult.CONNECTED } ?: throw TeachingSessionUnavailable()
+        try {
+            request(current) { current.action() }
+        } catch (expired: TeachingAuthenticationRequired) {
+            if (client === current) disconnect()
+            throw expired
+        }
     }
 
     internal suspend fun readStudentHubOverview(): com.kpyruy.takt.core.model.StudentHubSnapshot = withOperation("readStudentHubOverview") {

@@ -1,6 +1,9 @@
 package com.kpyruy.takt.core.data
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.model.UiKey
 import android.content.Context
@@ -96,6 +99,57 @@ class UniversityAccountRepository(
     private val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private val activeState = MutableStateFlow(preferences.contains(CIPHERTEXT))
     val hasAccount = activeState.asStateFlow()
+    private val examRegistrationsKey = "exam_registrations"
+    private val mutableExamRegistrations = MutableStateFlow(
+        if (activeState.value) runCatching {
+            Json.decodeFromString<List<UisExamTerm>>(preferences.getString(examRegistrationsKey, null) ?: "[]")
+        }.getOrDefault(emptyList()) else emptyList()
+    )
+    val examRegistrations = mutableExamRegistrations.asStateFlow()
+
+    suspend fun loadExamTerms(course: Course): List<UisExamTerm> = withAccountSession {
+        require(course.supportsUisExams())
+        ensureExamSession()
+        val terms = session.readExamTerms()
+        saveExamRegistrations(terms)
+        terms.forCourse(course)
+    }
+
+    suspend fun setExamRegistration(course: Course, term: UisExamTerm, register: Boolean): UisExamUpdate = withAccountSession {
+        require(course.supportsUisExams() && listOf(term).forCourse(course).isNotEmpty())
+        ensureExamSession()
+        val (terms, confirmed) = session.setExamRegistration(term, register)
+        saveExamRegistrations(terms)
+        UisExamUpdate(terms.forCourse(course), confirmed)
+    }
+
+    private suspend fun List<UisExamTerm>.forCourse(course: Course): List<UisExamTerm> {
+        val courses = studyPlanRepository?.observeCourses()?.first() ?: listOf(course)
+        return filter { it.findCourse(courses)?.id == course.id }
+    }
+
+    private suspend fun ensureExamSession() {
+        if (!hasAccount.value) throw TeachingAuthenticationRequired()
+        if (session.state.value == UisResult.SECOND_FACTOR) throw TeachingSessionUnavailable()
+        if (session.state.value != UisResult.CONNECTED) {
+            session.login(readAfterAuthentication() ?: throw TeachingAuthenticationRequired())
+        }
+        if (session.state.value != UisResult.CONNECTED) throw TeachingSessionUnavailable()
+    }
+
+    private suspend fun saveExamRegistrations(terms: List<UisExamTerm>) {
+        val registered = terms.filter { it.registered }.map { term ->
+            if (term.durationMinutes != null) term else term.copy(durationMinutes = mutableExamRegistrations.value
+                .firstOrNull { it.id == term.id && it.sourceCourseId == term.sourceCourseId && it.periodId == term.periodId && it.start == term.start }
+                ?.durationMinutes)
+        }
+        if (registered == mutableExamRegistrations.value) return
+        withContext(Dispatchers.IO) {
+            check(preferences.edit().putString(examRegistrationsKey, Json.encodeToString(registered)).commit())
+            mutableExamRegistrations.value = registered
+        }
+    }
+
     private val mutableInitialImportComplete = MutableStateFlow(preferences.getBoolean(INITIAL_IMPORT_DONE, false))
     val initialImportComplete = mutableInitialImportComplete.asStateFlow()
     private val mutableImportProgress = MutableStateFlow(UisImportProgress(
@@ -212,7 +266,19 @@ class UniversityAccountRepository(
     @Synchronized
     fun refreshStudentHubInBackground() {
         if (!hasAccount.value || session.state.value == UisResult.SECOND_FACTOR || studentRefreshJob?.isActive == true) return
-        studentRefreshJob = studentScope.launch { studentHubRepository.refresh() }
+        studentRefreshJob = studentScope.launch {
+            studentHubRepository.refresh()
+            try {
+                withAccountSession {
+                    ensureExamSession()
+                    saveExamRegistrations(session.readExamTerms())
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the last confirmed registrations available offline.
+            }
+        }
     }
 
     private fun studentOwnerKey(login:String)=java.security.MessageDigest.getInstance("SHA-256")
@@ -764,12 +830,13 @@ class UniversityAccountRepository(
                 studentHubRepository.clear()
                 teachingCache.clear()
                 documentsCache.clear()
-                edit.remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
+                edit.remove(examRegistrationsKey).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
                     .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY)
                 UisSyncSection.entries.forEach { edit.remove("uis_auto_last_${it.name}") }
             }
             edit.putString("student_owner_key",studentOwnerKey(cleanLogin))
             check(edit.commit()) { "Could not save UIS credentials" }
+            if (!sameAccount) mutableExamRegistrations.value = emptyList()
             if (!sameAccount) documentsCache.clear() // Publish the new owner after its durable preference commit.
             if (!sameAccount) settingsRepository?.setUisCurrentSemester(null)
             activeState.value = true
@@ -809,11 +876,12 @@ class UniversityAccountRepository(
         mutableSyncAction.value = UisSyncActionState()
         pendingSubjectByEventId = emptyMap()
         mutableLastCheckOutcome.value = null
-        check(preferences.edit().remove(CIPHERTEXT).remove(IV).remove("student_owner_key")
+        check(preferences.edit().remove(CIPHERTEXT).remove(IV).remove("student_owner_key").remove(examRegistrationsKey)
             .remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
             .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).apply {
                 UisSyncSection.entries.forEach { remove("uis_auto_last_${it.name}") }
             }.commit()) { UiKey.TEXT_COULD_NOT_REMOVE_UIS_CREDENTIALS }
+        mutableExamRegistrations.value = emptyList()
         keyStore.deleteEntry(KEY_ALIAS)
         settingsRepository?.setUisCurrentSemester(null)
         activeState.value = false

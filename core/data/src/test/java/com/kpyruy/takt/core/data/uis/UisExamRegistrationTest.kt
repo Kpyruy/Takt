@@ -1,0 +1,146 @@
+package com.kpyruy.takt.core.data.uis
+
+import com.kpyruy.takt.core.data.findCourse
+import com.kpyruy.takt.core.model.Course
+import com.kpyruy.takt.core.model.CourseStatus
+import java.time.LocalDate
+import java.time.LocalTime
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+
+class UisExamRegistrationTest {
+    private val server = MockWebServer().apply { start() }
+    private val client = UisClient(server.url("/"))
+    private val today = LocalDate.of(2099, 1, 15)
+    private val context = "studium=12;obdobi=34"
+    private val list = "$UIS_EXAM_LIST?$context;zalozka=1;lang=en"
+    private val logout = """<a href="/system/logout.pl">Logout</a>"""
+
+    @After fun close() { server.shutdown() }
+
+    @Test fun verifiesRegistrationAndCancellationWithoutSubmittingAnotherTermsAction() {
+        connect()
+        val first = row("100", "ABC_6B", "121", action = cancel("100"))
+        val second = row("200", "XYZ_6B", "235", action = register("200"))
+        val chosen = row("200", "XYZ_6B", "235", action = cancel("200"))
+        enqueue(sittings(first, second))
+        enqueue(duration)
+        val term = client.readExamTerms().single { it.id == "200" }
+        assertTrue(term.canRegister)
+        assertEquals("uis:12:237", term.findCourse(listOf(
+            Course("uis:17:235", "XYZ_6B", "Other study", 5, 1, CourseStatus.ENROLLED),
+            Course("uis:12:237", "XYZ_6B", "Correct study", 5, 1, CourseStatus.ENROLLED),
+        ))?.id)
+
+        enqueue(sittings(first, second))
+        server.enqueue(MockResponse().setResponseCode(500))
+        enqueue(sittings(first + chosen, ""))
+        enqueue(duration)
+        enqueue(duration)
+        val (afterRegister, registered) = client.setExamRegistration(term, true)
+        assertTrue(registered)
+        assertEquals(setOf("100", "200"), afterRegister.filter { it.registered }.map { it.id }.toSet())
+        assertEquals(LocalTime.of(10, 0), afterRegister.single { it.id == "200" }.end?.toLocalTime())
+        val registrationRequests = List(7) { server.takeRequest().path }
+        assertEquals(listOf(list, detail("100"), list,
+            "$UIS_EXAM_LIST?termin=200;$context;prihlasit_ihned=1",
+            list, detail("100"), detail("200")), registrationRequests)
+
+        enqueue(sittings(first + chosen, ""))
+        enqueue("Action response")
+        enqueue(sittings(first, second))
+        enqueue(duration)
+        val (afterCancel, cancelled) = client.setExamRegistration(afterRegister.single { it.id == "200" }, false)
+        assertTrue(cancelled)
+        assertEquals(listOf("100"), afterCancel.filter { it.registered }.map { it.id })
+        assertEquals(listOf(list, "$UIS_EXAM_LIST?termin=200;$context;odhlasit_ihned=1", list, detail("100")),
+            List(4) { server.takeRequest().path })
+    }
+
+    @Test fun blocksAnotherSittingOfSameKindUntilTheCurrentExamDayPasses() {
+        val html = sittings(
+            row("100", "ABC_6B", "121", action = cancel("100")),
+            row("101", "ABC_6B", "456", action = register("101")) +
+                row("102", "ABC_6B", "456", kind = "exam precondition - regular", action = register("102")) +
+                row("103", "XYZ_6B", "235", action = cancel("103")),
+        )
+        val page = server.url(list)
+        val now = UisExamParser.list(html, page, "12", "34", today).associateBy { it.term.id }
+        assertTrue(now.getValue("101").term.conflictsWithRegistration)
+        assertFalse(now.getValue("101").term.canRegister)
+        assertTrue(now.getValue("102").term.canRegister)
+        assertFalse(now.getValue("103").term.canCancel)
+        assertFalse(now.getValue("103").term.canRegister)
+        val later = UisExamParser.list(html, page, "12", "34", today.plusDays(1))
+        assertTrue(later.single { it.term.id == "101" }.term.canRegister)
+    }
+
+    @Test fun rejectsStaleAndOppositeActionsWithoutWriting() {
+        connect()
+        val eligible = row("200", "XYZ_6B", "235", action = register("200"))
+        enqueue(sittings("", eligible))
+        val selected = client.readExamTerms().single()
+        enqueue(sittings("", row("200", "XYZ_6B", "235", action = cancel("200"))))
+        val (updated, confirmed) = client.setExamRegistration(selected, true)
+        assertFalse(confirmed)
+        assertFalse(updated.single().registered)
+        assertEquals(listOf(list, list), List(2) { server.takeRequest().path })
+        assertEquals(8, server.requestCount)
+    }
+
+    private fun connect() {
+        server.enqueue(MockResponse().setBody("""
+            <form method="post" action="/system/login.pl">
+            <input name="credential_0"><input type="password" name="credential_1"></form>
+        """))
+        server.enqueue(MockResponse().setBody("""{"need2FA":"false"}"""))
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/auth/")
+            .addHeader("Set-Cookie", "UISAuth=fixture; Path=/"))
+        enqueue("")
+        assertEquals(UisResult.CONNECTED, client.login("test", "fixture"))
+        val plan = """<form name="formular"><input name="obdobi" value="34">
+            <select name="studium"><option value="12" selected>Study</option></select></form>
+            <table id="tmtab_1"><tr><td colspan="6">1st semester</td></tr><tr>
+            <td><a href="/auth/katalog/syllabus.pl?predmet=237">XYZ_6B</a></td>
+            <td>Test course</td><td>Exm</td><td>5</td><td>1x</td><td>ENROLLED</td></tr></table>"""
+        enqueue(plan)
+        enqueue(plan)
+        client.readStudyPlan()
+        repeat(6) { server.takeRequest() }
+    }
+
+    private fun enqueue(html: String) = server.enqueue(MockResponse().setBody(logout + html))
+    private fun detail(id: String) = "$UIS_EXAM_DETAILS?termin=$id;$context;lang=en"
+    private val duration = "<table><tr><td>Duration of event:</td><td>60 minutes</td></tr></table>"
+
+    private fun sittings(registered: String, offered: String): String = """
+        <form><input name="studium" value="12"><input name="obdobi" value="34">
+        <select name="filtr_predmet"><option value="0" selected>All</option></select></form>
+        ${table("table_1", "Log out", registered)}
+        ${table("table_2", "Register", offered)}
+        ${table("table_3", "Actions", "")}
+    """
+
+    private fun table(id: String, action: String, rows: String) = """
+        <table id="$id"><thead><tr><th>Code</th><th>Course</th><th>Date of exam sitting</th><th>Where</th>
+        <th>Type (form)</th><th>Registered</th><th>Registration from<br>Register until<br>Unregister until</th>
+        <th>Information</th><th>$action</th></tr></thead><tbody>
+        ${rows.ifEmpty { "<tr><td colspan='9'>No suitable data found.</td></tr>" }}
+        </tbody></table>
+    """
+
+    private fun row(id: String, code: String, subject: String, kind: String = "examination", action: String) = """
+        <tr><td>$code</td><td><a href="/auth/katalog/syllabus.pl?predmet=$subject">Course</a></td>
+        <td>01/15/2099 09:00 (Thu)</td><td>T-201</td><td>$kind<br>(written)</td><td>1/25</td>
+        <td>01/10/2099 08:00<br>01/14/2099 23:00<br>01/14/2099 23:00</td>
+        <td><a href="terminy_info.pl?termin=$id;$context"><span title="Details"></span></a></td><td>$action</td></tr>
+    """
+
+    private fun register(id: String) =
+        """<a href="terminy_seznam.pl?termin=$id;$context;prihlasit_ihned=1"><span title="Register for an exam date now"></span></a>"""
+    private fun cancel(id: String) =
+        """<a href="terminy_seznam.pl?termin=$id;$context;odhlasit_ihned=1"><span title="Unregister from an exam date now"></span></a>"""
+}
