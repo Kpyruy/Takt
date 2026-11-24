@@ -22,3 +22,10 @@ captures/
 /docs/superpowers/plans/
 /docs/design/
 /design-explorations/
+
+# Local agent instructions, skills and Codex settings
+/AGENTS.md
+/.agents/skills/ponytail/
+/.agents/skills/takt-engineering/
+/.codex/config.toml
+/.codex/hooks.json
