@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.kpyruy.takt.core.ui.components.TaktIconButton
 import com.kpyruy.takt.core.ui.components.SectionCard
+import com.kpyruy.takt.core.ui.components.TeachingWeekBadge
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -152,12 +153,14 @@ fun HomeScreen(
                 Text(t(UiKey.TEXT_TODAY), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text(today.format(dateFormat).replaceFirstChar { it.titlecase(locale) },
                     style = MaterialTheme.typography.bodyLarge, color = muted)
-                if (weekNumber != null) {
-                    Text(t(uiMessage(UiKey.FORMAT_HOME_WEEK_NUMBER, weekNumber)),
-                        style = MaterialTheme.typography.bodyMedium, color = muted)
+                if (weekNumber != null && settings.examLayout == ExamLayout.AGENDA) {
+                    TeachingWeekBadge(weekNumber, ExamLayout.AGENDA, Modifier.padding(top = 7.dp))
                 }
             }
             TaktIconButton(Icons.Outlined.Settings, t(UiKey.TEXT_SETTINGS), onClick = onOpenSettings)
+        }
+        if (weekNumber != null && settings.examLayout == ExamLayout.DATE_TILES) {
+            TeachingWeekBadge(weekNumber, ExamLayout.DATE_TILES, Modifier.fillMaxWidth().padding(top = 7.dp))
         }
         Spacer(Modifier.height(16.dp))
         key(today, weekStripReset) { HomeWeekStrip(selected = selectedDate, onSelect = { selectedDate = it }) }

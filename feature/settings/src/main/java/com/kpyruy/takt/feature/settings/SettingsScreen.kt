@@ -240,6 +240,7 @@ fun SettingsScreen(
             onShowHiddenLessons = { saves.queue { settingsRepository.setShowHiddenLessons(it) } },
             onParityOverride = { saves.queue { settingsRepository.setParityOverride(it) } },
             onWeekLayout = { saves.queue { settingsRepository.setWeekLayout(it) } },
+            onExamLayout = { saves.queue { settingsRepository.setExamLayout(it) } },
         )
         return
     }

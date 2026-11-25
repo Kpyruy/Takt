@@ -10,10 +10,23 @@ import com.kpyruy.takt.core.model.ThemeFamily
 import com.kpyruy.takt.core.model.WeekLayout
 import com.kpyruy.takt.core.model.HomeWorkPeriod
 import com.kpyruy.takt.core.model.HomeWorkFilter
+import com.kpyruy.takt.core.model.ExamLayout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class StoredSettingsCodecTest {
+    @Test fun examLayoutSurvivesPreferencesAndBackup() {
+        val saved = StoredSettingsCodec.decode(null, false, null, examLayout = ExamLayout.DATE_TILES.name)
+        assertEquals(ExamLayout.DATE_TILES, saved.examLayout)
+        val raw = BackupPayloadCodec.encode(BackupPayload(settings = saved.toBackup()))
+        val old = BackupPayloadCodec.decode("""{"courses":[],"settings":{}}""")
+        val restored = BackupPayloadCodec.decode(raw)
+        assertEquals(ExamLayout.AGENDA, old.settings.toModel().examLayout)
+        assertEquals(ExamLayout.DATE_TILES, restored.settings.toModel().examLayout)
+        val previous = restored.copy(settings = restored.settings.copy(examLayout = ExamLayout.AGENDA.name))
+        assertEquals(setOf(BackupSection.PREFERENCES), BackupMerger.changedSections(previous, restored))
+    }
+
     @Test
     fun invalidCurrentSemesterFallsBackToAutomaticSelection() {
         assertEquals(null, StoredSettingsCodec.decode(null, false, null, currentSemester = "0").currentSemester)

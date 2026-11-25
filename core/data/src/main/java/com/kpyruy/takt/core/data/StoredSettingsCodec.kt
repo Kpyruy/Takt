@@ -10,6 +10,7 @@ import com.kpyruy.takt.core.model.CardAppearance
 import com.kpyruy.takt.core.model.CancellationDisplayStyle
 import com.kpyruy.takt.core.model.ParityOverride
 import com.kpyruy.takt.core.model.ThemeFamily
+import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.model.WeekLayout
 import com.kpyruy.takt.core.model.CustomColorTheme
 import com.kpyruy.takt.core.model.normalizeCustomThemes
@@ -42,6 +43,7 @@ object StoredSettingsCodec {
         reminders: String? = null,
         customWallpaper: String? = null,
         addButtonPlacement: String? = null,
+        examLayout: String? = null,
     ): AppSettings {
         val default = AppSettings()
         return AppSettings(
@@ -59,6 +61,7 @@ object StoredSettingsCodec {
                 ?: default.themeMode,
             weekLayout = enumValueOrNull<WeekLayout>(weekLayout)
                 ?: default.weekLayout,
+            examLayout = enumValueOrNull<ExamLayout>(examLayout) ?: default.examLayout,
             homeWorkFilter = HomeWorkFilterCodec.decode(homeWorkFilter),
             semesterPeriods = SemesterPeriodsCodec.decode(semesterPeriods),
             currentSemester = currentSemester?.toIntOrNull()?.takeIf { it > 0 },

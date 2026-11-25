@@ -43,6 +43,12 @@ import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.CancellationDisplayStyle
 import com.kpyruy.takt.core.model.ParityOverride
 import com.kpyruy.takt.core.model.WeekLayout
+import com.kpyruy.takt.core.model.ExamLayout
+import com.kpyruy.takt.core.ui.components.ExamDateCard
+import com.kpyruy.takt.core.ui.components.ExamDateHeading
+import com.kpyruy.takt.core.ui.components.TaktSegmentedTabs
+import com.kpyruy.takt.core.ui.components.TeachingWeekBadge
+import java.time.LocalDateTime
 import com.kpyruy.takt.core.ui.components.ScreenHeader
 import com.kpyruy.takt.core.ui.components.SectionCard
 import com.kpyruy.takt.core.ui.components.TaktChoiceMenu
@@ -56,6 +62,7 @@ internal fun CalendarSettingsPage(
     onShowHiddenLessons: (Boolean) -> Unit,
     onParityOverride: (ParityOverride) -> Unit,
     onWeekLayout: (WeekLayout) -> Unit,
+    onExamLayout: (ExamLayout) -> Unit,
 ) {
     BackHandler(onBack = onBack)
     Column(
@@ -93,6 +100,12 @@ internal fun CalendarSettingsPage(
                 }
             }
         }
+        SettingsSectionTitle(t(UiKey.UIS_EXAM_LAYOUT))
+        val examLayouts = ExamLayout.entries
+        TaktSegmentedTabs(examLayouts.map { t(it.label) }, settings.examLayout.ordinal,
+            onSelected = { onExamLayout(examLayouts[it]) },
+            tabTag = { "exam-layout-${examLayouts[it].name}" })
+        ExamLayoutPreview(settings.examLayout)
         SettingsSectionTitle(t(UiKey.TEXT_CANCELED_CLASSES))
         CalendarPopupChoice(
             selected = settings.cancellationStyle,
@@ -129,6 +142,17 @@ internal fun CalendarSettingsPage(
             ParityOverride.ODD to t(UiKey.TEXT_ALWAYS_ODD),
         )
         CalendarPopupChoice(settings.parityOverride, parityOptions, onParityOverride)
+    }
+}
+
+@Composable
+private fun ExamLayoutPreview(layout: ExamLayout) {
+    val start = LocalDateTime.of(2026, 12, 15, 8, 0)
+    SectionCard {
+        Text(t(UiKey.TEXT_LIVE_PREVIEW), style = MaterialTheme.typography.labelMedium)
+        TeachingWeekBadge(10, layout, if (layout == ExamLayout.DATE_TILES) Modifier.fillMaxWidth() else Modifier)
+        if (layout == ExamLayout.AGENDA) ExamDateHeading(start.toLocalDate())
+        ExamDateCard(start, start.plusHours(1), "T02 2.202", t(UiKey.UIS_EXAM_WRITTEN), layout, registered = true)
     }
 }
 

@@ -36,6 +36,9 @@ internal fun BackupPreferenceChanges(phone: BackupPayload, result: BackupPayload
     PreferenceChange("week", t(UiKey.TEXT_WEEK_VIEW), a.weekLayout, b.weekLayout, sourceName) {
         when (it) { "TIMETABLE" -> t(UiKey.TEXT_SCHEDULE_TIMETABLE); "COMPACT_LIST" -> t(UiKey.TEXT_LIST); else -> t(UiKey.TEXT_UNKNOWN) }
     }
+    PreferenceChange("exam-layout", t(UiKey.UIS_EXAM_LAYOUT), a.examLayout, b.examLayout, sourceName) { value ->
+        t(com.kpyruy.takt.core.model.ExamLayout.valueOf(value).label)
+    }
     BackupFilterChanges(a.homeWorkFilter, b.homeWorkFilter, phone, result, sourceName)
     val uis = t(UiKey.TEXT_AUTOMATIC_UIS_UPDATES)
     listOf(

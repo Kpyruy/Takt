@@ -4,6 +4,8 @@ import android.security.keystore.UserNotAuthenticatedException
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,8 +13,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -35,11 +40,14 @@ import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.data.findCourse
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.DeviceAuthenticationResult
+import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.ui.components.ScreenHeader
 import com.kpyruy.takt.core.ui.components.SectionCard
-import com.kpyruy.takt.core.ui.components.StatusPill
+import com.kpyruy.takt.core.ui.components.ExamDateCard
+import com.kpyruy.takt.core.ui.components.ExamDateHeading
+import com.kpyruy.takt.core.ui.components.ExamRegistrationStatus
 import com.kpyruy.takt.core.ui.components.TaktIconButton
 import com.kpyruy.takt.core.ui.components.TaktPrimaryButton
 import com.kpyruy.takt.core.ui.i18n.TaktI18n
@@ -59,6 +67,7 @@ internal fun UisExamTermsScreen(
     course: Course,
     courses: List<Course>,
     account: UniversityAccountRepository,
+    layout: ExamLayout,
     authenticateDevice: DeviceAuthenticationRequest?,
     onBack: () -> Unit,
     onOpenUisSettings: () -> Unit,
@@ -71,6 +80,7 @@ internal fun UisExamTermsScreen(
     var busy by remember(course.id) { mutableStateOf(false) }
     var applying by remember(course.id) { mutableStateOf(false) }
     var confirm by remember(course.id) { mutableStateOf<UisExamTerm?>(null) }
+    val durations = remember(course.id) { mutableStateMapOf<UisExamTerm, Int?>() }
 
     suspend fun <T> withDeviceAuthentication(action: suspend () -> T): T = try {
         action()
@@ -86,6 +96,7 @@ internal fun UisExamTermsScreen(
     suspend fun load() {
         if (busy) return
         busy = true
+        durations.clear()
         error = null
         try {
             terms = withDeviceAuthentication { account.loadExamTerms(course) }
@@ -147,10 +158,32 @@ internal fun UisExamTermsScreen(
             }
         }
         val visible = terms ?: cached.filter { it.findCourse(courses)?.id == course.id }
+        val ordered = remember(visible) { visible.sortedBy { it.start } }
+        val enabled = terms != null && !busy
+        val termContent: @Composable (UisExamTerm) -> Unit = { term ->
+            LaunchedEffect(term, enabled) {
+                if (enabled && term.durationMinutes == null && !durations.containsKey(term)) {
+                    durations[term] = try {
+                        account.loadExamDuration(term)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+            val end = term.end ?: durations[term]?.let { term.start.plusMinutes(it.toLong()) }
+            ExamTermCard(term, end, layout, enabled, onAction = { confirm = term })
+        }
         LazyColumn(Modifier.weight(1f).testTag("uis-exam-terms"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (terms?.isEmpty() == true) item { Text(t(UiKey.UIS_EXAM_NO_TERMS)) }
-            items(visible.sortedByDescending { it.registered }, key = { it.id }) { term ->
-                ExamTermCard(term, enabled = terms != null && !busy, onAction = { confirm = term })
+            if (layout == ExamLayout.AGENDA) {
+                ordered.groupBy { it.start.toLocalDate() }.forEach { (date, group) ->
+                    item(key = "date-$date") { ExamDateHeading(date) }
+                    items(group, key = { it.id }) { termContent(it) }
+                }
+            } else {
+                items(ordered, key = { it.id }) { termContent(it) }
             }
         }
     }
@@ -167,31 +200,42 @@ internal fun UisExamTermsScreen(
 }
 
 @Composable
-private fun ExamTermCard(term: UisExamTerm, enabled: Boolean, onAction: () -> Unit) {
-    SectionCard(Modifier.testTag("uis-exam-term-${term.id}")) {
-        Text(examDate(term.start) + term.end?.let { " – ${it.toLocalTime()}" }.orEmpty(),
-            style = MaterialTheme.typography.titleMedium)
-        val kind = when {
-            term.kind.equals("examination", ignoreCase = true) -> t(UiKey.TEXT_EXAM)
-            term.kind.startsWith("exam precondition", ignoreCase = true) -> t(UiKey.UIS_EXAM_PRECONDITION)
-            else -> term.kind
-        }
-        Text(listOfNotNull(kind, term.form, term.room, term.places).joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun ExamTermCard(term: UisExamTerm, end: LocalDateTime?, layout: ExamLayout, enabled: Boolean, onAction: () -> Unit) {
+    val form = when (term.form?.lowercase()) {
+        "written" -> t(UiKey.UIS_EXAM_WRITTEN)
+        "oral" -> t(UiKey.UIS_EXAM_ORAL)
+        "practical" -> t(UiKey.UIS_EXAM_PRACTICAL)
+        "e-test" -> t(UiKey.UIS_EXAM_E_TEST)
+        else -> term.form
+    }
+    val label = when {
+        term.kind.startsWith("exam precondition", ignoreCase = true) -> t(UiKey.UIS_EXAM_PRECONDITION)
+        term.kind.substringBefore('(').trim().equals("examination", ignoreCase = true) -> form ?: t(UiKey.TEXT_EXAM)
+        else -> form ?: term.kind
+    }
+    ExamDateCard(term.start, end, term.displayRoom, label, layout,
+        Modifier.testTag("uis-exam-term-${term.id}"), registered = term.registered) {
         when {
             term.registered -> {
-                StatusPill(t(UiKey.UIS_EXAM_REGISTERED))
                 if (term.canCancel) TextButton(onClick = onAction, enabled = enabled) {
                     Text(t(UiKey.UIS_EXAM_UNREGISTER))
                 }
             }
-            term.canRegister -> TaktPrimaryButton(onAction, enabled = enabled) { Text(t(UiKey.UIS_EXAM_REGISTER)) }
+            term.canRegister -> TaktPrimaryButton(onAction, Modifier.fillMaxWidth(), enabled = enabled) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
+                Spacer(Modifier.width(8.dp))
+                Text(t(UiKey.UIS_EXAM_REGISTER))
+            }
             else -> {
                 val now = LocalDateTime.now(ZoneId.of("Europe/Bratislava"))
                 val opens = term.registrationOpens?.takeIf { it.isAfter(now) }
-                if (term.conflictsWithRegistration) Text(t(UiKey.UIS_EXAM_CONFLICT), style = MaterialTheme.typography.bodySmall)
-                if (opens != null) Text(t(uiMessage(UiKey.UIS_EXAM_OPENS, examDate(opens))), style = MaterialTheme.typography.bodySmall)
-                if (opens == null && !term.conflictsWithRegistration) Text(t(UiKey.UIS_EXAM_UNAVAILABLE), style = MaterialTheme.typography.bodySmall)
+                ExamRegistrationStatus(registered = false, detail = opens?.let {
+                    t(uiMessage(UiKey.UIS_EXAM_OPENS_SHORT, it.format(DateTimeFormatter.ofPattern("d MMM · HH:mm", TaktI18n.locale))))
+                })
+                if (term.conflictsWithRegistration || opens == null) {
+                    Text(t(if (term.conflictsWithRegistration) UiKey.UIS_EXAM_CONFLICT else UiKey.UIS_EXAM_UNAVAILABLE),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

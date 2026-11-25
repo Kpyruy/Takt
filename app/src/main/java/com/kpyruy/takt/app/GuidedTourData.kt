@@ -104,6 +104,7 @@ internal class GuidedTourData(appearance: AppSettings, today: LocalDate = LocalD
     override suspend fun setUisAutoSync(settings: UisAutoSyncSettings) = Unit
     override suspend fun setAppearance(themeMode: AppThemeMode, themeFamily: ThemeFamily, cardAppearance: CardAppearance) = Unit
     override suspend fun setAppearance(appearance: AppSettings) = Unit
+    override suspend fun setExamLayout(layout: ExamLayout) = Unit
     override suspend fun setWeekLayout(layout: WeekLayout) = Unit
     override suspend fun setHomeWorkFilter(filter: HomeWorkFilter) = Unit
     override suspend fun setSemesterPeriods(periods: Map<Int, SemesterPeriod>) = Unit

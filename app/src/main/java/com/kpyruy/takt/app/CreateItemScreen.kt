@@ -84,7 +84,7 @@ fun CreateItemScreen(
     if (type == CreateItemType.EXAM && uisAccount &&
         course != null && course.supportsUisExams()
     ) {
-        UisExamTermsScreen(course, courses, universityAccountRepository, authenticateDevice, onBack, onOpenUisSettings)
+        UisExamTermsScreen(course, courses, universityAccountRepository, settings.examLayout, authenticateDevice, onBack, onOpenUisSettings)
         return
     }
 

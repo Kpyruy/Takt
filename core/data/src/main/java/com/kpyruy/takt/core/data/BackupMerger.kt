@@ -107,6 +107,7 @@ object BackupMerger {
             showHiddenLessons = if (other) fileSettings.showHiddenLessons else phoneSettings.showHiddenLessons,
             parityOverride = if (other) fileSettings.parityOverride else phoneSettings.parityOverride,
             weekLayout = if (other) fileSettings.weekLayout else phoneSettings.weekLayout,
+            examLayout = if (other) fileSettings.examLayout else phoneSettings.examLayout,
             homeWorkFilter = if (other) fileSettings.homeWorkFilter.copy(
                 courseId = mapped(fileSettings.homeWorkFilter.courseId),
                 courseIds = fileSettings.homeWorkFilter.courseIds.mapNotNull(::mapped).distinct()) else phoneSettings.homeWorkFilter,

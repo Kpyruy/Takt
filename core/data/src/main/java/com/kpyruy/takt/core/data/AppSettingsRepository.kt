@@ -9,6 +9,7 @@ import com.kpyruy.takt.core.model.CardAppearance
 import com.kpyruy.takt.core.model.CancellationDisplayStyle
 import com.kpyruy.takt.core.model.ParityOverride
 import com.kpyruy.takt.core.model.ThemeFamily
+import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.model.WeekLayout
 import com.kpyruy.takt.core.model.HomeWorkFilter
 import com.kpyruy.takt.core.model.SemesterPeriod
@@ -39,6 +40,7 @@ interface AppSettingsRepository {
         setAppearance(appearance.themeMode, appearance.themeFamily, appearance.cardAppearance)
     }
     suspend fun setWeekLayout(layout: WeekLayout)
+    suspend fun setExamLayout(layout: ExamLayout)
     suspend fun setHomeWorkFilter(filter: HomeWorkFilter)
     suspend fun setSemesterPeriods(periods: Map<Int, SemesterPeriod>)
     suspend fun setCurrentSemester(semester: Int?)

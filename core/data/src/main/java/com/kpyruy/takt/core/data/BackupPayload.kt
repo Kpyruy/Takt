@@ -215,6 +215,7 @@ data class BackupSettings(
     val wallpaper: BackupWallpaper? = null,
     val reminders: BackupReminderSettings = BackupReminderSettings(),
     val addButtonPlacement: String = "CENTER",
+    val examLayout: String = "AGENDA",
 )
 
 @Serializable

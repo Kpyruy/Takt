@@ -193,6 +193,7 @@ private fun BackupSettings.validate(courseIds: Set<String>) {
     enumValue<ThemeFamily>(themeFamily)
     enumValue<AppThemeMode>(themeMode)
     enumValue<WeekLayout>(weekLayout)
+    enumValue<ExamLayout>(examLayout)
     enumValue<AppLanguage>(language)
     enumValue<CourseNameLanguage>(courseNameLanguage)
     require(enumValue<CourseNameLanguage>(ukrainianCourseNameFallback) != CourseNameLanguage.FOLLOW_APP) { "Invalid course language fallback" }

@@ -17,6 +17,7 @@ import com.kpyruy.takt.core.model.CardAppearance
 import com.kpyruy.takt.core.model.CancellationDisplayStyle
 import com.kpyruy.takt.core.model.ParityOverride
 import com.kpyruy.takt.core.model.ThemeFamily
+import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.model.WeekLayout
 import com.kpyruy.takt.core.model.HomeWorkPeriod
 import com.kpyruy.takt.core.model.HomeWorkFilter
@@ -295,6 +296,7 @@ internal fun AppSettings.toBackup() = BackupSettings(
     selectedCustomThemeId = selectedCustomTheme?.id,
     themeMode = themeMode.name,
     weekLayout = weekLayout.name,
+    examLayout = examLayout.name,
     homeWorkFilter = homeWorkFilter.toBackup(),
     semesterPeriods = semesterPeriods.toBackup(),
     currentSemester = currentSemester,
@@ -332,6 +334,7 @@ internal fun BackupSettings.toModel(localUisCurrentSemester: Int? = null, localW
         .getOrDefault(AppThemeMode.SYSTEM),
     weekLayout = runCatching { WeekLayout.valueOf(weekLayout) }
         .getOrDefault(WeekLayout.TIMETABLE),
+    examLayout = ExamLayout.valueOf(examLayout),
     homeWorkFilter = homeWorkFilter.toModel(),
     semesterPeriods = semesterPeriods.toModel(),
     currentSemester = currentSemester?.takeIf { it > 0 },

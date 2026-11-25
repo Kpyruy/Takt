@@ -92,6 +92,11 @@ enum class WeekLayout {
     COMPACT_LIST,
 }
 
+enum class ExamLayout(val label: String) {
+    DATE_TILES(UiKey.UIS_EXAM_DATE_TILES),
+    AGENDA(UiKey.UIS_EXAM_AGENDA),
+}
+
 data class AppSettings(
     val cancellationStyle: CancellationDisplayStyle = CancellationDisplayStyle.STRIKETHROUGH,
     val showHiddenLessons: Boolean = false,
@@ -116,6 +121,7 @@ data class AppSettings(
     val addButtonPlacement: AddButtonPlacement = AddButtonPlacement.CENTER,
     /** Derived from the cached active study, separate from saved semester selections. */
     val cachedStudySemester: Int? = null,
+    val examLayout: ExamLayout = ExamLayout.AGENDA,
 ) {
     val aisCurrentSemester: Int? get() = uisCurrentSemester ?: cachedStudySemester
     val selectedCustomTheme: CustomColorTheme?

@@ -11,6 +11,7 @@ import com.kpyruy.takt.core.model.CardAppearance
 import com.kpyruy.takt.core.model.CancellationDisplayStyle
 import com.kpyruy.takt.core.model.ParityOverride
 import com.kpyruy.takt.core.model.ThemeFamily
+import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.model.WeekLayout
 import com.kpyruy.takt.core.model.HomeWorkFilter
 import com.kpyruy.takt.core.model.SemesterPeriod
@@ -104,6 +105,8 @@ class SharedPreferencesAppSettingsRepository(
     }
     override suspend fun setWeekLayout(layout: WeekLayout) =
         change({ putString(KEY_WEEK_LAYOUT, layout.name) }) { it.copy(weekLayout = layout) }
+    override suspend fun setExamLayout(layout: ExamLayout) =
+        change({ putString(KEY_EXAM_LAYOUT, layout.name) }) { it.copy(examLayout = layout) }
     override suspend fun setHomeWorkFilter(filter: HomeWorkFilter) =
         change({ putString(KEY_HOME_WORK_FILTER, HomeWorkFilterCodec.encode(filter)) }) { it.copy(homeWorkFilter = filter) }
     override suspend fun setSemesterPeriods(periods: Map<Int, SemesterPeriod>) {
@@ -164,6 +167,7 @@ class SharedPreferencesAppSettingsRepository(
             putString(KEY_THEME_FAMILY, clean.themeFamily.name); putString(KEY_THEME_MODE, clean.themeMode.name)
             putString(KEY_CUSTOM_THEMES, CustomThemesCodec.encode(clean.customThemes)); putString(KEY_SELECTED_CUSTOM_THEME, clean.selectedCustomThemeId)
             putString(KEY_CUSTOM_WALLPAPER, clean.customWallpaper); putString(KEY_WEEK_LAYOUT, clean.weekLayout.name)
+            putString(KEY_EXAM_LAYOUT, clean.examLayout.name)
             putString(KEY_HOME_WORK_FILTER, HomeWorkFilterCodec.encode(clean.homeWorkFilter))
             putString(KEY_SEMESTER_PERIODS, SemesterPeriodsCodec.encode(clean.semesterPeriods))
             if (clean.currentSemester == null) remove(KEY_CURRENT_SEMESTER) else putInt(KEY_CURRENT_SEMESTER, clean.currentSemester!!)
@@ -187,6 +191,7 @@ class SharedPreferencesAppSettingsRepository(
         themeFamily = preferences.getString(KEY_THEME_FAMILY, null),
         themeMode = preferences.getString(KEY_THEME_MODE, null),
         weekLayout = preferences.getString(KEY_WEEK_LAYOUT, null),
+        examLayout = preferences.getString(KEY_EXAM_LAYOUT, null),
         homeWorkFilter = preferences.getString(KEY_HOME_WORK_FILTER, null),
         semesterPeriods = preferences.getString(KEY_SEMESTER_PERIODS, null),
         currentSemester = preferences.getInt(KEY_CURRENT_SEMESTER, 0).toString(),
@@ -219,6 +224,7 @@ class SharedPreferencesAppSettingsRepository(
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_CUSTOM_THEMES = "custom_color_themes"
         const val KEY_SELECTED_CUSTOM_THEME = "selected_custom_theme_id"
+        const val KEY_EXAM_LAYOUT = "exam_layout"
         const val KEY_WEEK_LAYOUT = "week_layout"
         const val KEY_HOME_WORK_FILTER = "home_work_filter"
         const val KEY_SEMESTER_PERIODS = "semester_periods"
