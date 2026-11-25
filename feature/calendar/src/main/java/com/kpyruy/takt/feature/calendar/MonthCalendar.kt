@@ -6,7 +6,8 @@ import com.kpyruy.takt.core.ui.i18n.t
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,14 +30,19 @@ import androidx.compose.material3.MaterialTheme
 import com.kpyruy.takt.core.ui.components.TaktSurface as Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -44,35 +50,66 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.LayoutDirection
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import com.kpyruy.takt.core.model.CalendarDayMarkers
+import com.kpyruy.takt.core.model.CalendarMonthGrid
+import kotlinx.coroutines.flow.drop
+
+private val baseMonth = YearMonth.of(2000, 1)
+private const val centerPage = Int.MAX_VALUE / 2
+
+@Composable
+internal fun MonthPager(
+    month: YearMonth,
+    onMonthSelected: (YearMonth) -> Unit,
+    content: @Composable (YearMonth) -> Unit,
+) {
+    val page = centerPage + ChronoUnit.MONTHS.between(baseMonth, month).toInt()
+    val pager = rememberPagerState(initialPage = page) { Int.MAX_VALUE }
+    val requestedPage by rememberUpdatedState(page)
+    val selectMonth by rememberUpdatedState(onMonthSelected)
+    var syncedPage by remember(pager) { mutableIntStateOf(page) }
+    LaunchedEffect(pager, page) {
+        val distance = kotlin.math.abs(pager.settledPage - page)
+        if (distance == 1) pager.animateScrollToPage(page)
+        else if (distance > 1 || pager.currentPage != page) pager.scrollToPage(page)
+        syncedPage = page
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.drop(1).collect { settledPage ->
+            // An interrupted arrow animation must not turn an intermediate page into the selection.
+            if (syncedPage == requestedPage && settledPage != requestedPage) {
+                syncedPage = settledPage
+                selectMonth(baseMonth.plusMonths((settledPage - centerPage).toLong()))
+            }
+        }
+    }
+    HorizontalPager(
+        state = pager,
+        modifier = Modifier.fillMaxWidth().testTag("month-grid"),
+        reverseLayout = LocalLayoutDirection.current == LayoutDirection.Ltr,
+        verticalAlignment = Alignment.Top,
+    ) { index ->
+        val pageMonth = remember(index) { baseMonth.plusMonths((index - centerPage).toLong()) }
+        Box(Modifier.testTag("month-page-$pageMonth")) { content(pageMonth) }
+    }
+}
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-fun MonthCalendar(
+internal fun MonthCalendar(
     month: YearMonth,
-    days: List<LocalDate>,
     selectedDate: LocalDate,
     today: LocalDate,
     markersForDate: (LocalDate) -> CalendarDayMarkers,
     lessonsAreMuted: (LocalDate) -> Boolean,
     onSelect: (LocalDate) -> Unit,
-    onChangeMonth: (Long) -> Unit,
 ) {
-    val changeMonth by rememberUpdatedState(onChangeMonth)
-    BoxWithConstraints(Modifier.fillMaxWidth().testTag("month-grid").pointerInput(Unit) {
-        var distance = 0f
-        val threshold = 48.dp.toPx()
-        detectHorizontalDragGestures(
-            onDragStart = { distance = 0f },
-            onHorizontalDrag = { _, delta -> distance += delta },
-            onDragEnd = {
-                if (distance >= threshold) changeMonth(1)
-                else if (distance <= -threshold) changeMonth(-1)
-            },
-        )
-    }) {
+    val weeks = remember(month) { CalendarMonthGrid.days(month).chunked(7) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cellWidth = (maxWidth - 6.dp) / 7
         val adaptiveNarrow = cellWidth / LocalDensity.current.fontScale < 40.dp
         val numberStyle = if (adaptiveNarrow) MaterialTheme.typography.bodySmall
@@ -91,7 +128,7 @@ fun MonthCalendar(
                 }
             }
 
-            days.chunked(7).forEach { week ->
+            weeks.forEach { week ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(1.dp),

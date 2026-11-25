@@ -73,15 +73,31 @@ class CalendarPolishTest {
         }
     }
 
-    @Test fun monthSwipesRightForNextAndLeftForPrevious() {
+    @Test fun monthFollowsDragThenSettlesInTheRequestedDirection() {
         compose.onNodeWithText("Календар").performClick()
         compose.onNodeWithTag("calendar-view-month").performClick()
         val current = java.time.YearMonth.now()
         val grid = compose.onNodeWithTag("month-grid")
-        grid.performTouchInput { swipeRight() }
-        compose.onNodeWithTag("month-day-${current.plusMonths(1).atDay(1).toEpochDay()}").assertIsSelected()
+        val currentPage = compose.onNodeWithTag("month-page-$current")
+        val nextMonth = current.plusMonths(1)
+        val initialLeft = currentPage.fetchSemanticsNode().boundsInRoot.left
+        grid.performTouchInput {
+            down(centerLeft + androidx.compose.ui.geometry.Offset(width * .05f, 0f))
+            moveTo(center, delayMillis = 220)
+        }
+        assertTrue("The old page must move before release", currentPage.fetchSemanticsNode().boundsInRoot.left > initialLeft)
+        compose.onNodeWithTag("month-page-$nextMonth").assertIsDisplayed()
+        grid.performTouchInput {
+            moveTo(centerRight - androidx.compose.ui.geometry.Offset(width * .05f, 0f))
+            up()
+        }
+        compose.onNode(hasTestTag("month-day-${nextMonth.atDay(1).toEpochDay()}") and
+            hasAnyAncestor(hasTestTag("month-page-$nextMonth"))).assertIsSelected()
         grid.performTouchInput { swipeLeft() }
-        compose.onNodeWithTag("month-day-${current.atDay(1).toEpochDay()}").assertIsSelected()
+        compose.onNode(hasTestTag("month-day-${current.atDay(1).toEpochDay()}") and
+            hasAnyAncestor(hasTestTag("month-page-$current"))).assertIsSelected()
+        compose.onNodeWithTag("calendar-previous-period").performClick()
+        compose.onNodeWithTag("month-page-${current.minusMonths(1)}").assertIsDisplayed()
     }
 
     @Test fun monthShowsIndependentLessonWorkAndExamMarkers() {
@@ -105,7 +121,10 @@ class CalendarPolishTest {
             compose.onNodeWithText("Календар").performClick()
             compose.onNode(hasText("Місяць") and hasClickAction()).performClick()
             val epoch = today.toEpochDay()
-            compose.onNodeWithTag("month-marker-lesson-$epoch", useUnmergedTree = true).assertExists()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("month-marker-lesson-$epoch", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("month-marker-work-$epoch", useUnmergedTree = true).assertExists()
             compose.onNodeWithTag("month-marker-exam-$epoch", useUnmergedTree = true).assertExists()
             compose.onNodeWithText("Пари").assertExists()

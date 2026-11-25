@@ -45,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,6 +90,9 @@ import com.kpyruy.takt.core.ui.components.TaktIconButton
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 private enum class CalendarViewMode {
     DAY,
@@ -164,36 +168,28 @@ fun CalendarScreen(
     val monthTitleFormatter = remember(TaktI18n.language) { DateTimeFormatter.ofPattern("LLLL yyyy", TaktI18n.locale) }
     val selectedDateFormatter = remember(TaktI18n.language) { DateTimeFormatter.ofPattern("EEEE, d MMMM", TaktI18n.locale) }
 
-    val monthDays = remember(visibleMonth) { CalendarMonthGrid.days(visibleMonth) }
-    val visibleDates = remember(
-        viewMode,
-        selectedDate.takeIf { viewMode == CalendarViewMode.DAY },
-        dates.takeIf { viewMode == CalendarViewMode.WEEK },
-        monthDays.takeIf { viewMode == CalendarViewMode.MONTH },
-    ) {
-        when (viewMode) {
-            CalendarViewMode.DAY -> listOf(selectedDate)
-            CalendarViewMode.WEEK -> dates
-            CalendarViewMode.MONTH -> monthDays
+    val visibleDates = if (viewMode == CalendarViewMode.WEEK) dates else listOf(selectedDate)
+    val resolveEvents = remember(rules, exceptions, oneOffEvents, absences, settings, courseSemesters, courseTitles) {
+        { date: LocalDate ->
+            val events = ScheduleResolver.eventsForDate(
+                rules = rules,
+                exceptions = exceptions,
+                oneOffEvents = oneOffEvents,
+                date = date,
+                parityOverride = settings.effectiveParity(date),
+                absences = absences,
+                ruleAllowed = { rule, occurrenceDate ->
+                    settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
+                },
+            )
+            settings.filterScheduleEvents(events).map { event ->
+                if (event.id.startsWith("uis:")) event.copy(title = courseTitles[event.courseId] ?: event.title)
+                else event
+            }
         }
     }
-    fun resolveEvents(date: LocalDate): List<ResolvedScheduleEvent> =
-        settings.filterScheduleEvents(ScheduleResolver.eventsForDate(
-            rules = rules,
-            exceptions = exceptions,
-            oneOffEvents = oneOffEvents,
-            date = date,
-            parityOverride = settings.effectiveParity(date),
-            absences = absences,
-            ruleAllowed = { rule, occurrenceDate ->
-                settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
-            },
-        )).map { event ->
-            if (event.id.startsWith("uis:")) event.copy(title = courseTitles[event.courseId] ?: event.title)
-            else event
-        }
-    val eventsByDate = remember(visibleDates, rules, exceptions, oneOffEvents, absences, settings, courseSemesters, courseTitles) {
-        visibleDates.associateWith(::resolveEvents)
+    val eventsByDate = remember(visibleDates, resolveEvents) {
+        visibleDates.associateWith(resolveEvents)
     }
     val pendingTasksByDate = remember(tasks) {
         tasks.filter { !it.completed || (it.requiredForExam && !it.meetsAdmissionRequirement) }
@@ -359,27 +355,39 @@ fun CalendarScreen(
                 }
 
                 CalendarViewMode.MONTH -> {
+                    val monthEvents by key(resolveEvents) {
+                        produceState(emptyMap<LocalDate, List<ResolvedScheduleEvent>>(), visibleMonth) {
+                            val cached = value
+                            value = withContext(Dispatchers.Default) {
+                                (-1L..1L).flatMap { CalendarMonthGrid.days(visibleMonth.plusMonths(it)) }
+                                    .distinct().associateWith { date ->
+                                        ensureActive()
+                                        cached[date] ?: resolveEvents(date)
+                                    }
+                            }
+                        }
+                    }
                     Column(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        MonthCalendar(
-                            month = visibleMonth,
-                            days = monthDays,
-                            selectedDate = selectedDate,
-                            today = today,
-                            markersForDate = { date ->
-                                val markers = CalendarDayMarkers.from(
-                                    eventsForDate(date), allTasksByDate[date].orEmpty(), assessmentsByDate[date].orEmpty(),
-                                )
-                                markers.copy(exams = markers.exams || date in examsByDate)
-                            },
-                            lessonsAreMuted = { date -> eventsForDate(date).let { events ->
-                                events.isNotEmpty() && events.all { it.isVisuallyMuted(clock) }
-                            } },
-                            onSelect = ::selectDate,
-                            onChangeMonth = ::changeMonth,
-                        )
+                        MonthPager(visibleMonth, onMonthSelected = { selectDate(it.atDay(1)) }) { month ->
+                            MonthCalendar(
+                                month = month,
+                                selectedDate = if (month == visibleMonth) selectedDate else month.atDay(1),
+                                today = today,
+                                markersForDate = { date ->
+                                    val markers = CalendarDayMarkers.from(
+                                        monthEvents[date].orEmpty(), allTasksByDate[date].orEmpty(), assessmentsByDate[date].orEmpty(),
+                                    )
+                                    markers.copy(exams = markers.exams || date in examsByDate)
+                                },
+                                lessonsAreMuted = { date -> monthEvents[date].orEmpty().let { events ->
+                                    events.isNotEmpty() && events.all { it.isVisuallyMuted(clock) }
+                                } },
+                                onSelect = ::selectDate,
+                            )
+                        }
 
                         Text(
                             selectedDate.format(selectedDateFormatter).replaceFirstChar { it.uppercase() },
