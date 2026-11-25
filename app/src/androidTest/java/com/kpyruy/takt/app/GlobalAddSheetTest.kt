@@ -3,6 +3,7 @@ package com.kpyruy.takt.app
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -17,6 +18,22 @@ import org.junit.Test
 
 class GlobalAddSheetTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun reminderSpansTheAddMenuWidthWithAis() {
+        compose.setContent {
+            TaktI18n.use(AppLanguage.SLOVAK)
+            MaterialTheme {
+                GlobalAddSheet(allowCourseCreation = false, onDismiss = {}, onCreate = {})
+            }
+        }
+
+        val lesson = compose.onNodeWithTag("global-add-CLASS").performScrollTo().getUnclippedBoundsInRoot()
+        val task = compose.onNodeWithTag("global-add-TASK").performScrollTo().getUnclippedBoundsInRoot()
+        val reminder = compose.onNodeWithTag("global-add-REMINDER").performScrollTo().getUnclippedBoundsInRoot()
+        assertEquals(lesson.left, reminder.left)
+        assertEquals(task.right, reminder.right)
+        compose.onNodeWithTag("global-add-EXAM").performScrollTo().assertTextContains("Termíny v AIS")
+    }
 
     @Test fun allAddActionsAreVisibleAndTestOpensItsForm() {
         var selected: CreateItemType? = null

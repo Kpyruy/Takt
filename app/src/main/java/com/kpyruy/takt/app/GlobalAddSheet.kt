@@ -8,7 +8,6 @@ import com.kpyruy.takt.core.ui.components.TaktFullSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
@@ -64,7 +63,7 @@ internal fun GlobalAddContent(
     onCreate: (CreateItemType) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth < 320.dp || LocalDensity.current.fontScale > 1.15f) 1 else 2
+        val columns = if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.15f) 1 else 2
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -77,7 +76,7 @@ internal fun GlobalAddContent(
             }
             val actions = CreateItemType.entries.filter { allowCourseCreation || it != CreateItemType.COURSE }
             Column(Modifier.fillMaxWidth().tourTarget("add-actions"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                actions.chunked(columns).forEach { pair -> AddActionRow(pair, columns, !allowCourseCreation, onCreate) }
+                actions.chunked(columns).forEach { pair -> AddActionRow(pair, !allowCourseCreation, onCreate) }
             }
         }
     }
@@ -85,7 +84,7 @@ internal fun GlobalAddContent(
 
 
 @Composable
-private fun AddActionRow(actions: List<CreateItemType>, columns: Int, aisAccount: Boolean, onCreate: (CreateItemType) -> Unit) {
+private fun AddActionRow(actions: List<CreateItemType>, aisAccount: Boolean, onCreate: (CreateItemType) -> Unit) {
     val haptics = rememberTaktHaptics()
     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         actions.forEach { type ->
@@ -94,7 +93,7 @@ private fun AddActionRow(actions: List<CreateItemType>, columns: Int, aisAccount
                 haptics.tick()
                 onCreate(type)
             }) {
-                Column(Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(10.dp),
+                Column(Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -119,7 +118,6 @@ private fun AddActionRow(actions: List<CreateItemType>, columns: Int, aisAccount
                 }
             }
         }
-        if (actions.size < columns) Spacer(Modifier.weight(1f))
     }
 }
 
