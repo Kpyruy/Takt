@@ -50,6 +50,7 @@ internal fun CourseOverviewTab(
     phase: AssessmentPhase,
     gradeItems: List<GradeItem>,
     gradeScale: GradeScale,
+    inferExamWeight: Boolean,
     tasks: List<StudyTask>,
     eligibility: ExamEligibility,
     showFinalGrade: Boolean,
@@ -65,15 +66,15 @@ internal fun CourseOverviewTab(
     documentsContent: @Composable () -> Unit = {},
 ) {
     val allGradedWork = CourseWork.scoredItems(tasks, gradeItems)
-    val projection = GradeProjection.calculate(allGradedWork, gradeScale)
-    val currentGrade = if (course.officialGrade == null && course.gradingType == CourseGradingType.CONTINUOUS_LETTER &&
+    val projection = GradeProjection.calculate(allGradedWork, gradeScale, inferExamWeight)
+    val currentGrade = if (!inferExamWeight && course.officialGrade == null && course.gradingType == CourseGradingType.CONTINUOUS_LETTER &&
         (manualGrade != null || allGradedWork.any { it.completed })) {
         GradeSummary.calculate(allGradedWork, gradeScale, manualGrade).letter
     } else null
     val requiredTasks = tasks.filter { it.requiredForExam }.sortedBy { it.completed }
     val requiredGrades = gradeItems.filter { it.requiredForExam }.sortedBy { it.completed }
     val hasExam = course.gradingType != CourseGradingType.PASS_FAIL &&
-        (phase == AssessmentPhase.EXAM || gradeItems.any { it.type == GradeItemType.EXAM })
+        (inferExamWeight || phase == AssessmentPhase.EXAM || gradeItems.any { it.type == GradeItemType.EXAM })
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         course.officialGrade?.let { grade ->
             SectionCard {
@@ -90,9 +91,9 @@ internal fun CourseOverviewTab(
         if (course.gradingType != CourseGradingType.PASS_FAIL) {
             SubjectPanel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OverviewMetric(t(UiKey.TEXT_EARNED), projection.securedPoints, projection.totalPoints, Modifier.weight(1f))
+                    OverviewMetric(t(UiKey.TEXT_EARNED), projection.percentage(projection.securedPoints), Modifier.weight(1f))
                     VerticalDivider(Modifier.height(74.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    OverviewMetric(t(UiKey.TEXT_POTENTIAL), projection.maximumPossiblePoints, projection.totalPoints, Modifier.weight(1f))
+                    OverviewMetric(t(UiKey.TEXT_POTENTIAL), projection.percentage(projection.maximumPossiblePoints), Modifier.weight(1f))
                 }
                 currentGrade?.let { SmallText(t(UiKey.TEXT_CURRENT_GRADE) + ": " + it.name) }
             }
@@ -167,18 +168,13 @@ internal fun CourseOverviewTab(
     }
 }
 
-@Composable private fun OverviewMetric(label: String, value: Double, maximum: Double, modifier: Modifier) {
-    val progress = if (maximum > 0) (value / maximum).toFloat().coerceIn(0f, 1f) else 0f
+@Composable private fun OverviewMetric(label: String, percentage: Double, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         SmallText(label)
-        Text("${value.displayNumber()}/${maximum.displayNumber()}", fontSize = 24.sp, lineHeight = 30.sp,
+        Text("${percentage.displayNumber()}%", fontSize = 24.sp, lineHeight = 30.sp,
             fontWeight = FontWeight.Bold)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            LinearProgressIndicator(progress = { progress },
-                modifier = Modifier.weight(1f).height(6.dp), gapSize = 0.dp, drawStopIndicator = {})
-            SmallText("${(progress * 100).toInt()}%")
-        }
+        LinearProgressIndicator(progress = { (percentage / 100).toFloat() },
+            modifier = Modifier.fillMaxWidth().height(6.dp), gapSize = 0.dp, drawStopIndicator = {})
     }
 }
 

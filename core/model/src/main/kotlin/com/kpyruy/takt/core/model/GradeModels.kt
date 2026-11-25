@@ -93,13 +93,21 @@ data class GradeProjection(
     val maximumPossibleLetter: GradeLetter?,
     val examPointsNeeded: Map<GradeLetter, Double?>,
 ) {
+    fun percentage(points: Double): Double =
+        if (totalPoints > 0) (points / totalPoints * 100).coerceIn(0.0, 100.0) else 0.0
+
     companion object {
         fun calculate(
             items: List<GradeItem>,
             scale: GradeScale,
+            inferExamWeight: Boolean = false,
         ): GradeProjection {
             val graded = items.filter { it.contributesToGrade }
-            if (graded.isEmpty()) {
+            val allocated = graded.sumOf { it.maxPoints }
+            val unallocatedExam = if (inferExamWeight && graded.none { it.type == GradeItemType.EXAM }) {
+                (100.0 - allocated).coerceAtLeast(0.0)
+            } else 0.0
+            if (allocated + unallocatedExam <= 0.0) {
                 return GradeProjection(
                     securedPoints = 0.0,
                     totalPoints = 0.0,
@@ -111,12 +119,11 @@ data class GradeProjection(
                 )
             }
 
-            val total = graded.sumOf { it.maxPoints }
+            val total = allocated + unallocatedExam
             val secured = graded.filter { it.completed }.sumOf { it.earnedPoints }
             val unfinished = graded.filterNot { it.completed }
-            val maximum = secured + unfinished.sumOf { it.maxPoints }
-            val exam = unfinished.firstOrNull { it.type == GradeItemType.EXAM }
-            val examRemaining = exam?.maxPoints ?: 0.0
+            val maximum = secured + unfinished.sumOf { it.maxPoints } + unallocatedExam
+            val examRemaining = unfinished.firstOrNull { it.type == GradeItemType.EXAM }?.maxPoints ?: unallocatedExam
 
             fun letter(points: Double): GradeLetter =
                 scale.gradeFor((points / total * 100.0).coerceIn(0.0, 100.0))
@@ -127,7 +134,7 @@ data class GradeProjection(
             val pointsBeforeExamPotential = secured + pendingNonExamMax
 
             val examNeeded = GradeLetter.entries.associateWith { grade ->
-                if (grade == GradeLetter.FX || exam == null) {
+                if (grade == GradeLetter.FX || examRemaining <= 0.0) {
                     null
                 } else {
                     val threshold = scale.bands
@@ -135,7 +142,7 @@ data class GradeProjection(
                         .minimumPercentage
                     val thresholdPoints = total * threshold / 100.0
                     val needed = (thresholdPoints - pointsBeforeExamPotential).coerceAtLeast(0.0)
-                    needed.takeIf { it <= exam.maxPoints }
+                    needed.takeIf { it <= examRemaining }
                 }
             }
 

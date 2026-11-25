@@ -169,16 +169,17 @@ internal fun ExamProgressCards(gradeItems: List<GradeItem>, projection: GradePro
     val secured = projection.securedPoints
     val available = (projection.maximumPossiblePoints - secured).coerceAtLeast(0.0)
     val unavailable = (projection.totalPoints - projection.maximumPossiblePoints).coerceAtLeast(0.0)
+    fun percent(points: Double) = "${projection.percentage(points).displayNumber()}%"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(if (pending) t(UiKey.TEXT_ACHIEVABLE_MAXIMUM) else t(UiKey.TEXT_RESULT_BY_POINTS), fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text("${projection.maximumPossiblePoints.displayNumber()} / ${projection.totalPoints.displayNumber()}", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(t(if (pending) UiKey.TEXT_ACHIEVABLE_MAXIMUM else UiKey.TEXT_CURRENT_RESULT), fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(percent(projection.maximumPossiblePoints), fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
     }
     if (projection.totalPoints > 0) Row(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(9.dp))) {
         if (secured > 0) Box(Modifier.weight(secured.toFloat()).height(9.dp).background(MaterialTheme.colorScheme.primary))
         if (available > 0) Box(Modifier.weight(available.toFloat()).height(9.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = .35f)))
         if (unavailable > 0) Box(Modifier.weight(unavailable.toFloat()).height(9.dp).background(MaterialTheme.colorScheme.outlineVariant))
     }
-    Text(t(uiMessage(UiKey.FORMAT_VALUE_EARNED_VALUE_AVAILABLE_VALUE_LOST, secured.displayNumber(), available.displayNumber(), unavailable.displayNumber())), fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(t(uiMessage(UiKey.FORMAT_VALUE_EARNED_VALUE_AVAILABLE_VALUE_LOST, percent(secured), percent(available), percent(unavailable))), fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     SmallText(if (pending) t(UiKey.TEXT_THIS_IS_A_POTENTIAL_RESULT_NOT_AN_EARNED_GRADE) else t(UiKey.TEXT_THE_GRADE_IS_CALCULATED_FROM_COMPLETED_WORKS))
 }
 

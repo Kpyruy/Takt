@@ -173,6 +173,9 @@ fun SubjectDetailScreen(
         settings.academicSemester(item, settings.effectiveCurrentSemester(allCourses))
     ]
     val showFinalGrade = examPeriod?.containsExamDate(today) == true
+    val inferExamWeight = item.officialGrade == null && item.gradingType != CourseGradingType.PASS_FAIL &&
+        (item.gradingType == CourseGradingType.EXAM_LETTER || examInfo?.date != null ||
+            registeredExams.any { it.kind.substringBefore('(').trim().equals("examination", ignoreCase = true) })
     val tabs = if (item.gradingType != CourseGradingType.PASS_FAIL || registeredExams.isNotEmpty()) {
         listOf("overview", "tasks", "exam", "notes")
     } else {
@@ -231,6 +234,7 @@ fun SubjectDetailScreen(
                     phase = assessmentPhase,
                     gradeItems = gradeItems,
                     gradeScale = gradeScale,
+                    inferExamWeight = inferExamWeight,
                     tasks = tasks,
                     eligibility = eligibility,
                     showFinalGrade = showFinalGrade,
@@ -275,6 +279,7 @@ fun SubjectDetailScreen(
                     courseId = courseId,
                     gradeItems = gradeItems,
                     gradeScale = gradeScale,
+                    inferExamWeight = inferExamWeight,
                     tasks = tasks,
                     eligibility = eligibility,
                     examInfo = examInfo,

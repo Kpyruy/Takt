@@ -327,6 +327,8 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.UIS_EXAM_OPENS_SHORT to LocalizedText("From __ARG0__", "Від __ARG0__", "Od __ARG0__"),
     UiKey.UIS_EXAM_TERMS to LocalizedText("Exam dates", "Терміни іспитів", "Termíny skúšok"),
     UiKey.UIS_EXAM_REGISTERED to LocalizedText("Registered in AIS", "Зареєстровано в AIS", "Prihlásené v AIS"),
+    UiKey.UIS_EXAM_REGISTERED_DATE to LocalizedText("Registered exam", "Зареєстрований іспит", "Prihlásená skúška"),
+    UiKey.FORMAT_OUT_OF_VALUE_EXAM_WEIGHT to LocalizedText("out of __ARG0__ for the exam", "із __ARG0__ за іспит", "z __ARG0__ za skúšku"),
     UiKey.UIS_EXAM_REGISTER to LocalizedText("Register", "Зареєструватися", "Prihlásiť sa"),
     UiKey.UIS_EXAM_UNREGISTER to LocalizedText("Unregister", "Скасувати реєстрацію", "Odhlásiť sa"),
     UiKey.UIS_EXAM_NO_TERMS to LocalizedText("AIS has no exam dates for this course.", "В AIS ще немає термінів для цього предмета.", "V AIS zatiaľ nie sú termíny pre tento predmet."),

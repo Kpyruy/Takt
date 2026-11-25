@@ -321,6 +321,8 @@ object UiKey {
     const val UIS_EXAM_OPENS_SHORT = "uis.exam_opens_short"
     const val UIS_EXAM_TERMS = "uis.exam_terms"
     const val UIS_EXAM_REGISTERED = "uis.exam_registered"
+    const val UIS_EXAM_REGISTERED_DATE = "uis.exam_registered_date"
+    const val FORMAT_OUT_OF_VALUE_EXAM_WEIGHT = "format.out_of_value_exam_weight"
     const val UIS_EXAM_REGISTER = "uis.exam_register"
     const val UIS_EXAM_UNREGISTER = "uis.exam_unregister"
     const val UIS_EXAM_NO_TERMS = "uis.exam_no_terms"
