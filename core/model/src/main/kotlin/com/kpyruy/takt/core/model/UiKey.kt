@@ -2,6 +2,8 @@ package com.kpyruy.takt.core.model
 
 /** Stable identifiers: translated display text belongs only in the UI catalogs. */
 object UiKey {
+    const val ADD_HINT_AIS_EXAM = "add.hint_ais_exam"
+    const val ADD_HINT_REMINDER = "add.hint_reminder"
     const val DOCUMENTS_ON_DEVICE = "documents.on_device"
     const val DOCUMENTS_ADDED = "documents.changes.added"
     const val DOCUMENTS_UPDATED = "documents.changes.updated"

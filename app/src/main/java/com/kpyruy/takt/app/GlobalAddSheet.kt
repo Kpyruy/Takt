@@ -8,6 +8,7 @@ import com.kpyruy.takt.core.ui.components.TaktFullSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -31,11 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.graphics.Color
 import com.kpyruy.takt.core.ui.components.GlassSurface
 import com.kpyruy.takt.core.ui.components.glassSurface
-import com.kpyruy.takt.core.ui.components.TaktIconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -52,19 +51,17 @@ fun GlobalAddSheet(
     onCreate: (CreateItemType) -> Unit,
 ) {
     TaktFullSheet(onDismissRequest = onDismiss) {
-        GlobalAddContent(allowCourseCreation, onDismiss, onCreate)
+        GlobalAddContent(allowCourseCreation, onCreate)
     }
 }
 
 @Composable
 internal fun GlobalAddContent(
     allowCourseCreation: Boolean,
-    onDismiss: () -> Unit,
     onCreate: (CreateItemType) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // At enlarged text or narrow widths, keep whole words in one full-width tile.
-        val columns = if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.15f) 1 else 2
+        val columns = if (maxWidth < 320.dp || LocalDensity.current.fontScale > 1.15f) 1 else 2
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -72,32 +69,30 @@ internal fun GlobalAddContent(
                 .padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(t(UiKey.TEXT_ADD), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
-                TaktIconButton(Icons.Outlined.Close, t(UiKey.ACTION_CLOSE), onDismiss)
+            Box(Modifier.fillMaxWidth().padding(bottom = 4.dp), contentAlignment = Alignment.Center) {
+                Text(t(UiKey.TEXT_ADD), style = MaterialTheme.typography.headlineMedium)
             }
             val actions = CreateItemType.entries.filter { allowCourseCreation || it != CreateItemType.COURSE }
             Column(Modifier.fillMaxWidth().tourTarget("add-actions"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                actions.take(6).chunked(columns).forEach { pair -> AddActionRow(pair, onCreate) }
+                actions.chunked(columns).forEach { pair -> AddActionRow(pair, columns, !allowCourseCreation, onCreate) }
             }
-            actions.drop(6).chunked(columns).forEach { pair -> AddActionRow(pair, onCreate) }
         }
     }
 }
 
 
 @Composable
-private fun AddActionRow(pair: List<CreateItemType>, onCreate: (CreateItemType) -> Unit) {
+private fun AddActionRow(actions: List<CreateItemType>, columns: Int, aisAccount: Boolean, onCreate: (CreateItemType) -> Unit) {
     val haptics = rememberTaktHaptics()
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        pair.forEach { type ->
+        actions.forEach { type ->
             val tint = type.actionTint()
             GlassSurface(Modifier.weight(1f).testTag("global-add-${type.name}").clickable(role = Role.Button) {
                 haptics.tick()
                 onCreate(type)
             }) {
-                Column(Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(32.dp).glassSurface(tint = tint.copy(alpha = .16f)),
@@ -106,12 +101,17 @@ private fun AddActionRow(pair: List<CreateItemType>, onCreate: (CreateItemType) 
                         }
                         Text(type.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     }
-                    // Description gets the entire tile width instead of a narrow icon-side column.
-                    Text(type.actionHint(), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val hint = when (type) {
+                        CreateItemType.EXAM -> UiKey.ADD_HINT_AIS_EXAM.takeIf { aisAccount }
+                        CreateItemType.REMINDER -> UiKey.ADD_HINT_REMINDER
+                        else -> null
+                    }
+                    hint?.let { Text(t(it), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         }
+        if (actions.size < columns) Spacer(Modifier.weight(1f))
     }
 }
 
@@ -134,14 +134,3 @@ private fun CreateItemType.actionTint(): Color = when (this) {
     CreateItemType.EXAM -> Color(0xFFCA4747)
     CreateItemType.REMINDER -> Color(0xFFB5881F)
 }
-
-private fun CreateItemType.actionHint(): String = t(when (this) {
-    CreateItemType.COURSE -> UiKey.TEXT_ADD_COURSE
-    CreateItemType.CLASS -> UiKey.TEXT_ADD_CLASS
-    CreateItemType.TASK -> UiKey.WORK_ADD_TASK
-    CreateItemType.TEST -> UiKey.TEXT_ADD_TEST
-    CreateItemType.EXAM -> UiKey.TEXT_ADD_AN_EXAM
-    CreateItemType.NOTE -> UiKey.TEXT_ADD_A_NOTE
-    CreateItemType.EVENT -> UiKey.TEXT_ADD_EVENT
-    CreateItemType.REMINDER -> UiKey.TEXT_ADD_REMINDER
-})

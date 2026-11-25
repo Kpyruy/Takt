@@ -436,6 +436,8 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.TEXT_ADD_SUBJECTS_SELECT_THE_CURRENT_SEMESTER_IN_PROGRESS_AND_SET_T_073AC112 to LocalizedText("Add subjects, select the current semester in Progress and set the dates of classes and exams in Settings → Study periods.", "Додай предмети, обери поточний семестр у Прогресі та задай дати занять і екзаменів у Налаштування → Періоди навчання.", "Pridaj predmety, v Pokroku vyber aktuálny semester a v Nastavenia → Obdobia výučby zadaj dátumy výučby a skúšok."),
     UiKey.TEXT_ADD_NOTE_TEXT to LocalizedText("Add note text.", "Додайте текст нотатки.", "Pridajte text poznámky."),
     UiKey.TEXT_ADD to LocalizedText("Add", "Додати", "Pridať"),
+    UiKey.ADD_HINT_AIS_EXAM to LocalizedText("Dates in AIS", "Терміни в AIS", "Termíny v AIS"),
+    UiKey.ADD_HINT_REMINDER to LocalizedText("Timed notification", "Сповіщення у вибраний час", "Upozornenie v čase"),
     UiKey.TEXT_ADD_DATE_AND_ROOM to LocalizedText("Add date and room", "Додати дату й аудиторію", "Pridať dátum a miestnosť"),
     UiKey.TEXT_ADD_AN_EXAM to LocalizedText("Add an exam", "Додати екзамен", "Pridať skúšku"),
     UiKey.WORK_ADD_TASK to LocalizedText("Add a task", "Додати завдання", "Pridať úlohu"),
