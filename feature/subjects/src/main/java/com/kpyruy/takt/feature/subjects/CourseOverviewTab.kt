@@ -201,7 +201,7 @@ private fun AdmissionWorkRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GradeTypeIcon(type, Modifier.size(22.dp), tint = colors.primary)
+        GradeTypeIcon(type, Modifier.size(28.dp), tint = colors.primary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             minimum?.let { SmallText(t(UiKey.TEXT_MINIMUM_3E72FBEC) + it.displayNumber() + t(UiKey.TEXT_PTS_77846466)) }
