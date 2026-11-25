@@ -26,6 +26,7 @@ data class BackupPayload(
     val studentHub: BackupStudentHub? = null,
     val courseDocuments: List<BackupDocumentCourse>? = null,
     val settings: BackupSettings = BackupSettings(),
+    val aisCurrentSemester: Int? = null,
 ) {
     companion object {
         const val CURRENT_VERSION = 12

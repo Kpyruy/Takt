@@ -108,7 +108,7 @@ fun HomeScreen(
     }
     val now = clock.toLocalTime()
     val timeWidth = 43.dp * maxOf(1f, LocalDensity.current.fontScale * .9f)
-    val currentSemester = settings.effectiveCurrentSemester(courses)
+    val currentSemester = settings.effectiveCurrentSemester(courses, today)
     val courseSemesters = remember(courses, currentSemester) {
         courses.associate { it.id to settings.academicSemester(it, currentSemester) }
     }

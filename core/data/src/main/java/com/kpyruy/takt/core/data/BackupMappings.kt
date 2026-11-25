@@ -308,6 +308,9 @@ internal fun AppSettings.toBackup() = BackupSettings(
     uisApplyProgressAutomatically = uisAutoSync.applyProgressAutomatically,
 )
 
+internal fun BackupPayload.restoredSettings(local: AppSettings, wallpaper: String?) =
+    settings.toModel(local.uisCurrentSemester ?: aisCurrentSemester, wallpaper)
+
 internal fun BackupSettings.toModel(localUisCurrentSemester: Int? = null, localWallpaper: String? = null) = AppSettings(
     addButtonPlacement = com.kpyruy.takt.core.model.AddButtonPlacement.valueOf(addButtonPlacement),
     customWallpaper = com.kpyruy.takt.core.model.normalizeWallpaperReference(localWallpaper),

@@ -126,8 +126,8 @@ class SharedPreferencesAppSettingsRepository(
         state.value = state.value.copy(uisCurrentSemester = semester)
     }
 
-    internal fun updateCachedStudySemester(snapshot: StudentHubSnapshot?, linked: Boolean) = synchronized(writer) {
-        state.value = state.value.withCachedStudySemester(snapshot, linked)
+    internal fun updateCachedStudySemester(snapshot: StudentHubSnapshot?) = synchronized(writer) {
+        state.value = state.value.withCachedStudySemester(snapshot)
     }
 
     override fun beginBackupRestore(): BackupSettingsLease = synchronized(writer) {
@@ -137,8 +137,7 @@ class SharedPreferencesAppSettingsRepository(
             override val before = state.value
             override fun persist(settings: AppSettings) = synchronized(writer) { writeAll(settings) }
             override fun publishAndRelease() = synchronized(writer) {
-                var loaded = read().copy(cachedStudySemester = state.value.cachedStudySemester,
-                    preferCachedStudySemester = state.value.preferCachedStudySemester)
+                var loaded = read().copy(cachedStudySemester = state.value.cachedStudySemester)
                 if (pendingUis) {
                     val queued = pendingUisValue
                     check(preferences.edit().apply {

@@ -71,6 +71,7 @@ class RoomBackupRepository(
                 teaching = teachingStore?.snapshot?.value?.forCourses(courses.map { it.code }),
                 settings = settings.toBackup().copy(wallpaperRecorded = wallpaperStore != null &&
                     (settings.customWallpaper == null || photo != null), wallpaper = photo),
+                aisCurrentSemester = settings.uisCurrentSemester,
             )
         }
     }
@@ -112,7 +113,7 @@ class RoomBackupRepository(
                 payload.settings.wallpaper?.let { wallpaperStore.restoreWallpaper(it, old.customWallpaper, preserveExisting = true) }
                 else null
             val targetPhoto = if (payload.settings.wallpaperRecorded && wallpaperStore != null) stagedPhoto else old.customWallpaper
-            val targetSettings = payload.settings.toModel(old.uisCurrentSemester, targetPhoto)
+            val targetSettings = payload.restoredSettings(old, targetPhoto)
             val record = BackupRestoreUndo(UUID.randomUUID().toString(), old.toBackup(), old.uisCurrentSemester,
                 old.customWallpaper, teaching?.before, teaching?.fileWasPresent ?: false, stagedPhoto)
             undo = record

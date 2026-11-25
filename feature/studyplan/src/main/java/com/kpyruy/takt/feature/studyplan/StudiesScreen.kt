@@ -96,7 +96,7 @@ fun StudiesScreen(
             scope.launch { repository.setIcon(course.id, key) }; iconCourseId = null
         }, onDismiss = { iconCourseId = null })
     }
-    if (selectingSemester && !hasAccount) CurrentSemesterSheet(
+    if (selectingSemester && !hasAccount && settings.aisCurrentSemester == null) CurrentSemesterSheet(
         semesters = courses.groupBy { it.semester }.mapValues { (_, value) -> value.count { it.status == CourseStatus.ENROLLED } },
         currentSemester = settings.effectiveCurrentSemester(courses), manualSemester = settings.currentSemester,
         onSelect = { selected -> scope.launch { settingsRepository.setCurrentSemester(selected); selectingSemester = false } },
@@ -136,10 +136,10 @@ fun StudiesContent(
         (if (archived) study!!.courses else localCourses.ifEmpty { study?.courses.orEmpty() })
             .map { it.copy(title = settings.displayCourseTitle(it)) }
     }
+    val studySettings = if (snapshot == null) settings else settings.withCachedStudySemester(snapshot)
     val currentSemester = when {
         archived -> study?.currentSemester
-        else -> (if (snapshot == null) settings else settings.withCachedStudySemester(snapshot, uisManaged))
-            .effectiveCurrentSemester(courses)
+        else -> studySettings.effectiveCurrentSemester(courses)
     }
     var tab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
     var filter by rememberSaveable(initialProgressFilter) { mutableIntStateOf(initialProgressFilter) }
@@ -194,7 +194,8 @@ fun StudiesContent(
             else -> {
                 item(key = "tabs-and-credits") {
                     StudiesTabsAndCredits(tab, { tab = it }) {
-                        CreditCard(study, courses, currentSemester, onChooseSemester.takeUnless { archived || uisManaged })
+                        CreditCard(study, courses, currentSemester,
+                            onChooseSemester.takeUnless { archived || uisManaged || studySettings.aisCurrentSemester != null })
                     }
                 }
                 if (archived) item { StudyPane { Text(t(UiKey.STUDIES_ARCHIVE_NOTE), style = MaterialTheme.typography.bodySmall); snapshot?.currentStudyId?.let { id -> TextButton(onClick = { onSelectStudy(id) }, modifier = Modifier.testTag("studies-return-current")) { Text(t(UiKey.STUDIES_RETURN_CURRENT)) } } } }

@@ -15,6 +15,7 @@ internal fun BackupPayload.validated(): BackupPayload {
         require(version in 1..BackupPayload.CURRENT_VERSION) { "Unsupported Takt backup version: $version" }
     }
     section("studentHub") { studentHub?.validated() }
+    section("aisCurrentSemester") { require(aisCurrentSemester == null || aisCurrentSemester in 1..30) }
     val courseIds = courses.map { it.id }.toSet()
     section("courses") {
         unique(courses.map { it.id })

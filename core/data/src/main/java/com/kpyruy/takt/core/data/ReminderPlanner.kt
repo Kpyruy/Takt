@@ -34,7 +34,7 @@ object ReminderPlanner {
         require(horizonDays in 1..366)
         val lastFire = now.atZone(zone).plusDays(horizonDays).toInstant()
         val courses = snapshot.courses.associateBy { it.id }
-        val currentSemester = settings.effectiveCurrentSemester(snapshot.courses)
+        val currentSemester = settings.effectiveCurrentSemester(snapshot.courses, now.atZone(zone).toLocalDate())
         val semesters = snapshot.courses.associate { it.id to settings.academicSemester(it, currentSemester) }
         val oneOff = snapshot.oneOffEvents.associateBy { it.id }
         val resolved = mutableMapOf<LocalDate, List<ResolvedScheduleEvent>>()

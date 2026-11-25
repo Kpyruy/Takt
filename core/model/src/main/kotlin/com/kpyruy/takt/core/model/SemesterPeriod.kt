@@ -26,6 +26,9 @@ data class SemesterPeriod(
     fun allowsRecurringLesson(date: LocalDate): Boolean =
         if (studyStart != null && studyEnd != null) date >= studyStart && date <= studyEnd else true
 
+    fun containsStudyDate(date: LocalDate): Boolean =
+        studyStart != null && studyEnd != null && date in studyStart..studyEnd
+
     fun containsExamDate(date: LocalDate): Boolean =
         examStart != null && examEnd != null && date >= examStart && date <= examEnd
 

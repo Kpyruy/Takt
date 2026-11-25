@@ -155,7 +155,7 @@ fun CalendarScreen(
     val datedExamLinks = remember(examsByDate) {
         examsByDate.values.flatten().mapNotNull { exam -> exam.gradeItemId?.let { it to exam.date } }.toSet()
     }
-    val currentSemester = settings.effectiveCurrentSemester(courses)
+    val currentSemester = settings.effectiveCurrentSemester(courses, today)
     val courseSemesters = remember(courses, currentSemester) {
         courses.associate { it.id to settings.academicSemester(it, currentSemester) }
     }

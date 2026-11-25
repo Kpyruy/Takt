@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -83,7 +82,6 @@ class TaktDataContainer(context: Context) {
         assessments = gradeRepository.observeAllItems().first(),
         settings = savedSettings.settings.value.withCachedStudySemester(
             universityAccountRepository.studentHubRepository.readCachedSnapshot(),
-            universityAccountRepository.hasAccount.value,
         ),
         examInfos = examRepository.observeAllExamInfo().first(),
     ) }
@@ -98,9 +96,9 @@ class TaktDataContainer(context: Context) {
     init {
         scope.launch { runCatching { backupRepository.recoverPendingRestore() } }
         scope.launch {
-            combine(universityAccountRepository.studentHubRepository.state, universityAccountRepository.hasAccount) { hub, linked ->
-                hub.snapshot to linked
-            }.collect { (snapshot, linked) -> savedSettings.updateCachedStudySemester(snapshot, linked) }
+            universityAccountRepository.studentHubRepository.state.collect { hub ->
+                savedSettings.updateCachedStudySemester(hub.snapshot)
+            }
         }
     }
 }

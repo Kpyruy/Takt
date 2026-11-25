@@ -26,7 +26,7 @@ internal fun rememberNextCourseLesson(
     val oneOffEvents by remember(repository) { repository.observeOneOffEvents() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val absences by remember(repository) { repository.observeAbsences() }.collectAsStateWithLifecycle(initialValue = emptyList())
     return remember(rules, exceptions, oneOffEvents, absences, settings, courses, courseId, now) {
-        val currentSemester = settings.effectiveCurrentSemester(courses)
+        val currentSemester = settings.effectiveCurrentSemester(courses, now.toLocalDate())
         val semesters = courses.associate { it.id to settings.academicSemester(it, currentSemester) }
         (0L..28L).asSequence().flatMap { offset ->
             val date = now.toLocalDate().plusDays(offset)

@@ -38,6 +38,7 @@ class UisRestoredSemesterTest {
             val studyPlan = RoomStudyPlanRepository(database, settings)
             backup.importJson(BackupPayloadCodec.encode(BackupPayload(
                 courses = listOf(BackupCourse("retake", "RETAKE", "Retake", 5, 5, "enrolled", "COMPULSORY")),
+                settings = BackupSettings(currentSemester = 5),
                 studentHub = BackupStudentHub(studies = listOf(
                     BackupStudentStudy("101", "Current", active = true, currentSemester = 3),
                     BackupStudentStudy("102", "Archive", active = false, currentSemester = 7),
@@ -48,7 +49,14 @@ class UisRestoredSemesterTest {
             val cached = RoomStudentHubStore(database).read()
             val courses = studyPlan.observeCourses().first()
             assertEquals(5, persisted.effectiveCurrentSemester(courses))
-            assertEquals(3, persisted.withCachedStudySemester(cached, false).effectiveCurrentSemester(courses))
+            assertEquals(3, persisted.withCachedStudySemester(cached).effectiveCurrentSemester(courses))
+
+            settings.setUisCurrentSemester(3)
+            val exported = backup.exportJson()
+            settings.setUisCurrentSemester(null)
+            backup.importJson(exported)
+            assertEquals(3, settings.settings.value.uisCurrentSemester)
+            assertEquals(3, settings.settings.value.effectiveCurrentSemester(courses))
         } finally {
             database.close()
             context.deleteSharedPreferences(preferences)

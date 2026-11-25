@@ -116,8 +116,8 @@ data class AppSettings(
     val addButtonPlacement: AddButtonPlacement = AddButtonPlacement.CENTER,
     /** Derived from the cached active study, separate from saved semester selections. */
     val cachedStudySemester: Int? = null,
-    val preferCachedStudySemester: Boolean = false,
 ) {
+    val aisCurrentSemester: Int? get() = uisCurrentSemester ?: cachedStudySemester
     val selectedCustomTheme: CustomColorTheme?
         get() = customThemes.firstOrNull { it.id == selectedCustomThemeId }?.normalizedOrNull()
 
@@ -147,19 +147,23 @@ data class AppSettings(
         }
         return localized?.takeIf { it.isNotBlank() } ?: study.title
     }
-    fun effectiveCurrentSemester(courses: List<Course>): Int? =
-        uisCurrentSemester
-            ?: cachedStudySemester?.takeIf { preferCachedStudySemester }
-            ?: currentSemester?.takeIf { selected -> courses.any { it.semester == selected } }
-            ?: cachedStudySemester
-            ?: courses.filter { it.status == CourseStatus.ENROLLED }.maxOfOrNull { it.semester }
+    fun effectiveCurrentSemester(courses: List<Course>, date: LocalDate = LocalDate.now()): Int? {
+        aisCurrentSemester?.let { return it }
+        val configured = semesterPeriods.entries.singleOrNull { (_, period) ->
+            period.containsStudyDate(date) || period.containsExamDate(date)
+        }?.key
+        val manual = currentSemester?.takeIf { selected -> courses.any { it.semester == selected } }
+        // A course's place in the AIS plan does not identify the student's current semester.
+        if (courses.any { it.id.startsWith("uis:") }) return configured ?: manual
+        return manual ?: configured ?: courses.filter { it.status == CourseStatus.ENROLLED }.maxOfOrNull { it.semester }
             ?: courses.filter { it.status != CourseStatus.FULFILLED && it.status != CourseStatus.NOT_NEEDED }
                 .minOfOrNull { it.semester }
             ?: courses.maxOfOrNull { it.semester }
+    }
 
-    fun withCachedStudySemester(snapshot: StudentHubSnapshot?, uisManaged: Boolean): AppSettings {
+    fun withCachedStudySemester(snapshot: StudentHubSnapshot?): AppSettings {
         val cached = snapshot?.currentStudy()?.takeIf { it.active }?.currentSemester
-        return copy(cachedStudySemester = cached, preferCachedStudySemester = cached != null && uisManaged)
+        return copy(cachedStudySemester = cached)
     }
 
     fun academicSemester(course: Course, current: Int?): Int =

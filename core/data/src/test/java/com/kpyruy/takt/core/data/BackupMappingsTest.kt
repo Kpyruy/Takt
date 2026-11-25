@@ -5,10 +5,21 @@ import com.kpyruy.takt.core.database.ExamInfoEntity
 import com.kpyruy.takt.core.database.ExamMaterialEntity
 import com.kpyruy.takt.core.database.GradeItemEntity
 import com.kpyruy.takt.core.database.StudyTaskEntity
+import com.kpyruy.takt.core.data.uis.parseUisStudySemester
+import com.kpyruy.takt.core.model.AppSettings
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BackupMappingsTest {
+    @Test fun freshRestoreKeepsTheAisFormulaResultAlongsideTheManualSelection() {
+        val semester = parseUisStudySemester("[term 5, year 2]")
+        val raw = BackupPayloadCodec.encode(BackupPayload(aisCurrentSemester = semester,
+            settings = BackupSettings(currentSemester = 5)))
+        val restored = BackupPayloadCodec.decode(raw).restoredSettings(AppSettings(), wallpaper = null)
+        assertEquals(5, restored.currentSemester)
+        assertEquals(3, restored.effectiveCurrentSemester(emptyList()))
+    }
+
     @Test fun homeWorkFilterAndSemesterPeriodsSurviveBackupMapping() {
         val settings = com.kpyruy.takt.core.model.AppSettings(
             currentSemester = 5,
