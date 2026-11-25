@@ -27,10 +27,11 @@ android {
     }
 
     buildTypes.create("dev") {
-        initWith(buildTypes.getByName("debug"))
+        initWith(buildTypes.getByName("release"))
+        signingConfig = signingConfigs.getByName("debug")
         applicationIdSuffix = ".dev"
         manifestPlaceholders["appLabel"] = "Takt Dev"
-        matchingFallbacks += listOf("debug")
+        matchingFallbacks += listOf("release")
     }
 
     buildTypes.create("glassPreview") {
@@ -79,7 +80,7 @@ android {
 androidComponents.onVariants(androidComponents.selector().withBuildType("dev")) { variant ->
     variant.outputs.forEach { output ->
         output.versionName.set("0.5.0+dev")
-        output.versionCode.set(9)
+        output.versionCode.set(10)
     }
 }
 
