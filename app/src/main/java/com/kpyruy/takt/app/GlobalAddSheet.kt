@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Notes
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Quiz
@@ -25,7 +23,6 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,7 +32,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.ui.graphics.Color
 import com.kpyruy.takt.core.ui.components.GlassSurface
 import com.kpyruy.takt.core.ui.components.glassSurface
@@ -54,10 +50,9 @@ fun GlobalAddSheet(
     allowCourseCreation: Boolean = true,
     onDismiss: () -> Unit,
     onCreate: (CreateItemType) -> Unit,
-    onQuickAdd: () -> Unit,
 ) {
     TaktFullSheet(onDismissRequest = onDismiss) {
-        GlobalAddContent(allowCourseCreation, onDismiss, onCreate, onQuickAdd)
+        GlobalAddContent(allowCourseCreation, onDismiss, onCreate)
     }
 }
 
@@ -66,9 +61,7 @@ internal fun GlobalAddContent(
     allowCourseCreation: Boolean,
     onDismiss: () -> Unit,
     onCreate: (CreateItemType) -> Unit,
-    onQuickAdd: () -> Unit,
 ) {
-    val haptics = rememberTaktHaptics()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // At enlarged text or narrow widths, keep whole words in one full-width tile.
         val columns = if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.15f) 1 else 2
@@ -88,17 +81,6 @@ internal fun GlobalAddContent(
                 actions.take(6).chunked(columns).forEach { pair -> AddActionRow(pair, onCreate) }
             }
             actions.drop(6).chunked(columns).forEach { pair -> AddActionRow(pair, onCreate) }
-            GlassSurface(Modifier.fillMaxWidth().clickable(role = Role.Button) { haptics.tick(); onQuickAdd() }) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(42.dp).glassSurface(tint = MaterialTheme.colorScheme.primary.copy(alpha = .15f)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Bolt, null, tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Text(t(UiKey.TEXT_QUICK_ADD), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
         }
     }
 }
@@ -133,7 +115,7 @@ private fun AddActionRow(pair: List<CreateItemType>, onCreate: (CreateItemType) 
     }
 }
 
-private fun CreateItemType?.icon(): ImageVector = when (this) {
+private fun CreateItemType.icon(): ImageVector = when (this) {
     CreateItemType.COURSE -> Icons.Outlined.School
     CreateItemType.CLASS -> Icons.AutoMirrored.Outlined.MenuBook
     CreateItemType.TASK -> Icons.AutoMirrored.Outlined.Assignment
@@ -142,7 +124,6 @@ private fun CreateItemType?.icon(): ImageVector = when (this) {
     CreateItemType.NOTE -> Icons.AutoMirrored.Outlined.Notes
     CreateItemType.EVENT -> Icons.Outlined.Event
     CreateItemType.REMINDER -> Icons.Outlined.Notifications
-    null -> Icons.Outlined.Bolt
 }
 
 private fun CreateItemType.actionTint(): Color = when (this) {

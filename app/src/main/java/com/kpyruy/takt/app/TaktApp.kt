@@ -3,8 +3,6 @@ package com.kpyruy.takt.app
 import com.kpyruy.takt.core.model.uiArg
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.model.UiKey
-import com.kpyruy.takt.core.ui.components.rememberSaveAction
-import com.kpyruy.takt.core.ui.components.SaveErrorDialog
 import com.kpyruy.takt.core.ui.i18n.t
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,7 +78,6 @@ import com.kpyruy.takt.core.ui.components.TaktAddFab
 import com.kpyruy.takt.core.ui.components.TaktBottomNavigation
 import com.kpyruy.takt.core.ui.components.TaktNavItem
 import com.kpyruy.takt.core.ui.components.TaktIcons
-import com.kpyruy.takt.core.ui.motion.rememberTaktHaptics
 import com.kpyruy.takt.feature.calendar.CalendarScreen
 import com.kpyruy.takt.feature.home.HomeScreen
 import com.kpyruy.takt.feature.settings.SettingsScreen
@@ -141,11 +138,8 @@ fun TaktApp(
     val showRootNavigation = Destination.entries.any { it.route == currentRoute } && !(currentRoute == Destination.PLAN.route && studiesDetailVisible)
     val courseIconKeys = remember(courses) { courses.associate { it.id to it.iconKey } }
     val scope = rememberCoroutineScope()
-    val saves = rememberSaveAction()
-    SaveErrorDialog(saves)
     val uisAccount by universityAccountRepository.hasAccount.collectAsStateWithLifecycle()
     val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
-    val haptics = rememberTaktHaptics()
     val snackbarHostState = remember { SnackbarHostState() }
     val documentStatus by documentStore.status.collectAsStateWithLifecycle()
     val uisPreview by universityAccountRepository.syncPreview.collectAsStateWithLifecycle()
@@ -212,10 +206,7 @@ fun TaktApp(
 
     var showGlobalAdd by remember { mutableStateOf(false) }
     val addSelected = com.kpyruy.takt.core.ui.components.rememberAddSelection(showGlobalAdd)
-    var showQuickAdd by remember { mutableStateOf(false) }
     var courseSelectionFor by remember { mutableStateOf<CreateItemType?>(null) }
-    var courseSelectionDraft by remember { mutableStateOf<CreateItemDraft?>(null) }
-    var pendingCreateDraft by remember { mutableStateOf<CreateItemDraft?>(null) }
 
     fun openCourse(courseId: String) {
         navController.navigate("subject/$courseId")
@@ -224,18 +215,14 @@ fun TaktApp(
     fun startCreate(
         type: CreateItemType,
         courseId: String? = null,
-        draft: CreateItemDraft? = null,
     ) {
         if (type == CreateItemType.COURSE && uisAccount) return
         showGlobalAdd = false
-        showQuickAdd = false
         if (type.requiresCourse && courseId == null) {
             courseSelectionFor = type
-            courseSelectionDraft = draft
             return
         }
 
-        pendingCreateDraft = draft?.copy(courseId = courseId)
         val route = buildString {
             append("create/")
             append(type.name)
@@ -462,15 +449,10 @@ fun TaktApp(
 
                 if (type != null) {
                     CreateItemScreen(
-                        courses = courses,                        type = type,
+                        courses = courses,
+                        type = type,
                         studyPlanRepository = repository,
                         courseId = courseId,
-                        draft = pendingCreateDraft?.takeIf { draft ->
-                            draft.type == type &&
-                                (draft.courseId == null || draft.courseId == requestedCourseId || draft.courseId == courseId)
-                        }?.let { draft ->
-                            if (draft.courseId == requestedCourseId && courseId != null) draft.copy(courseId = courseId) else draft
-                        },
                         scheduleRepository = scheduleRepository,
                         settingsRepository = settingsRepository,
                         gradeRepository = gradeRepository,
@@ -479,14 +461,8 @@ fun TaktApp(
                         universityAccountRepository = universityAccountRepository,
                         authenticateDevice = authenticateDevice,
                         onOpenUisSettings = { settingsEntryPage = null; navController.navigate(SETTINGS_ROUTE) },
-                        onBack = {
-                            pendingCreateDraft = null
-                            navController.popBackStack()
-                        },
-                        onSaved = {
-                            pendingCreateDraft = null
-                            navController.popBackStack()
-                        },
+                        onBack = { navController.popBackStack() },
+                        onSaved = { navController.popBackStack() },
                     )
                 }
             }
@@ -501,42 +477,6 @@ fun TaktApp(
             allowCourseCreation = !uisAccount,
             onDismiss = { showGlobalAdd = false },
             onCreate = { type -> startCreate(type) },
-            onQuickAdd = {
-                showGlobalAdd = false
-                showQuickAdd = true
-            },
-        )
-    }
-
-    if (showQuickAdd) {
-        QuickAddSheet(
-            courses = courses,
-            uisManaged = uisAccount,
-            onDismiss = { showQuickAdd = false },
-            onSaveTask = {
-                saves.launch {
-                    studyContentRepository.upsertTask(it)
-                    haptics.confirm()
-                    showQuickAdd = false
-                }
-            },
-            onSaveLesson = {
-                saves.launch {
-                    scheduleRepository.upsertRule(it)
-                    haptics.confirm()
-                    showQuickAdd = false
-                }
-            },
-            onSaveNote = {
-                saves.launch {
-                    studyContentRepository.upsertNote(it)
-                    haptics.confirm()
-                    showQuickAdd = false
-                }
-            },
-            onOpenFull = { draft ->
-                startCreate(draft.type, draft.courseId, draft)
-            },
         )
     }
 
@@ -545,10 +485,8 @@ fun TaktApp(
             courses = courses,
             onDismiss = { courseSelectionFor = null },
             onSelected = { course ->
-                val draft = courseSelectionDraft
                 courseSelectionFor = null
-                courseSelectionDraft = null
-                startCreate(type, course.id, draft)
+                startCreate(type, course.id)
             },
         )
     }

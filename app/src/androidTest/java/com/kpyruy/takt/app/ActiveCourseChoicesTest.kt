@@ -67,23 +67,4 @@ class ActiveCourseChoicesTest {
         compose.onNodeWithText("Active course").assertExists()
         compose.onNodeWithText("Planned course").assertDoesNotExist()
     }
-
-    @Test fun quickAddChipsShowOnlyActiveCourses() {
-        compose.setContent {
-            MaterialTheme {
-                QuickAddSheet(
-                    courses = courses,
-                    onDismiss = {},
-                    onSaveTask = {},
-                    onSaveLesson = {},
-                    onSaveNote = {},
-                    onOpenFull = {},
-                )
-            }
-        }
-
-        compose.onNodeWithText("Active course").assertExists()
-        compose.onNodeWithText("Completed course").assertDoesNotExist()
-        compose.onNodeWithText("Planned course").assertDoesNotExist()
-    }
 }

@@ -168,7 +168,7 @@ private fun TourScene(
                     localCourses = example.courses, settings = example.snapshot.settings, gradeRepository = example,
                     initialTab = 1, initialProgressFilter = step.tab)
                 "add" -> Box(Modifier.fillMaxSize().padding(top = 18.dp).glassSurface(RoundedCornerShape(28.dp))) {
-                    GlobalAddContent(true, {}, {}, {})
+                    GlobalAddContent(true, {}, {})
                 }
                 else -> SettingsScreen(settingsRepository = example, backupRepository = data.backupRepository,
                     documentStore = data.documentStore, studyPlanRepository = example,

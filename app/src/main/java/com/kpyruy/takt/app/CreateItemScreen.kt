@@ -30,7 +30,6 @@ import com.kpyruy.takt.core.data.AppSettingsRepository
 import com.kpyruy.takt.core.data.ScheduleRepository
 import com.kpyruy.takt.core.data.StudyContentRepository
 import com.kpyruy.takt.core.model.GradeItemType
-import com.kpyruy.takt.core.model.LessonType
 import com.kpyruy.takt.core.model.OneOffScheduleEventType
 import com.kpyruy.takt.core.ui.components.ScreenHeader
 import com.kpyruy.takt.core.ui.components.SectionCard
@@ -57,7 +56,6 @@ import kotlinx.coroutines.Dispatchers
 fun CreateItemScreen(
     type: CreateItemType,
     courseId: String?,
-    draft: CreateItemDraft?,
     courses: List<com.kpyruy.takt.core.model.Course> = emptyList(),
     studyPlanRepository: StudyPlanRepository,
     scheduleRepository: ScheduleRepository,
@@ -126,13 +124,8 @@ fun CreateItemScreen(
             } else AddCourseForm(studyPlanRepository, onSaved)
             CreateItemType.CLASS -> AddLessonForm(
                 courses = courses,
-                initialCourseId = courseId ?: draft?.courseId,
-                initialLessonType = draft?.lessonType ?: com.kpyruy.takt.core.model.LessonType.UNSPECIFIED,
-                initialDay = (draft?.dueDate ?: LocalDate.now()).dayOfWeek,
-                initialDate = draft?.dueDate,
-                initialTitle = draft?.title.orEmpty(),
-                initialStartTime = draft?.startTime,
-                initialEndTime = draft?.endTime,
+                initialCourseId = courseId,
+                initialDay = LocalDate.now().dayOfWeek,
                 showHeading = false,
                 onLoadUisLessons = universityAccountRepository?.takeIf { uisAccount }?.let { account ->
                     { course ->
@@ -169,18 +162,13 @@ fun CreateItemScreen(
             CreateItemType.EVENT,
             CreateItemType.REMINDER -> OneOffEventForm(
                 courses = courses,
-                initialDate = draft?.dueDate ?: LocalDate.now(),
+                initialDate = LocalDate.now(),
                 initialType = if (type == CreateItemType.REMINDER) {
                     OneOffScheduleEventType.REMINDER
                 } else {
                     OneOffScheduleEventType.EXTRA
                 },
-                initialCourseId = courseId ?: draft?.courseId,
-                initialLessonType = if (type == CreateItemType.REMINDER) LessonType.UNSPECIFIED
-                    else draft?.lessonType?.takeUnless { it == LessonType.UNSPECIFIED } ?: LessonType.EVENT,
-                initialTitle = draft?.title.orEmpty(),
-                initialStartTime = draft?.startTime,
-                initialEndTime = draft?.endTime,
+                initialCourseId = courseId,
                 showHeading = false,
                 onSave = { event ->
                     saves.launch {
@@ -193,10 +181,6 @@ fun CreateItemScreen(
 
             CreateItemType.TASK -> AddTaskForm(
                 courseId = courseId.orEmpty(),
-                initialTitle = draft?.title.orEmpty(),
-                initialDescription = draft?.details.orEmpty(),
-                initialDueDate = draft?.dueDate,
-                initialRequiredForExam = draft?.requiredForExam ?: false,
                 showHeading = false,
                 onSave = { task ->
                     saves.launch {
@@ -214,9 +198,6 @@ fun CreateItemScreen(
                 scheduleRepository = scheduleRepository,
                 settingsRepository = settingsRepository,
                 initialType = if (type == CreateItemType.TEST) GradeItemType.TEST else GradeItemType.EXAM,
-                initialTitle = draft?.title.orEmpty(),
-                initialDueDate = draft?.dueDate,
-                initialRequiredForExam = draft?.requiredForExam ?: false,
                 showHeading = false,
                 onSave = { item ->
                     saves.launch {
@@ -231,8 +212,6 @@ fun CreateItemScreen(
                 courseId = courseId.orEmpty(),
                 courseCode = courses.firstOrNull { it.id == courseId }?.code ?: courseId.orEmpty(),
                 documentStore = documentStore,
-                initialTitle = draft?.title.orEmpty(),
-                initialContent = draft?.details.orEmpty(),
                 showHeading = false,
                 onSave = { note ->
                     saves.launch {

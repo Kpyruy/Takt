@@ -860,7 +860,6 @@ object UiKey {
     const val TEXT_PARTS_DIAGRAM = "text.parts_diagram"
     const val TEXT_READING_LITERATURE = "text.reading_literature"
     const val TEXT_THU = "text.thu"
-    const val TEXT_QUICK_ADD = "text.quick_add"
     const val TEXT_A_QUICK_TOUR = "text.a_quick_tour"
     const val TEXT_QUICK_ACTION = "text.quick_action"
     const val TEXT_SCALE = "text.scale"

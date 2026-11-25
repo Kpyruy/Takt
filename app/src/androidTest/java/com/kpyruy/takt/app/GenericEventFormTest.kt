@@ -74,13 +74,11 @@ class GenericEventFormTest {
         TaktI18n.use(AppLanguage.UKRAINIAN)
     }
 
-    @Test fun eventRouteDefaultsToGenericAndSavesUnlinkedDraftOnItsDate() {
+    @Test fun eventRouteDefaultsToGenericAndSavesAnUnlinkedEvent() {
         var saves = 0
         compose.setContent {
             TaktTheme {
                 if (visible) CreateItemScreen(CreateItemType.EVENT, null,
-                    CreateItemDraft(CreateItemType.EVENT, title = "Chess tournament", dueDate = date,
-                        startTime = LocalTime.of(16, 0), endTime = LocalTime.of(18, 0)),
                     studyPlanRepository = studyPlan, scheduleRepository = schedule,
                     settingsRepository = settings, gradeRepository = grades,
                     studyContentRepository = study, documentStore = documents,
@@ -94,16 +92,16 @@ class GenericEventFormTest {
         compose.onNodeWithText(t(UiKey.TEXT_EXTRA_CLASS)).assertExists()
         select("EVENT")
         compose.onNodeWithText(t(UiKey.TEXT_EXTRA_CLASS)).assertDoesNotExist()
-        compose.onNodeWithTag("oneoff-title").assertTextContains("Chess tournament")
+        compose.onNodeWithTag("oneoff-title").performTextReplacement("Chess tournament")
         compose.onNodeWithTag("oneoff-save").performScrollTo().performClick()
         compose.waitUntil(5_000) { saves == 1 }
         val saved = runBlocking { schedule.observeOneOffEvents().first().single() }
         assertEquals(LessonType.EVENT, saved.lessonType)
         assertEquals("Chess tournament", saved.title)
         assertNull(saved.courseId)
-        assertEquals(date, saved.date)
-        assertEquals(LocalTime.of(16, 0), saved.startTime)
-        assertEquals(LocalTime.of(18, 0), saved.endTime)
+        assertEquals(LocalDate.now(), saved.date)
+        assertEquals(LocalTime.of(8, 0), saved.startTime)
+        assertEquals(LocalTime.of(9, 50), saved.endTime)
         assertEquals(OneOffScheduleEventType.EXTRA, saved.type)
         assertTrue(runBlocking { schedule.observeRules().first().isEmpty() })
     }
@@ -163,32 +161,6 @@ class GenericEventFormTest {
             assertEquals(ScheduleRecurrence.WEEKLY, recurring.single().recurrence)
             assertEquals(LessonType.EVENT, recurring.single().lessonType)
             assertEquals("Chess club", recurring.single().title)
-        }
-    }
-
-    @Test fun quickAddUsesSamePopupAndCarriesSelectionToFullFormDraft() {
-        var saved: ScheduleRule? = null
-        var draft: CreateItemDraft? = null
-        compose.setContent {
-            TaktTheme {
-                if (visible) QuickAddSheet(emptyList(), onDismiss = {}, onSaveTask = {},
-                    onSaveLesson = { saved = it }, onSaveNote = {}, onOpenFull = { draft = it })
-            }
-        }
-        compose.onNodeWithText(t(UiKey.TEXT_CLASS)).performClick()
-        select("EVENT")
-        compose.onNode(hasSetTextAction() and hasText(t(UiKey.COMMON_NAME))).performTextReplacement("Chess club")
-        compose.onNodeWithText(t(UiKey.ACTION_SAVE)).performScrollTo().performClick()
-        compose.runOnIdle {
-            assertEquals(LessonType.EVENT, saved?.lessonType)
-            assertNull(saved?.courseId)
-            assertEquals("Chess club", saved?.title)
-        }
-        compose.onNodeWithText(t(UiKey.TEXT_MORE_OPTIONS)).performScrollTo().performClick()
-        compose.runOnIdle {
-            assertEquals(LessonType.EVENT, draft?.lessonType)
-            assertEquals("Chess club", draft?.title)
-            assertEquals(CreateItemType.CLASS, draft?.type)
         }
     }
 

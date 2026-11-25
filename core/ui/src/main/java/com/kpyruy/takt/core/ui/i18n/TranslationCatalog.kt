@@ -866,7 +866,6 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.TEXT_PARTS_DIAGRAM to LocalizedText("Parts diagram", "Частки діаграма", "Schéma dielov"),
     UiKey.TEXT_READING_LITERATURE to LocalizedText("Reading literature", "Читання література", "Čítanie literatúry"),
     UiKey.TEXT_THU to LocalizedText("Thu", "Чт", "Št"),
-    UiKey.TEXT_QUICK_ADD to LocalizedText("Quick add", "Швидке додавання", "Rýchle pridanie"),
     UiKey.TEXT_A_QUICK_TOUR to LocalizedText("A quick tour", "Швидкий тур", "Rýchla prehliadka"),
     UiKey.TEXT_QUICK_ACTION to LocalizedText("Quick add", "Швидко", "Rýchlo"),
     UiKey.TEXT_SCALE to LocalizedText("Scale", "Шкала", "Stupnica"),

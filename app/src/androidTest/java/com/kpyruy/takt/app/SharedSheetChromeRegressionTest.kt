@@ -67,7 +67,7 @@ class SharedSheetChromeRegressionTest {
             TaktI18n.use(AppLanguage.SLOVAK)
             compose.setContent {
                 TaktTheme(AppSettings(themeMode = AppThemeMode.DARK)) {
-                    GlobalAddSheet(onDismiss = {}, onCreate = { selected = it }, onQuickAdd = {})
+                    GlobalAddSheet(onDismiss = {}, onCreate = { selected = it })
                 }
             }
             listOf(CreateItemType.NOTE, CreateItemType.EVENT, CreateItemType.REMINDER).forEach { type ->

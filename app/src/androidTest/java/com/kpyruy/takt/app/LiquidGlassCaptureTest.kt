@@ -113,7 +113,7 @@ class LiquidGlassCaptureTest {
                                         base == "uis-review" -> UisPreviewPage(data.universityAccountRepository) {}
                                         screen.startsWith("create-") -> CreateItemScreen(type = createType(screen),
                                             courseId = if (createType(screen).requiresCourse) "glass-physics" else null,
-                                            draft = null, courses = courses, studyPlanRepository = data.studyPlanRepository,
+                                            courses = courses, studyPlanRepository = data.studyPlanRepository,
                                             scheduleRepository = data.scheduleRepository, settingsRepository = data.settingsRepository,
                                             gradeRepository = data.gradeRepository, studyContentRepository = data.studyContentRepository,
                                             documentStore = data.documentStore, onBack = { screen = "home-refined" }, onSaved = {})
@@ -125,11 +125,8 @@ class LiquidGlassCaptureTest {
                         }
                         when (modal) {
                             "add-menu" -> GlobalAddSheet(onDismiss = { modal = null },
-                                onCreate = { screen = "create-${it.name.lowercase()}"; modal = null },
-                                onQuickAdd = { modal = "quick-add" })
+                                onCreate = { screen = "create-${it.name.lowercase()}"; modal = null })
                             "course-select" -> SelectCourseSheet(courses, onDismiss = { modal = null }, onSelected = { modal = null })
-                            "quick-add" -> QuickAddSheet(courses, onDismiss = { modal = null }, onSaveTask = {}, onSaveLesson = {},
-                                onSaveNote = {}, onOpenFull = { modal = null })
                         }
                         actionEvent?.let { ScheduleEventEditor(it, data.scheduleRepository, courses) { actionEvent = null } }
                     }
@@ -158,7 +155,7 @@ class LiquidGlassCaptureTest {
             capture(if (name == "create-exam") "create-exam-work" else name)
         }
         switch("home-refined")
-        for (name in listOf("add-menu", "quick-add", "course-select")) {
+        for (name in listOf("add-menu", "course-select")) {
             compose.runOnIdle { modal = name }
             capture(name)
             compose.runOnIdle { modal = null }

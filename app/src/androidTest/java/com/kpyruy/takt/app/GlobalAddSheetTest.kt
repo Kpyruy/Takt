@@ -16,7 +16,7 @@ class GlobalAddSheetTest {
         var selected: CreateItemType? = null
         compose.setContent {
             MaterialTheme {
-                GlobalAddSheet(onDismiss = {}, onCreate = { selected = it }, onQuickAdd = {})
+                GlobalAddSheet(onDismiss = {}, onCreate = { selected = it })
             }
         }
 
@@ -33,6 +33,7 @@ class GlobalAddSheetTest {
         compose.onNodeWithText("Предмет").assertIsDisplayed()
         compose.onNodeWithText("Тест").assertIsDisplayed().performClick()
         compose.onNodeWithText("Нагадування").assertIsDisplayed()
+        compose.onNodeWithText("Швидке додавання").assertDoesNotExist()
         compose.runOnIdle { assertEquals(CreateItemType.TEST, selected) }
     }
 }
