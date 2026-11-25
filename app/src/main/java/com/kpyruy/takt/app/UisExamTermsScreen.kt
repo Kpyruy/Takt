@@ -75,7 +75,7 @@ internal fun UisExamTermsScreen(
     val haptics = rememberTaktHaptics()
     val cached by account.examRegistrations.collectAsStateWithLifecycle()
     var terms by remember(course.id) { mutableStateOf<List<UisExamTerm>?>(null) }
-    var savedTerms by remember(course.id, account) { mutableStateOf(account.cachedExamTerms(course, courses)) }
+    var savedTerms by remember(course.id, account) { mutableStateOf(emptyList<UisExamTerm>()) }
     var error by remember(course.id) { mutableStateOf<String?>(null) }
     var busy by remember(course.id) { mutableStateOf(false) }
     var applying by remember(course.id) { mutableStateOf(false) }

@@ -6,9 +6,7 @@ import com.kpyruy.takt.core.ui.i18n.t
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.Bundle
-import android.content.res.Configuration
-import android.graphics.drawable.LayerDrawable
-import androidx.core.graphics.drawable.toDrawable
+import android.view.ViewTreeObserver
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,9 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
-import com.kpyruy.takt.R
 import com.kpyruy.takt.core.ui.theme.TaktTheme
-import com.kpyruy.takt.core.ui.theme.taktWindowBackgroundColor
 import com.kpyruy.takt.core.ui.i18n.TaktI18n
 import com.kpyruy.takt.core.data.DocumentSyncStatus
 import com.kpyruy.takt.core.data.BackupRestoreStatus
@@ -54,11 +50,19 @@ class MainActivity : FragmentActivity() {
         val taktApplication = application as TaktApplication
         val dataContainer = taktApplication.dataContainer
         val initialSettings = dataContainer.settingsRepository.settings.value
-        val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val startingWindow = getDrawable(R.drawable.takt_starting_window)!!.mutate() as LayerDrawable
-        startingWindow.setDrawableByLayerId(R.id.takt_starting_fill,
-            taktWindowBackgroundColor(initialSettings, systemDark).toDrawable())
-        window.setBackgroundDrawable(startingWindow)
+        val decor = window.decorView
+        var firstFrameReady = false
+        // Android removes the starting window on the first draw. Let a stalled restore draw its fallback.
+        val releaseStartingWindow = Runnable { firstFrameReady = true; decor.invalidate() }
+        decor.postDelayed(releaseStartingWindow, 3_000L)
+        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (!firstFrameReady) return false
+                decor.removeCallbacks(releaseStartingWindow)
+                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
         TaktI18n.use(initialSettings.language)
         setContent {
             PreferResponsiveDisplay(window)
@@ -76,18 +80,25 @@ class MainActivity : FragmentActivity() {
                     catch (_: Exception) { showRecovery = true }
                 }
             }
-            if (showRecovery) AlertDialog(onDismissRequest = {},
-                title = { Text(t(UiKey.TEXT_DATA_RECOVERY_IS_UNFINISHED)) },
-                text = { Text(t(UiKey.TEXT_CHECK_THE_AVAILABLE_STORAGE_ON_YOUR_DEVICE_AND_RETRY_RECOVERY_B0444189)) },
-                confirmButton = { Button(enabled = restoreStatus != BackupRestoreStatus.RESTORING, onClick = {
-                    scope.launch {
-                        try {
-                            dataContainer.backupRepository.recoverPendingRestore()
-                            if (showOnboarding == null) showOnboarding = dataContainer.firstRunRepository.shouldShow()
-                        } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) { showRecovery = true }
+            if (showRecovery) {
+                SideEffect { firstFrameReady = true }
+                AlertDialog(
+                    onDismissRequest = {},
+                    title = { Text(t(UiKey.TEXT_DATA_RECOVERY_IS_UNFINISHED)) },
+                    text = { Text(t(UiKey.TEXT_CHECK_THE_AVAILABLE_STORAGE_ON_YOUR_DEVICE_AND_RETRY_RECOVERY_B0444189)) },
+                    confirmButton = {
+                        Button(enabled = restoreStatus != BackupRestoreStatus.RESTORING, onClick = {
+                            scope.launch {
+                                try {
+                                    dataContainer.backupRepository.recoverPendingRestore()
+                                    if (showOnboarding == null) showOnboarding = dataContainer.firstRunRepository.shouldShow()
+                                } catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: Exception) { showRecovery = true }
+                            }
+                        }) { Text(t(UiKey.TEXT_RETRY_RECOVERY)) }
                     }
-                }) { Text(t(UiKey.TEXT_RETRY_RECOVERY)) } })
+                )
+            }
             val settings by dataContainer.settingsRepository.settings.collectAsStateWithLifecycle()
             val releaseState by taktApplication.appReleaseRepository.state.collectAsStateWithLifecycle()
             val hasUniversityAccount by dataContainer.universityAccountRepository.hasAccount.collectAsStateWithLifecycle()
@@ -134,6 +145,10 @@ class MainActivity : FragmentActivity() {
                 TaktGlassBackground(modifier = Modifier.fillMaxSize(),
                     enabled = showOnboarding != true || (hasUniversityAccount && !taktApplication.deviceUnlocked),
                     initialLoading = { TaktLaunchScreen() }) {
+                    if ((hasUniversityAccount && !taktApplication.deviceUnlocked) ||
+                        showOnboarding == true || (showOnboarding == false && showGuidedTour)) {
+                        SideEffect { firstFrameReady = true }
+                    }
                     when {
                         hasUniversityAccount && !taktApplication.deviceUnlocked -> DeviceLockScreen(unlockMessage, ::requestUnlock)
                         showOnboarding == true -> FirstRunScreen(
@@ -182,6 +197,7 @@ class MainActivity : FragmentActivity() {
                             authenticateDevice = ::authenticateForAccount,
                             appReleaseRepository = taktApplication.appReleaseRepository,
                             onStartTour = { showGuidedTour = true },
+                            onFirstContent = { firstFrameReady = true },
                         )
                         else -> TaktLaunchScreen()
                     }

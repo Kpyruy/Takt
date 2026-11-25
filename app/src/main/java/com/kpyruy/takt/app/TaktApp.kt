@@ -6,6 +6,7 @@ import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.ui.i18n.t
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.SideEffect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
@@ -118,6 +119,7 @@ fun TaktApp(
     authenticateDevice: DeviceAuthenticationRequest,
     appReleaseRepository: AppReleaseRepository,
     onStartTour: () -> Unit = {},
+    onFirstContent: () -> Unit,
 ) {
     val releaseState by appReleaseRepository.state.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -131,15 +133,17 @@ fun TaktApp(
         TaktLaunchScreen()
         return
     }
+    SideEffect(onFirstContent)
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: Destination.HOME.route
     var studiesDetailVisible by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val showRootNavigation = Destination.entries.any { it.route == currentRoute } && !(currentRoute == Destination.PLAN.route && studiesDetailVisible)
     val courseIconKeys = remember(courses) { courses.associate { it.id to it.iconKey } }
+    val courseCodeKeys = remember(courses) { courses.associate { it.id to it.code } }
+    val courseColorKeys = remember(courses) { courses.associate { it.id to it.colorKey } }
     val scope = rememberCoroutineScope()
     val uisAccount by universityAccountRepository.hasAccount.collectAsStateWithLifecycle()
-    val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val documentStatus by documentStore.status.collectAsStateWithLifecycle()
     val uisPreview by universityAccountRepository.syncPreview.collectAsStateWithLifecycle()
@@ -270,7 +274,7 @@ fun TaktApp(
         }
     }
 
-    CompositionLocalProvider(LocalCourseIconKeys provides courseIconKeys, LocalCourseCodeKeys provides courses.associate { it.id to it.code }, LocalCourseColorKeys provides courses.associate { it.id to it.colorKey }) {
+    CompositionLocalProvider(LocalCourseIconKeys provides courseIconKeys, LocalCourseCodeKeys provides courseCodeKeys, LocalCourseColorKeys provides courseColorKeys) {
     actionEvent?.let { event ->
         ScheduleEventEditor(event, scheduleRepository, courses, onDismiss = { actionEvent = null })
     }
@@ -328,6 +332,7 @@ fun TaktApp(
                 )
             }
             composable(Destination.CALENDAR.route) {
+                val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
                 CalendarScreen(
                     planningSnapshot = planningSnapshot,
                     registeredExams = examRegistrations,
@@ -399,6 +404,10 @@ fun TaktApp(
                 val resolvedCourse by remember(repository, courseId) { repository.observeCourse(courseId) }
                     .collectAsStateWithLifecycle(initialValue = null)
                 val resolvedId = resolvedCourse?.id ?: courseId
+                val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
+                val subjectExams = remember(examRegistrations, courses, resolvedId) {
+                    examRegistrations.filter { it.findCourse(courses)?.id == resolvedId }
+                }
                 // Keep this entry's saved tab and open draft; old route arguments resolve through durable aliases.
                 SubjectDetailScreen(
                     repository = repository,
@@ -410,7 +419,7 @@ fun TaktApp(
                     documentStore = documentStore,
                     uisManaged = uisAccount,
                     courseId = resolvedId,
-                    registeredExams = examRegistrations.filter { it.findCourse(courses)?.id == resolvedId },
+                    registeredExams = subjectExams,
                     onOpenExamTerms = if (uisAccount && resolvedCourse?.supportsUisExams() == true) {
                         { startCreate(CreateItemType.EXAM, resolvedId) }
                     } else null,
