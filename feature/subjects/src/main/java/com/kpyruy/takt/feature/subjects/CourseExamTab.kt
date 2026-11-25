@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
@@ -92,6 +94,7 @@ internal fun CourseExamTab(
     val coursework = allGradedWork.filterNot { it.type == GradeItemType.EXAM }
     val earned = coursework.filter { it.completed }.sumOf { it.earnedPoints }
     val maximum = coursework.sumOf { it.maxPoints }
+    val examOnly = maximum == 0.0 && projection.totalPoints > 0
     val needed = projection.examPointsNeeded[target]
     val threshold = gradeScale.bands.first { it.grade == target }.minimumPercentage
     val pendingOther = coursework.filterNot { it.completed }.sumOf { it.maxPoints }
@@ -119,28 +122,39 @@ internal fun CourseExamTab(
                 caption = scheduled?.let { t(uiMessage(UiKey.FORMAT_FINAL_EXAM_ATTEMPT_VALUE_OF_VALUE, it.attemptNumber, it.maxAttempts)) },
                 onEdit = if (scheduled != null && onOpenExamTerms != null) ({ showEditor = true }) else null)
         }
-        // Only stored coursework defines this total. Exam capacity belongs to its assessment.
-        ExamMetric(t(UiKey.TEXT_FOR_THE_SEMESTER), earned.displayNumber(), "/ ${maximum.displayNumber()}", Icons.Default.Assignment,
-            Modifier.fillMaxWidth().testTag("exam-semester-metric"))
+        if (!examOnly) {
+            ExamMetric(t(UiKey.TEXT_FOR_THE_SEMESTER), earned.displayNumber(), "/ ${maximum.displayNumber()}", Icons.Default.Assignment,
+                Modifier.fillMaxWidth().testTag("exam-semester-metric"))
+        }
         SubjectPanel {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text(t(UiKey.TEXT_TARGET_GRADE), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    SmallText(t(uiMessage(UiKey.FORMAT_VALUE_FROM_VALUE, target.name, threshold.displayNumber())))
-                }
-                Text(needed?.let(::percentage) ?: "—", fontSize = 39.sp, lineHeight = 47.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t(UiKey.TEXT_TARGET_GRADE), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(t(uiMessage(UiKey.FORMAT_GRADE_THRESHOLD, threshold.displayNumber())),
+                    Modifier.testTag("exam-target-threshold"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            if (examOnly) {
+                SmallText(t(uiMessage(UiKey.FORMAT_EXAM_WEIGHT, percentage(projection.totalPoints))))
             }
             if (needed == null && projection.examRemainingPoints > 0) {
                 Text(t(uiMessage(UiKey.FORMAT_VALUE_IS_CURRENTLY_UNATTAINABLE, target.name)), Modifier.padding(vertical = 8.dp),
                     fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold)
                 SmallText(t(UiKey.TEXT_EVEN_THE_MAXIMUM_POINTS_ARE_INSUFFICIENT))
-            } else {
-                SmallText(if (needed != null) t(uiMessage(UiKey.FORMAT_OUT_OF_VALUE_EXAM_WEIGHT, percentage(projection.examRemainingPoints))) else t(UiKey.TEXT_THERE_IS_NO_PENDING_EXAM))
+            } else if (!examOnly) {
+                SmallText(if (needed == null) t(UiKey.TEXT_THERE_IS_NO_PENDING_EXAM)
+                    else t(uiMessage(UiKey.FORMAT_OUT_OF_VALUE_EXAM_WEIGHT, percentage(needed), percentage(projection.examRemainingPoints))))
             }
-            if (needed != null) GlassSurface(Modifier.fillMaxWidth().testTag("exam-target-formula"),
+            if (needed != null && !examOnly) GlassSurface(Modifier.fillMaxWidth().testTag("exam-target-formula"),
                 shape = RoundedCornerShape(12.dp), tint = MaterialTheme.colorScheme.primaryContainer) {
-                Text(t(uiMessage(UiKey.FORMAT_VALUE_EARNED, percentage(projection.securedPoints))) + (if (pendingOther > 0) t(uiMessage(UiKey.FORMAT_UP_TO_VALUE_FROM_OTHER_WORK, percentage(pendingOther))) else t(UiKey.TEXT_PER_SEMESTER)) + t(uiMessage(UiKey.FORMAT_VALUE_ON_THE_EXAM_VALUE, percentage(needed), percentage(projection.securedPoints + pendingOther + needed))),
-                    Modifier.padding(11.dp), style = MaterialTheme.typography.titleSmall)
+                val secured = percentage(projection.securedPoints)
+                val other = percentage(pendingOther)
+                val exam = percentage(needed)
+                val total = percentage(projection.securedPoints + pendingOther + needed)
+                val formula = if (pendingOther > 0) "$secured + $other + $exam = $total" else "$secured + $exam = $total"
+                val explanation = t(uiMessage(UiKey.FORMAT_VALUE_EARNED, secured)) +
+                    (if (pendingOther > 0) t(uiMessage(UiKey.FORMAT_UP_TO_VALUE_FROM_OTHER_WORK, other)) else "") +
+                    t(uiMessage(UiKey.FORMAT_VALUE_ON_THE_EXAM_VALUE, exam, total))
+                Text(formula, Modifier.padding(11.dp).semantics { contentDescription = explanation },
+                    style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 listOf(GradeLetter.A, GradeLetter.B, GradeLetter.C, GradeLetter.D, GradeLetter.E).forEach { grade ->
@@ -158,7 +172,7 @@ internal fun CourseExamTab(
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            PotentialSummary(projection, projection.maximumPossiblePoints > projection.securedPoints)
+            PotentialSummary(projection, target, threshold)
         }
         CompactAdmission(eligibility, tasks.firstOrNull { it.requiredForExam && !it.meetsAdmissionRequirement }?.title
             ?: gradeItems.firstOrNull { it.requiredForExam && !it.meetsAdmissionRequirement }?.title, onAdmission)

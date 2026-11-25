@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,14 +29,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import com.kpyruy.takt.core.model.ExamEligibility
 import com.kpyruy.takt.core.model.GradeItem
 import com.kpyruy.takt.core.model.GradeLetter
@@ -165,19 +172,36 @@ internal fun ExamProgressCards(gradeItems: List<GradeItem>, projection: GradePro
     }
 }
 
-@Composable internal fun PotentialSummary(projection: GradeProjection, pending: Boolean) {
+@Composable internal fun PotentialSummary(projection: GradeProjection, target: GradeLetter, threshold: Double) {
     val secured = projection.securedPoints
     val available = (projection.maximumPossiblePoints - secured).coerceAtLeast(0.0)
     val unavailable = (projection.totalPoints - projection.maximumPossiblePoints).coerceAtLeast(0.0)
+    val pending = available > 0
     fun percent(points: Double) = "${projection.percentage(points).displayNumber()}%"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(t(if (pending) UiKey.TEXT_ACHIEVABLE_MAXIMUM else UiKey.TEXT_CURRENT_RESULT), fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(percent(projection.maximumPossiblePoints), fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
     }
-    if (projection.totalPoints > 0) Row(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(9.dp))) {
-        if (secured > 0) Box(Modifier.weight(secured.toFloat()).height(9.dp).background(MaterialTheme.colorScheme.primary))
-        if (available > 0) Box(Modifier.weight(available.toFloat()).height(9.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = .35f)))
-        if (unavailable > 0) Box(Modifier.weight(unavailable.toFloat()).height(9.dp).background(MaterialTheme.colorScheme.outlineVariant))
+    if (projection.totalPoints > 0) {
+        val targetPosition by animateFloatAsState((threshold / 100).coerceIn(0.0, 1.0).toFloat(), label = "exam-grade-threshold")
+        val markerColor = MaterialTheme.colorScheme.onSurface
+        val targetLabel = t(uiMessage(UiKey.FORMAT_VALUE_FROM_VALUE, target.name, threshold.displayNumber()))
+        Box(Modifier.fillMaxWidth().height(16.dp).testTag("exam-target-scale").semantics {
+            stateDescription = targetLabel
+        }, contentAlignment = Alignment.Center) {
+            Row(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(9.dp))) {
+                if (secured > 0) Box(Modifier.weight(secured.toFloat()).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                if (available > 0) Box(Modifier.weight(available.toFloat()).fillMaxHeight().background(MaterialTheme.colorScheme.primary.copy(alpha = .35f)))
+                if (unavailable > 0) Box(Modifier.weight(unavailable.toFloat()).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+            }
+            Canvas(Modifier.matchParentSize()) {
+                val radius = 1.5.dp.toPx()
+                val position = if (layoutDirection == LayoutDirection.Ltr) targetPosition else 1f - targetPosition
+                val x = radius + (size.width - 2 * radius).coerceAtLeast(0f) * position
+                drawLine(markerColor, Offset(x, radius), Offset(x, size.height - radius),
+                    strokeWidth = radius * 2, cap = StrokeCap.Round)
+            }
+        }
     }
     Text(t(uiMessage(UiKey.FORMAT_VALUE_EARNED_VALUE_AVAILABLE_VALUE_LOST, percent(secured), percent(available), percent(unavailable))), fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     SmallText(if (pending) t(UiKey.TEXT_THIS_IS_A_POTENTIAL_RESULT_NOT_AN_EARNED_GRADE) else t(UiKey.TEXT_THE_GRADE_IS_CALCULATED_FROM_COMPLETED_WORKS))

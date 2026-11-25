@@ -175,6 +175,31 @@ class OctoberUiPolishTest {
         capture("calendar-week")
     }
 
+    @Test fun examOnlyShowsFullWeightAndTracksTheSelectedGrade() {
+        seed()
+        runBlocking {
+            data.settingsRepository.setLanguage(AppLanguage.SLOVAK)
+            data.gradeRepository.observeItems("glass-physics").first()
+                .filter { it.type != GradeItemType.EXAM }.forEach { data.gradeRepository.deleteItem(it.id) }
+            data.studyContentRepository.observeTasks("glass-physics").first().forEach { data.studyContentRepository.deleteTask(it.id) }
+            data.awaitRestoredPlanning()
+        }
+        root(t(UiKey.TEXT_PROGRESS))
+        compose.onNodeWithTag("progress-menu").performClick()
+        compose.onNodeWithTag("progress-search-open").performClick()
+        compose.onNodeWithTag("progress-search-query").performTextInput("FYZI")
+        compose.onNodeWithTag("progress-search-result-glass-physics").performClick()
+        compose.onNode(hasText(t(UiKey.TEXT_EXAM)) and hasClickAction()).performClick()
+        compose.onNodeWithText("Skúška tvorí 100%").assertExists()
+        compose.onNodeWithTag("exam-target-formula").assertDoesNotExist()
+        compose.onNodeWithTag("exam-target-threshold").assertTextEquals("Od 92%")
+        val scale = compose.onNodeWithTag("exam-target-scale")
+        scale.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "A · od 92%"))
+        compose.onNodeWithTag("exam-target-B").performScrollTo().performClick()
+        compose.onNodeWithTag("exam-target-threshold").assertTextEquals("Od 83%")
+        scale.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "B · od 83%"))
+    }
+
     @Test fun customThemeCreateEditDeleteApplyAndBackupAreDurable() {
         seed()
         runBlocking {
