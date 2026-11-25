@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -84,15 +87,15 @@ internal fun GlobalAddContent(
 @Composable
 private fun AddActionRow(actions: List<CreateItemType>, columns: Int, aisAccount: Boolean, onCreate: (CreateItemType) -> Unit) {
     val haptics = rememberTaktHaptics()
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         actions.forEach { type ->
             val tint = type.actionTint()
-            GlassSurface(Modifier.weight(1f).testTag("global-add-${type.name}").clickable(role = Role.Button) {
+            GlassSurface(Modifier.weight(1f).fillMaxHeight().testTag("global-add-${type.name}").clickable(role = Role.Button) {
                 haptics.tick()
                 onCreate(type)
             }) {
-                Column(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
+                Column(Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(32.dp).glassSurface(tint = tint.copy(alpha = .16f)),
@@ -102,12 +105,17 @@ private fun AddActionRow(actions: List<CreateItemType>, columns: Int, aisAccount
                         Text(type.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     }
                     val hint = when (type) {
-                        CreateItemType.EXAM -> UiKey.ADD_HINT_AIS_EXAM.takeIf { aisAccount }
+                        CreateItemType.COURSE -> UiKey.ADD_HINT_COURSE
+                        CreateItemType.CLASS -> UiKey.ADD_HINT_CLASS
+                        CreateItemType.TASK -> UiKey.ADD_HINT_TASK
+                        CreateItemType.TEST -> UiKey.ADD_HINT_TEST
+                        CreateItemType.EXAM -> if (aisAccount) UiKey.ADD_HINT_AIS_EXAM else UiKey.ADD_HINT_EXAM
+                        CreateItemType.NOTE -> UiKey.ADD_HINT_NOTE
+                        CreateItemType.EVENT -> UiKey.ADD_HINT_EVENT
                         CreateItemType.REMINDER -> UiKey.ADD_HINT_REMINDER
-                        else -> null
                     }
-                    hint?.let { Text(t(it), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(t(hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

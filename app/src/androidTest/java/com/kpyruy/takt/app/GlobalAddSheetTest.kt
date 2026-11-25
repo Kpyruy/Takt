@@ -2,10 +2,15 @@ package com.kpyruy.takt.app
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.kpyruy.takt.core.model.AppLanguage
+import com.kpyruy.takt.core.ui.i18n.TaktI18n
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -16,6 +21,7 @@ class GlobalAddSheetTest {
     @Test fun allAddActionsAreVisibleAndTestOpensItsForm() {
         var selected: CreateItemType? = null
         compose.setContent {
+            TaktI18n.use(AppLanguage.UKRAINIAN)
             MaterialTheme {
                 GlobalAddSheet(onDismiss = {}, onCreate = { selected = it })
             }
@@ -31,9 +37,16 @@ class GlobalAddSheetTest {
             }
             image.recycle()
         }
-        compose.onNodeWithText("Предмет").assertIsDisplayed()
-        compose.onNodeWithText("Тест").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Нагадування").assertIsDisplayed()
+        val descriptions = mapOf(
+            "COURSE" to "Назва й кредити", "CLASS" to "Пара в розкладі", "TASK" to "Робота до здачі",
+            "TEST" to "Оцінювання протягом семестру", "EXAM" to "Дата й результат",
+            "NOTE" to "Матеріали й власні ідеї", "EVENT" to "Разовий запис у календарі",
+            "REMINDER" to "Сповіщення у вибраний час",
+        )
+        descriptions.forEach { (type, description) ->
+            compose.onNodeWithTag("global-add-$type").performScrollTo().assertTextContains(description).assertIsDisplayed()
+        }
+        compose.onNodeWithTag("global-add-TEST").performScrollTo().performClick()
         compose.onNodeWithText("Швидке додавання").assertDoesNotExist()
         compose.onNodeWithContentDescription("Закрити").assertDoesNotExist()
         compose.runOnIdle { assertEquals(CreateItemType.TEST, selected) }
