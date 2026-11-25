@@ -128,7 +128,7 @@ fun TaktApp(
     }
     val courses = availableCourses
     if (courses == null) {
-        PlanningLoadingScreen()
+        TaktLaunchScreen()
         return
     }
     val backStack by navController.currentBackStackEntryAsState()

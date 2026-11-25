@@ -1,0 +1,4 @@
+<resources>
+    <color name="takt_launch_background">#081521</color>
+    <bool name="takt_launch_light_bars">false</bool>
+</resources>

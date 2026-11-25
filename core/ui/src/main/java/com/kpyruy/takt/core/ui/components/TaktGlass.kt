@@ -127,7 +127,7 @@ fun TaktGlassBackground(
     drawWallpaper: Boolean = true,
     // Portable backup thumbnails can preview the real material without publishing a wallpaper file.
     photoPreview: Bitmap? = null,
-    waitForInitialWallpaper: Boolean = false,
+    initialLoading: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (!enabled) {
@@ -196,12 +196,10 @@ fun TaktGlassBackground(
                 }
             }
             val ready = backdrop.loadFailed || (backdrop.pixels != null && backdrop.size != IntSize.Zero)
-            if (ready && !showedInitialWallpaper && waitForInitialWallpaper) {
+            if (ready && !showedInitialWallpaper && initialLoading != null) {
                 SideEffect { showedInitialWallpaper = true }
             }
-            if (!waitForInitialWallpaper || showedInitialWallpaper || ready) {
-                content()
-            }
+            if (initialLoading == null || showedInitialWallpaper || ready) content() else initialLoading()
         }
     }
 }
