@@ -102,6 +102,8 @@ class TaktI18nTest {
         assertEquals("5 h 10 min", formatDurationMinutes(310))
         TaktI18n.use(AppLanguage.SLOVAK)
         assertEquals("5 h", formatDurationMinutes(300))
+        assertEquals("4 h 57 min", formatDurationMinutes(297))
+        assertEquals("42 min", formatDurationMinutes(42))
     }
     @Test fun englishSourceSupportsUkrainianAndKeepsReorderedArgumentsBoundToTheirNumbers() {
         TaktI18n.use(AppLanguage.UKRAINIAN)

@@ -215,7 +215,7 @@ fun HomeScreen(
                         if (CourseWork.hasTestOnLesson(event, events, assessmentDeadlines)) LessonTestBadge(compact = true)
                         if (active) {
                             val minutes = Duration.between(now, event.startTime).toMinutes()
-                            Text(if (minutes > 0) t(uiMessage(UiKey.FORMAT_VALUE_MIN, minutes)) else t(UiKey.TEXT_NOW_FE18013D),
+                            Text(if (minutes > 0) formatDurationMinutes(minutes) else t(UiKey.TEXT_NOW_FE18013D),
                                 Modifier.testTag("home-active-${event.id}").glassSurface(RoundedCornerShape(50), accent.copy(alpha = .18f))
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelSmall, color = accent)

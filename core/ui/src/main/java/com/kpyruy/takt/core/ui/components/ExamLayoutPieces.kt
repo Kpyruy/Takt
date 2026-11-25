@@ -54,7 +54,7 @@ private val ExamTileShape = RoundedCornerShape(8.dp)
 @Composable
 fun TeachingWeekBadge(number: Int, layout: ExamLayout, modifier: Modifier = Modifier) {
     val tiles = layout == ExamLayout.DATE_TILES
-    GlassSurface(modifier, shape = MaterialTheme.shapes.medium) {
+    GlassSurface(modifier, shape = if (tiles) ExamTileShape else MaterialTheme.shapes.medium) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = if (tiles) 4.dp else 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tiles) {

@@ -48,6 +48,7 @@ class FollowUpChromeTest {
         capture("subjects-normal-scrolled")
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         compose.onNode(hasText("Фізика") and hasClickAction()).performClick()
+        compose.onNodeWithText("17/20").assertExists()
         compose.onNode(hasText(t(UiKey.TEXT_EXAM)) and hasClickAction()).performClick()
         compose.onNodeWithTag("exam-available-metric").assertDoesNotExist()
         compose.onNode(hasText("17") and hasAnyAncestor(hasTestTag("exam-semester-metric"))).assertExists()

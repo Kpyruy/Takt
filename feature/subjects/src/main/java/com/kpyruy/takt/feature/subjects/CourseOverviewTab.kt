@@ -23,6 +23,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.model.Course
@@ -65,14 +66,19 @@ internal fun CourseOverviewTab(
     teachersContent: @Composable () -> Unit = {},
     documentsContent: @Composable () -> Unit = {},
 ) {
-    val allGradedWork = CourseWork.scoredItems(tasks, gradeItems)
-    val projection = GradeProjection.calculate(allGradedWork, gradeScale, inferExamWeight)
+    val allGradedWork = remember(tasks, gradeItems) { CourseWork.scoredItems(tasks, gradeItems) }
+    val projection = remember(allGradedWork, gradeScale, inferExamWeight) {
+        GradeProjection.calculate(allGradedWork, gradeScale, inferExamWeight)
+    }
+    val coursework = remember(allGradedWork) { allGradedWork.filterNot { it.type == GradeItemType.EXAM } }
+    val earned = remember(coursework) { coursework.filter { it.completed }.sumOf { it.earnedPoints } }
+    val maximum = remember(coursework) { coursework.sumOf { it.maxPoints } }
     val currentGrade = if (!inferExamWeight && course.officialGrade == null && course.gradingType == CourseGradingType.CONTINUOUS_LETTER &&
         (manualGrade != null || allGradedWork.any { it.completed })) {
         GradeSummary.calculate(allGradedWork, gradeScale, manualGrade).letter
     } else null
-    val requiredTasks = tasks.filter { it.requiredForExam }.sortedBy { it.completed }
-    val requiredGrades = gradeItems.filter { it.requiredForExam }.sortedBy { it.completed }
+    val requiredTasks = remember(tasks) { tasks.filter { it.requiredForExam }.sortedBy { it.completed } }
+    val requiredGrades = remember(gradeItems) { gradeItems.filter { it.requiredForExam }.sortedBy { it.completed } }
     val hasExam = course.gradingType != CourseGradingType.PASS_FAIL &&
         (inferExamWeight || phase == AssessmentPhase.EXAM || gradeItems.any { it.type == GradeItemType.EXAM })
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -91,9 +97,13 @@ internal fun CourseOverviewTab(
         if (course.gradingType != CourseGradingType.PASS_FAIL) {
             SubjectPanel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OverviewMetric(t(UiKey.TEXT_EARNED), projection.percentage(projection.securedPoints), Modifier.weight(1f))
+                    val earnedProgress = if (maximum > 0) (earned / maximum).coerceIn(0.0, 1.0) else 0.0
+                    OverviewMetric(t(UiKey.TEXT_EARNED), "${earned.displayNumber()}/${maximum.displayNumber()}", earnedProgress,
+                        Modifier.weight(1f))
                     VerticalDivider(Modifier.height(74.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    OverviewMetric(t(UiKey.TEXT_POTENTIAL), projection.percentage(projection.maximumPossiblePoints), Modifier.weight(1f))
+                    val potential = projection.percentage(projection.maximumPossiblePoints)
+                    OverviewMetric(t(UiKey.TEXT_POTENTIAL), "${potential.displayNumber()}%", potential / 100,
+                        Modifier.weight(1f))
                 }
                 currentGrade?.let { SmallText(t(UiKey.TEXT_CURRENT_GRADE) + ": " + it.name) }
             }
@@ -110,9 +120,10 @@ internal fun CourseOverviewTab(
             requiredTasks.forEach { task ->
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth().clickable { onEditTask(task) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(task.completed, onCheckedChange = { onTaskCompleted(task, it) })
+                    Checkbox(task.completed, onCheckedChange = { onTaskCompleted(task, it) },
+                        colors = CheckboxDefaults.colors(uncheckedColor = MaterialTheme.colorScheme.primary))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(task.title, fontSize = 13.sp, lineHeight = 17.sp)
+                        Text(task.title, style = MaterialTheme.typography.titleSmall)
                         SmallText(if (task.meetsAdmissionRequirement) t(UiKey.TEXT_PASSED) else if (task.completed) t(UiKey.TEXT_SCORE_THRESHOLD_NOT_MET) else task.description?.takeIf { it.isNotBlank() } ?: t(UiKey.TEXT_REQUIRED_FOR_EXAM))
                         task.minimumPointsForExam?.let { SmallText(t(UiKey.TEXT_MINIMUM_3E72FBEC) + it.displayNumber() + t(UiKey.TEXT_PTS_77846466)) }
                     }
@@ -122,9 +133,13 @@ internal fun CourseOverviewTab(
             requiredGrades.forEach { grade ->
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth().clickable { onEditGrade(grade) }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(if (grade.meetsAdmissionRequirement) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                        Icon(if (grade.meetsAdmissionRequirement) Icons.Default.CheckCircle
+                            else if (grade.isAwaitingResult) Icons.Default.Schedule else Icons.Default.Assignment,
+                            null, Modifier.padding(8.dp).size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(grade.title, fontSize = 13.sp, lineHeight = 17.sp)
+                        Text(grade.title, style = MaterialTheme.typography.titleSmall)
                         SmallText(if (grade.meetsAdmissionRequirement) t(UiKey.TEXT_PASSED) else if (grade.completed) t(UiKey.TEXT_SCORE_THRESHOLD_NOT_MET) else if (grade.isAwaitingResult) t(UiKey.TEXT_AWAITING_GRADE) else t(UiKey.TEXT_ADD_RESULT))
                         grade.minimumPointsForExam?.let { SmallText(t(UiKey.TEXT_MINIMUM_3E72FBEC) + it.displayNumber() + t(UiKey.TEXT_PTS_77846466)) }
                     }
@@ -168,12 +183,12 @@ internal fun CourseOverviewTab(
     }
 }
 
-@Composable private fun OverviewMetric(label: String, percentage: Double, modifier: Modifier) {
+@Composable private fun OverviewMetric(label: String, value: String, progress: Double, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         SmallText(label)
-        Text("${percentage.displayNumber()}%", fontSize = 24.sp, lineHeight = 30.sp,
+        Text(value, fontSize = 24.sp, lineHeight = 30.sp,
             fontWeight = FontWeight.Bold)
-        LinearProgressIndicator(progress = { (percentage / 100).toFloat() },
+        LinearProgressIndicator(progress = { progress.toFloat() },
             modifier = Modifier.fillMaxWidth().height(6.dp), gapSize = 0.dp, drawStopIndicator = {})
     }
 }
