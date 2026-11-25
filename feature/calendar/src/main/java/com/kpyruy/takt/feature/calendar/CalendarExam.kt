@@ -23,7 +23,7 @@ internal fun calendarExams(manual: List<ExamInfo>, registered: List<UisExamTerm>
     val confirmed = registered.filter { it.registered }.mapNotNull { term ->
         val course = term.findCourse(courses) ?: return@mapNotNull null
         CalendarExam("uis-${term.id}", course.id, term.start.toLocalDate(), term.start.toLocalTime(),
-            term.end?.toLocalTime(), term.room)
+            term.end?.toLocalTime(), term.displayRoom)
     }
     val courseIds = courses.mapTo(mutableSetOf()) { it.id }
     val local = manual.mapNotNull { exam ->

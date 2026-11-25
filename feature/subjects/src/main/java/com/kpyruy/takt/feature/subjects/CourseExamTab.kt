@@ -103,7 +103,7 @@ internal fun CourseExamTab(
                 StatusPill(t(UiKey.UIS_EXAM_REGISTERED))
                 Text(term.start.format(DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", TaktI18n.locale)) +
                     term.end?.let { " – ${it.toLocalTime()}" }.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                term.room?.let { SmallText(it) }
+                term.displayRoom?.let { SmallText(it) }
             }
         }
         if (onOpenExamTerms != null) {

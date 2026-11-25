@@ -51,6 +51,8 @@ class UisSession {
 
     internal suspend fun readExamTerms() = examOperation("readExamTerms") { readExamTerms() }
 
+    internal suspend fun readExamDuration(term: UisExamTerm) = examOperation("readExamDuration") { readExamDuration(term) }
+
     internal suspend fun setExamRegistration(term: UisExamTerm, register: Boolean) =
         examOperation("setExamRegistration") { setExamRegistration(term, register) }
 

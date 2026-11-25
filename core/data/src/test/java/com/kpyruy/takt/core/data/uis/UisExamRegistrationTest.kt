@@ -21,6 +21,26 @@ class UisExamRegistrationTest {
 
     @After fun close() { server.shutdown() }
 
+    @Test fun readsDurationForAnOfferedTermAndShortensOnlyTheDisplayRoom() {
+        connect()
+        val row = row("200", "XYZ_6B", "235", action = register("200"))
+            .replace("T-201", "T02 4.207 (TT-BO-MTF-T02)")
+        enqueue(sittings("", row))
+        val offered = client.readExamTerms().single()
+        assertFalse(offered.registered)
+        assertEquals("written", offered.form)
+        assertEquals("T02 4.207", offered.displayRoom)
+        assertEquals("T02 4.207 (TT-BO-MTF-T02)", offered.room)
+        assertEquals("Auditorium (West)", offered.copy(room = "Auditorium (West)").displayRoom)
+        assertNull(offered.end)
+        enqueue(duration)
+        assertEquals(60, client.readExamDuration(offered))
+        assertEquals(list, server.takeRequest().path)
+        val request = server.takeRequest()
+        assertEquals(detail("200"), request.path)
+        assertEquals("GET", request.method)
+    }
+
     @Test fun verifiesRegistrationAndCancellationWithoutSubmittingAnotherTermsAction() {
         connect()
         val first = row("100", "ABC_6B", "121", action = cancel("100"))

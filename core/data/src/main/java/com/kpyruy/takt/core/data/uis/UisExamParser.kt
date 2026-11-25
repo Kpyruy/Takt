@@ -26,6 +26,7 @@ internal object UisExamParser {
     data class Submission(val url: HttpUrl, val fields: List<Pair<String, String>>)
 
     private val id = Regex("[1-9][0-9]{0,15}")
+    fun validId(value: String): Boolean = id.matches(value)
     private val timestampPattern = Regex("""\b(\d{1,2}/\d{1,2}/\d{4})\s+(\d{1,2}:\d{2})\b""")
     private val timestampFormat = DateTimeFormatter.ofPattern("M/d/uuuu H:mm", Locale.US)
         .withResolverStyle(ResolverStyle.STRICT)

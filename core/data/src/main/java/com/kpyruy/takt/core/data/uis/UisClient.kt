@@ -199,6 +199,17 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
 
     fun readExamTerms(): List<UisExamTerm> = examTerms(readExamList())
 
+    fun readExamDuration(term: UisExamTerm): Int? {
+        val study = term.sourceCourseId.split(':').getOrNull(1).orEmpty()
+        require(listOf(study, term.periodId, term.id).all(UisExamParser::validId))
+        val details = origin.resolve("$UIS_EXAM_DETAILS?termin=${term.id};studium=$study;obdobi=${term.periodId};lang=en")!!
+        val page = exchange(details, destinationAllowed = {
+            it == details || it.encodedPath in setOf("/system/login.pl", "/auth/system/login.pl")
+        })
+        if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
+        return UisExamParser.duration(page.html)
+    }
+
     fun setExamRegistration(selected: UisExamTerm, register: Boolean): Pair<List<UisExamTerm>, Boolean> {
         val sittings = readExamList()
         val target = sittings.singleOrNull { current ->

@@ -4,6 +4,8 @@ import com.kpyruy.takt.core.model.Course
 import java.time.LocalDateTime
 import kotlinx.serialization.Serializable
 
+private val roomCodeSuffix = Regex("""\s*\([A-Z0-9]+(?:-[A-Z0-9]+){2,}\)$""")
+
 @Serializable
 @ConsistentCopyVisibility
 data class UisExamTerm internal constructor(
@@ -26,6 +28,7 @@ data class UisExamTerm internal constructor(
     val start: LocalDateTime get() = LocalDateTime.parse(startsAt)
     val end: LocalDateTime? get() = durationMinutes?.let { start.plusMinutes(it.toLong()) }
     val registrationOpens: LocalDateTime? get() = opensAt?.let(LocalDateTime::parse)
+    val displayRoom: String? get() = room?.trim()?.replace(roomCodeSuffix, "")?.ifBlank { null }
 }
 
 data class UisExamUpdate(val terms: List<UisExamTerm>, val confirmed: Boolean)

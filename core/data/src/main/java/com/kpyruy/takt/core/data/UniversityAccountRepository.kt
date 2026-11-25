@@ -115,6 +115,10 @@ class UniversityAccountRepository(
         terms.forCourse(course)
     }
 
+    suspend fun loadExamDuration(term: UisExamTerm): Int? = withAccountSession {
+        session.readExamDuration(term)
+    }
+
     suspend fun setExamRegistration(course: Course, term: UisExamTerm, register: Boolean): UisExamUpdate = withAccountSession {
         require(course.supportsUisExams() && listOf(term).forCourse(course).isNotEmpty())
         ensureExamSession()
