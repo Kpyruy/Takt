@@ -442,7 +442,7 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.ADD_HINT_TEST to LocalizedText("Assessment during the term", "Оцінювання протягом семестру", "Priebežné hodnotenie"),
     UiKey.ADD_HINT_EXAM to LocalizedText("Date and result", "Дата й результат", "Termín a výsledok"),
     UiKey.ADD_HINT_AIS_EXAM to LocalizedText("Dates in AIS", "Терміни в AIS", "Termíny v AIS"),
-    UiKey.ADD_HINT_NOTE to LocalizedText("Study material and ideas", "Матеріали й власні ідеї", "Učivo a vlastné postrehy"),
+    UiKey.ADD_HINT_NOTE to LocalizedText("Study material and ideas", "Матеріали й власні ідеї", "Učivo a nápady"),
     UiKey.ADD_HINT_EVENT to LocalizedText("A one-off calendar entry", "Разовий запис у календарі", "Jednorazový plán"),
     UiKey.ADD_HINT_REMINDER to LocalizedText("Timed notification", "Сповіщення у вибраний час", "Upozornenie v čase"),
     UiKey.TEXT_ADD_DATE_AND_ROOM to LocalizedText("Add date and room", "Додати дату й аудиторію", "Pridať dátum a miestnosť"),
