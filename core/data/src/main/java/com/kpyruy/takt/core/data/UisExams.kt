@@ -29,6 +29,14 @@ data class UisExamTerm internal constructor(
     val end: LocalDateTime? get() = durationMinutes?.let { start.plusMinutes(it.toLong()) }
     val registrationOpens: LocalDateTime? get() = opensAt?.let(LocalDateTime::parse)
     val displayRoom: String? get() = room?.trim()?.replace(roomCodeSuffix, "")?.ifBlank { null }
+
+    internal fun withCachedDuration(cached: UisExamTerm?): UisExamTerm {
+        if (durationMinutes != null || cached?.durationMinutes == null) return this
+        return if (id == cached.id && sourceCourseId == cached.sourceCourseId && periodId == cached.periodId &&
+            startsAt == cached.startsAt && room == cached.room && kind == cached.kind && form == cached.form) {
+            copy(durationMinutes = cached.durationMinutes)
+        } else this
+    }
 }
 
 data class UisExamUpdate(val terms: List<UisExamTerm>, val confirmed: Boolean)

@@ -100,31 +100,55 @@ class UniversityAccountRepository(
     private val activeState = MutableStateFlow(preferences.contains(CIPHERTEXT))
     val hasAccount = activeState.asStateFlow()
     private val examRegistrationsKey = "exam_registrations"
-    private val mutableExamRegistrations = MutableStateFlow(
-        if (activeState.value) runCatching {
-            Json.decodeFromString<List<UisExamTerm>>(preferences.getString(examRegistrationsKey, null) ?: "[]")
-        }.getOrDefault(emptyList()) else emptyList()
-    )
+    private val examTermsKey = "exam_terms"
+    private fun readCachedExams(key: String): List<UisExamTerm> = if (activeState.value) runCatching {
+        Json.decodeFromString<List<UisExamTerm>>(preferences.getString(key, null) ?: "[]")
+    }.getOrDefault(emptyList()) else emptyList()
+    private val mutableExamRegistrations = MutableStateFlow(readCachedExams(examRegistrationsKey))
     val examRegistrations = mutableExamRegistrations.asStateFlow()
+    @Volatile private var cachedExamTerms = readCachedExams(examTermsKey)
 
-    suspend fun loadExamTerms(course: Course): List<UisExamTerm> = withAccountSession {
+    fun cachedExamTerms(course: Course, courses: List<Course>): List<UisExamTerm> =
+        cachedExamTerms.filter { it.findCourse(courses)?.id == course.id }
+
+    suspend fun loadExamTerms(course: Course, refreshDurations: Boolean = false): List<UisExamTerm> = withAccountSession {
         require(course.supportsUisExams())
         ensureExamSession()
-        val terms = session.readExamTerms()
-        saveExamRegistrations(terms)
+        val terms = completeExamTimes(session.readExamTerms(), course, refreshDurations)
+        saveExamTerms(terms)
         terms.forCourse(course)
-    }
-
-    suspend fun loadExamDuration(term: UisExamTerm): Int? = withAccountSession {
-        session.readExamDuration(term)
     }
 
     suspend fun setExamRegistration(course: Course, term: UisExamTerm, register: Boolean): UisExamUpdate = withAccountSession {
         require(course.supportsUisExams() && listOf(term).forCourse(course).isNotEmpty())
         ensureExamSession()
         val (terms, confirmed) = session.setExamRegistration(term, register)
-        saveExamRegistrations(terms)
-        UisExamUpdate(terms.forCourse(course), confirmed)
+        saveExamTerms(terms)
+        val complete = completeExamTimes(terms, course)
+        saveExamTerms(complete)
+        UisExamUpdate(complete.forCourse(course), confirmed)
+    }
+
+    private suspend fun completeExamTimes(
+        terms: List<UisExamTerm>,
+        course: Course,
+        refreshDurations: Boolean = false,
+    ): List<UisExamTerm> {
+        val courseTerms = terms.forCourse(course).toSet()
+        val cached = (mutableExamRegistrations.value + cachedExamTerms).associateBy { it.id }
+        return terms.map { term ->
+            val previous = term.withCachedDuration(cached[term.id])
+            if (term !in courseTerms || term.durationMinutes != null ||
+                (!refreshDurations && previous.durationMinutes != null)) return@map previous
+            val minutes = try {
+                session.readExamDuration(term)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (minutes == null) previous else term.copy(durationMinutes = minutes)
+        }
     }
 
     private suspend fun List<UisExamTerm>.forCourse(course: Course): List<UisExamTerm> {
@@ -141,15 +165,15 @@ class UniversityAccountRepository(
         if (session.state.value != UisResult.CONNECTED) throw TeachingSessionUnavailable()
     }
 
-    private suspend fun saveExamRegistrations(terms: List<UisExamTerm>) {
-        val registered = terms.filter { it.registered }.map { term ->
-            if (term.durationMinutes != null) term else term.copy(durationMinutes = mutableExamRegistrations.value
-                .firstOrNull { it.id == term.id && it.sourceCourseId == term.sourceCourseId && it.periodId == term.periodId && it.start == term.start }
-                ?.durationMinutes)
-        }
-        if (registered == mutableExamRegistrations.value) return
+    private suspend fun saveExamTerms(terms: List<UisExamTerm>) {
+        val cached = (mutableExamRegistrations.value + cachedExamTerms).associateBy { it.id }
+        val updated = terms.map { it.withCachedDuration(cached[it.id]) }
+        val registered = updated.filter { it.registered }
+        if (updated == cachedExamTerms && registered == mutableExamRegistrations.value) return
         withContext(Dispatchers.IO) {
-            check(preferences.edit().putString(examRegistrationsKey, Json.encodeToString(registered)).commit())
+            check(preferences.edit().putString(examTermsKey, Json.encodeToString(updated))
+                .putString(examRegistrationsKey, Json.encodeToString(registered)).commit())
+            cachedExamTerms = updated
             mutableExamRegistrations.value = registered
         }
     }
@@ -275,7 +299,7 @@ class UniversityAccountRepository(
             try {
                 withAccountSession {
                     ensureExamSession()
-                    saveExamRegistrations(session.readExamTerms())
+                    saveExamTerms(session.readExamTerms())
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -828,13 +852,16 @@ class UniversityAccountRepository(
                 studentHubRepository.clear()
                 teachingCache.clear()
                 documentsCache.clear()
-                edit.remove(examRegistrationsKey).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
+                edit.remove(examTermsKey).remove(examRegistrationsKey).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
                     .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY)
                 UisSyncSection.entries.forEach { edit.remove("uis_auto_last_${it.name}") }
             }
             edit.putString("student_owner_key",studentOwnerKey(cleanLogin))
             check(edit.commit()) { "Could not save UIS credentials" }
-            if (!sameAccount) mutableExamRegistrations.value = emptyList()
+            if (!sameAccount) {
+                cachedExamTerms = emptyList()
+                mutableExamRegistrations.value = emptyList()
+            }
             if (!sameAccount) documentsCache.clear() // Publish the new owner after its durable preference commit.
             if (!sameAccount) settingsRepository?.setUisCurrentSemester(null)
             activeState.value = true
@@ -874,11 +901,12 @@ class UniversityAccountRepository(
         mutableSyncAction.value = UisSyncActionState()
         pendingSubjectByEventId = emptyMap()
         mutableLastCheckOutcome.value = null
-        check(preferences.edit().remove(CIPHERTEXT).remove(IV).remove("student_owner_key").remove(examRegistrationsKey)
+        check(preferences.edit().remove(CIPHERTEXT).remove(IV).remove("student_owner_key").remove(examTermsKey).remove(examRegistrationsKey)
             .remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
             .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).apply {
                 UisSyncSection.entries.forEach { remove("uis_auto_last_${it.name}") }
             }.commit()) { UiKey.TEXT_COULD_NOT_REMOVE_UIS_CREDENTIALS }
+        cachedExamTerms = emptyList()
         mutableExamRegistrations.value = emptyList()
         keyStore.deleteEntry(KEY_ALIAS)
         settingsRepository?.setUisCurrentSemester(null)
