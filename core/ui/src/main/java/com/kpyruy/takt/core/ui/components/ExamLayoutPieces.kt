@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
@@ -48,6 +50,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+private val ExamTileShape = RoundedCornerShape(8.dp)
+
 @Composable
 fun TeachingWeekBadge(number: Int, layout: ExamLayout, modifier: Modifier = Modifier) {
     val tiles = layout == ExamLayout.DATE_TILES
@@ -55,10 +59,11 @@ fun TeachingWeekBadge(number: Int, layout: ExamLayout, modifier: Modifier = Modi
         Row(Modifier.padding(horizontal = 10.dp, vertical = if (tiles) 8.dp else 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tiles) {
-                GlassSurface(shape = MaterialTheme.shapes.small, tint = MaterialTheme.colorScheme.primaryContainer) {
-                    Text(number.toString(), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                GlassSurface(shape = ExamTileShape, tint = MaterialTheme.colorScheme.primaryContainer) {
+                    Box(Modifier.sizeIn(minWidth = 36.dp, minHeight = 36.dp).padding(4.dp), contentAlignment = Alignment.Center) {
+                        Text(number.toString(), style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Text(t(UiKey.TEXT_TEACHING_WEEK), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             } else {
@@ -99,14 +104,13 @@ fun ExamDateCard(
 ) {
     val tiles = layout == ExamLayout.DATE_TILES
     val railColor = MaterialTheme.colorScheme.outlineVariant
-    val shape = MaterialTheme.shapes.medium
     val cardModifier = if (tiles) modifier else modifier.drawBehind {
         drawLine(railColor, Offset(4.dp.toPx(), -10.dp.toPx()), Offset(4.dp.toPx(), size.height), 1.dp.toPx())
     }.padding(start = 18.dp)
     SectionCard(cardModifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tiles) {
-                GlassSurface(shape = shape, tint = MaterialTheme.colorScheme.primaryContainer) {
+                GlassSurface(shape = ExamTileShape, tint = MaterialTheme.colorScheme.primaryContainer) {
                     Column(Modifier.widthIn(min = 54.dp).padding(horizontal = 6.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         val tint = MaterialTheme.colorScheme.onPrimaryContainer

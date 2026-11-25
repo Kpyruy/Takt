@@ -1,6 +1,7 @@
 package com.kpyruy.takt.app
 
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -38,6 +39,11 @@ class ExamLayoutSettingsTest {
                 }
             }
             compose.onNodeWithText("Calendar and schedule", ignoreCase = true).performScrollTo().performClick()
+            val timetable = compose.onNodeWithTag("week-layout-TIMETABLE").getUnclippedBoundsInRoot()
+            val list = compose.onNodeWithTag("week-layout-COMPACT_LIST").getUnclippedBoundsInRoot()
+            assertEquals(timetable.bottom - timetable.top, list.bottom - list.top)
+            // Equal weight can round one segment up by a physical pixel.
+            org.junit.Assert.assertTrue(kotlin.math.abs(((timetable.right - timetable.left) - (list.right - list.left)).value) <= 1f)
             compose.onNodeWithTag("exam-layout-AGENDA").assertIsSelected()
             compose.onNodeWithText("Teaching week 10").assertExists()
             compose.onNodeWithTag("exam-layout-DATE_TILES").performScrollTo().performClick()

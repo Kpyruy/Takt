@@ -73,6 +73,17 @@ class CalendarPolishTest {
         }
     }
 
+    @Test fun monthSwipesRightForNextAndLeftForPrevious() {
+        compose.onNodeWithText("Календар").performClick()
+        compose.onNodeWithTag("calendar-view-month").performClick()
+        val current = java.time.YearMonth.now()
+        val grid = compose.onNodeWithTag("month-grid")
+        grid.performTouchInput { swipeRight() }
+        compose.onNodeWithTag("month-day-${current.plusMonths(1).atDay(1).toEpochDay()}").assertIsSelected()
+        grid.performTouchInput { swipeLeft() }
+        compose.onNodeWithTag("month-day-${current.atDay(1).toEpochDay()}").assertIsSelected()
+    }
+
     @Test fun monthShowsIndependentLessonWorkAndExamMarkers() {
         val data = (compose.activity.application as TaktApplication).dataContainer
         val today = LocalDate.now()

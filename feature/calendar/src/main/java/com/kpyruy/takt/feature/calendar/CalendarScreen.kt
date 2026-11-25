@@ -215,6 +215,8 @@ fun CalendarScreen(
 
     BindTaktTourAction("calendar-select-date") { selectDate(LocalDate.ofEpochDay(it)) }
 
+    fun changeMonth(offset: Long) = selectDate(visibleMonth.plusMonths(offset).atDay(1))
+
     fun navigatePrevious() {
         when (viewMode) {
             CalendarViewMode.DAY -> selectDate(selectedDate.minusDays(1))
@@ -224,11 +226,7 @@ fun CalendarScreen(
                 selectedDate = newStart
                 visibleMonth = YearMonth.from(newStart)
             }
-            CalendarViewMode.MONTH -> {
-                val newMonth = visibleMonth.minusMonths(1)
-                visibleMonth = newMonth
-                selectDate(newMonth.atDay(1))
-            }
+            CalendarViewMode.MONTH -> changeMonth(-1)
         }
     }
 
@@ -241,11 +239,7 @@ fun CalendarScreen(
                 selectedDate = newStart
                 visibleMonth = YearMonth.from(newStart)
             }
-            CalendarViewMode.MONTH -> {
-                val newMonth = visibleMonth.plusMonths(1)
-                visibleMonth = newMonth
-                selectDate(newMonth.atDay(1))
-            }
+            CalendarViewMode.MONTH -> changeMonth(1)
         }
     }
 
@@ -384,6 +378,7 @@ fun CalendarScreen(
                                 events.isNotEmpty() && events.all { it.isVisuallyMuted(clock) }
                             } },
                             onSelect = ::selectDate,
+                            onChangeMonth = ::changeMonth,
                         )
 
                         Text(

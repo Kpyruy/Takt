@@ -11,9 +11,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -74,7 +79,7 @@ internal fun CalendarSettingsPage(
             navigation = { TaktIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t(UiKey.ACTION_BACK), onBack) },
         )
         SettingsSectionTitle(t(UiKey.TEXT_WEEK_VIEW))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
                 WeekLayout.TIMETABLE to t(UiKey.TEXT_SCHEDULE_TIMETABLE),
                 WeekLayout.COMPACT_LIST to t(UiKey.TEXT_LIST),
@@ -82,7 +87,7 @@ internal fun CalendarSettingsPage(
                 CalendarChoiceCard(
                     title = label,
                     selected = settings.weekLayout == layout,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight().testTag("week-layout-${layout.name}"),
                     onClick = { onWeekLayout(layout) },
                 ) {
                     if (layout == WeekLayout.TIMETABLE) {
@@ -214,6 +219,7 @@ private fun CalendarChoiceCard(
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (selected) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp))
+                else Spacer(Modifier.size(18.dp))
             }
             content()
         }
