@@ -155,7 +155,7 @@ private fun ExamLayoutPreview(layout: ExamLayout) {
     val start = LocalDateTime.of(2026, 12, 15, 8, 0)
     SectionCard {
         Text(t(UiKey.TEXT_LIVE_PREVIEW), style = MaterialTheme.typography.labelMedium)
-        TeachingWeekBadge(10, layout, if (layout == ExamLayout.DATE_TILES) Modifier.fillMaxWidth() else Modifier)
+        TeachingWeekBadge(10, layout)
         if (layout == ExamLayout.AGENDA) ExamDateHeading(start.toLocalDate())
         ExamDateCard(start, start.plusHours(1), "T02 2.202", t(UiKey.UIS_EXAM_WRITTEN), layout, registered = true)
     }
@@ -221,7 +221,7 @@ private fun CalendarChoiceCard(
                     modifier = Modifier.size(18.dp))
                 else Spacer(Modifier.size(18.dp))
             }
-            content()
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) { content() }
         }
     }
 }

@@ -44,6 +44,10 @@ class ExamLayoutSettingsTest {
             assertEquals(timetable.bottom - timetable.top, list.bottom - list.top)
             // Equal weight can round one segment up by a physical pixel.
             org.junit.Assert.assertTrue(kotlin.math.abs(((timetable.right - timetable.left) - (list.right - list.left)).value) <= 1f)
+            val lecture = compose.onNodeWithText("Lecture", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
+            val listTop = compose.onNodeWithText("Mon · 2 classes", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
+            val listBottom = compose.onNodeWithText("09:00 Lecture", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
+            org.junit.Assert.assertTrue(lecture in listTop..listBottom)
             compose.onNodeWithTag("exam-layout-AGENDA").assertIsSelected()
             compose.onNodeWithText("Teaching week 10").assertExists()
             compose.onNodeWithTag("exam-layout-DATE_TILES").performScrollTo().performClick()

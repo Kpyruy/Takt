@@ -324,7 +324,7 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.UIS_EXAM_PRACTICAL to LocalizedText("Practical", "Практичний", "Praktická"),
     UiKey.UIS_EXAM_E_TEST to LocalizedText("Online test", "Онлайн-тест", "Online test"),
     UiKey.UIS_EXAM_END_UNKNOWN to LocalizedText("End time unavailable", "Час завершення невідомий", "Čas konca nie je dostupný"),
-    UiKey.UIS_EXAM_OPENS_SHORT to LocalizedText("From __ARG0__", "Від __ARG0__", "Od __ARG0__"),
+    UiKey.UIS_EXAM_OPENS_SHORT to LocalizedText("from __ARG0__", "від __ARG0__", "od __ARG0__"),
     UiKey.UIS_EXAM_TERMS to LocalizedText("Exam dates", "Терміни іспитів", "Termíny skúšok"),
     UiKey.UIS_EXAM_REGISTERED to LocalizedText("Registered in AIS", "Зареєстровано в AIS", "Prihlásené v AIS"),
     UiKey.UIS_EXAM_REGISTERED_DATE to LocalizedText("Registered exam", "Зареєстрований іспит", "Prihlásená skúška"),

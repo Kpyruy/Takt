@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,12 +55,12 @@ private val ExamTileShape = RoundedCornerShape(8.dp)
 fun TeachingWeekBadge(number: Int, layout: ExamLayout, modifier: Modifier = Modifier) {
     val tiles = layout == ExamLayout.DATE_TILES
     GlassSurface(modifier, shape = MaterialTheme.shapes.medium) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = if (tiles) 8.dp else 6.dp),
+        Row(Modifier.padding(horizontal = 10.dp, vertical = if (tiles) 4.dp else 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tiles) {
                 GlassSurface(shape = ExamTileShape, tint = MaterialTheme.colorScheme.primaryContainer) {
-                    Box(Modifier.sizeIn(minWidth = 36.dp, minHeight = 36.dp).padding(4.dp), contentAlignment = Alignment.Center) {
-                        Text(number.toString(), style = MaterialTheme.typography.titleMedium,
+                    Box(Modifier.sizeIn(minWidth = 24.dp, minHeight = 24.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                        Text(number.toString(), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -111,11 +110,11 @@ fun ExamDateCard(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tiles) {
                 GlassSurface(shape = ExamTileShape, tint = MaterialTheme.colorScheme.primaryContainer) {
-                    Column(Modifier.widthIn(min = 54.dp).padding(horizontal = 6.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.sizeIn(minWidth = 68.dp, minHeight = 82.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         val tint = MaterialTheme.colorScheme.onPrimaryContainer
                         Text(start.year.toString(), style = MaterialTheme.typography.labelSmall, color = tint)
-                        Text(start.dayOfMonth.toString(), style = MaterialTheme.typography.headlineSmall,
+                        Text(start.dayOfMonth.toString(), style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold, color = tint)
                         Text(start.format(DateTimeFormatter.ofPattern("MMM", TaktI18n.locale)).uppercase(TaktI18n.locale),
                             style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint)
@@ -161,14 +160,13 @@ fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, compact:
     val textColor = if (registered) readableAccentColor(green, background) else colors.onSurfaceVariant
     val modifier = if (compact) Modifier.border(1.dp, textColor, shape) else Modifier.fillMaxWidth()
     GlassSurface(modifier, shape = shape, tint = background) {
-        FlowRow(Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            val label = t(if (registered) UiKey.UIS_EXAM_REGISTERED else UiKey.UIS_EXAM_REGISTER)
             ExamIconLabel(
                 if (registered) Icons.Outlined.Check else Icons.Outlined.Lock,
-                t(if (registered) UiKey.UIS_EXAM_REGISTERED else UiKey.UIS_EXAM_REGISTER),
+                if (detail == null) label else "$label $detail",
                 textColor,
             )
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
         }
     }
 }
