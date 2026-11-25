@@ -62,7 +62,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kpyruy.takt.core.data.AppReleaseRepository
 import com.kpyruy.takt.core.data.AppSettingsRepository
 import com.kpyruy.takt.core.data.BackupRepository
-import com.kpyruy.takt.core.data.BackupPayloadCodec
 import com.kpyruy.takt.core.data.BackupSection
 import com.kpyruy.takt.core.data.DocumentSyncStatus
 import com.kpyruy.takt.core.data.TaktDocumentStore
@@ -121,8 +120,9 @@ fun SettingsScreen(
             runCatching {
                 val sourceRaw = documentStore.readBackupForReview()
                 val localRaw = backupRepository.exportJson()
-                BackupPayloadCodec.decode(sourceRaw)
-                backupReview = BackupReviewState(localRaw, sourceRaw, BackupReviewSource.DOCUMENTS, initialSelection)
+                backupReview = withContext(Dispatchers.Default) {
+                    BackupReviewState(localRaw, sourceRaw, BackupReviewSource.DOCUMENTS, initialSelection)
+                }
             }.onFailure {
                 backupMessage = uiMessage(UiKey.FORMAT_RECOVERY_ERROR_VALUE, uiArg(it.message.orEmpty()))
                 showPeriods = false
@@ -163,9 +163,10 @@ fun SettingsScreen(
                             ?: error(UiKey.TEXT_FAILED_TO_OPEN_FILE)
                         stream.bufferedReader().use { it.readText() }
                     }
-                    BackupPayloadCodec.decode(raw)
                     val localRaw = backupRepository.exportJson()
-                    backupReview = BackupReviewState(localRaw, raw, BackupReviewSource.JSON_FILE)
+                    backupReview = withContext(Dispatchers.Default) {
+                        BackupReviewState(localRaw, raw, BackupReviewSource.JSON_FILE)
+                    }
                 }
                 backupMessage = if (result.isSuccess) {
                     null

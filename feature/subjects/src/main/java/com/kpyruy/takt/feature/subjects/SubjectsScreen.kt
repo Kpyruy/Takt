@@ -120,21 +120,25 @@ private fun SubjectProgressCard(
     val tasks = loadedTasks ?: remember(studyContentRepository, course.id) { studyContentRepository.observeTasks(course.id) }.collectAsStateWithLifecycle(initialValue = emptyList()).value
     val manualGrade = if (course.officialGrade == null) remember(gradeRepository, course.id) { gradeRepository.observeManualGrade(course.id) }.collectAsStateWithLifecycle(initialValue = null).value else null
 
-    val coursework = CourseWork.scoredItems(tasks, gradeItems)
-        .filterNot { it.type == GradeItemType.EXAM }
-    val earned = coursework.filter { it.completed }.sumOf { it.earnedPoints }
-    val maximum = coursework.sumOf { it.maxPoints }
-    val eligibility = ExamEligibilityCalculator.calculate(tasks, gradeItems)
-    val next = (CourseWork.tasksNotRepresentedByAssessments(tasks, gradeItems)
-        .filterNot { it.completed }.map { it.title to it.dueDate } +
-        gradeItems.filter { !it.isSubmitted && it.type != GradeItemType.EXAM }.map { it.title to it.dueDate })
-        .minWithOrNull(compareBy<Pair<String, java.time.LocalDate?>> { it.second ?: java.time.LocalDate.MAX }.thenBy { it.first })
+    val coursework = remember(tasks, gradeItems) {
+        CourseWork.scoredItems(tasks, gradeItems).filterNot { it.type == GradeItemType.EXAM }
+    }
+    val earned = remember(coursework) { coursework.filter { it.completed }.sumOf { it.earnedPoints } }
+    val maximum = remember(coursework) { coursework.sumOf { it.maxPoints } }
+    val eligibility = remember(tasks, gradeItems) { ExamEligibilityCalculator.calculate(tasks, gradeItems) }
+    val next = remember(tasks, gradeItems) {
+        (CourseWork.tasksNotRepresentedByAssessments(tasks, gradeItems)
+            .filterNot { it.completed }.map { it.title to it.dueDate } +
+            gradeItems.filter { !it.isSubmitted && it.type != GradeItemType.EXAM }.map { it.title to it.dueDate })
+            .minWithOrNull(compareBy<Pair<String, java.time.LocalDate?>> { it.second ?: java.time.LocalDate.MAX }.thenBy { it.first })
+    }
+    val allSubmitted = remember(tasks, gradeItems) { CourseWork.allSubmitted(tasks, gradeItems) }
     val progressLine = when {
         course.status == CourseStatus.FULFILLED -> ""
         !eligibility.eligible -> if (eligibility.requiredCount - eligibility.completedCount == 1) t(UiKey.TEXT_1_TASK_LEFT_FOR_EXAM_ELIGIBILITY) else t(uiMessage(UiKey.FORMAT_WORK_REMAINING_FOR_EXAM_ELIGIBILITY_VALUE, eligibility.requiredCount - eligibility.completedCount))
         next != null -> next.first + (next.second?.let { " · " + it.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM")) } ?: "")
         course.gradingType == CourseGradingType.PASS_FAIL -> when (course.passFailResult) { PassFailResult.PASSED -> t(UiKey.TEXT_PASSED); PassFailResult.FAILED -> t(UiKey.TEXT_FAILED); null -> "" }
-        CourseWork.allSubmitted(tasks, gradeItems) -> t(UiKey.TEXT_ALL_WORK_COMPLETED)
+        allSubmitted -> t(UiKey.TEXT_ALL_WORK_COMPLETED)
         else -> ""
     }
     SubjectCard(course, progressLine, onClick, earned, maximum, grade = course.officialGrade ?: manualGrade)

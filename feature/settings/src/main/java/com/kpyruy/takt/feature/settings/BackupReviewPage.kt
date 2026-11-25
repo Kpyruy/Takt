@@ -55,7 +55,11 @@ data class BackupReviewState(
     val sourceRaw: String,
     val source: BackupReviewSource,
     val initialSelection: Set<BackupSection> = emptySet(),
-)
+) {
+    internal val local = BackupPayloadCodec.decode(localRaw)
+    internal val incoming = BackupPayloadCodec.decode(sourceRaw)
+    internal val differing = BackupMerger.changedSections(local, incoming)
+}
 
 @Composable
 fun BackupReviewPage(
@@ -64,15 +68,15 @@ fun BackupReviewPage(
     onApply: suspend (Set<BackupSection>) -> Unit,
 ) {
     BackHandler(onBack = onBack)
-    val local = remember(review.localRaw) { BackupPayloadCodec.decode(review.localRaw) }
-    val source = remember(review.sourceRaw) { BackupPayloadCodec.decode(review.sourceRaw) }
-    val differing = remember(local, source) { BackupMerger.changedSections(local, source) }
+    val local = review.local
+    val source = review.incoming
+    val differing = review.differing
     var selected by remember(review, differing) { mutableStateOf(review.initialSelection.intersect(differing)) }
     var applying by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val sourceName = if (review.source == BackupReviewSource.DOCUMENTS) "Documents/Takt" else t(UiKey.TEXT_FILE)
-    val localByCode = local.courses.associateBy { it.code.uppercase(Locale.ROOT) }
+    val localByCode = remember(local.courses) { local.courses.associateBy { it.code.uppercase(Locale.ROOT) } }
     fun toggle(section: BackupSection) {
         selected = if (section in selected) selected - section else selected + section
     }
