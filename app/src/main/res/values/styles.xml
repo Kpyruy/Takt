@@ -1,11 +1,12 @@
 <resources>
-    <style name="Theme.Takt.Base" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.Takt.Launch" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">@bool/takt_launch_light_bars</item>
-        <item name="android:windowLightNavigationBar">@bool/takt_launch_light_bars</item>
         <item name="android:statusBarColor">@color/takt_launch_background</item>
-        <item name="android:navigationBarColor">@color/takt_launch_background</item>
         <item name="android:windowBackground">@drawable/takt_starting_window</item>
+    </style>
+    <style name="Theme.Takt.Base" parent="Theme.Takt.Launch">
+        <item name="android:navigationBarColor">#081521</item>
     </style>
     <style name="Theme.Takt" parent="Theme.Takt.Base" />
     <color name="takt_launch_background">#E7F3FA</color>
