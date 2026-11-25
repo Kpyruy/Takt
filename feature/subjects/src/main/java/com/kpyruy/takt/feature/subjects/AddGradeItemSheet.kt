@@ -23,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import com.kpyruy.takt.core.ui.components.TaktTextField
 import androidx.compose.material3.Text
@@ -35,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -383,7 +385,11 @@ private fun GradeTypeSelector(selected: GradeItemType, onSelected: (GradeItemTyp
 }
 
 @Composable
-private fun GradeTypeIcon(type: GradeItemType) {
+internal fun GradeTypeIcon(
+    type: GradeItemType,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+) {
     Icon(when (type) {
         GradeItemType.TEST, GradeItemType.MIDTERM -> Icons.Outlined.Quiz
         GradeItemType.LAB -> Icons.Outlined.Science
@@ -393,7 +399,7 @@ private fun GradeTypeIcon(type: GradeItemType) {
         GradeItemType.ORAL -> Icons.Outlined.Mic
         GradeItemType.EXAM -> Icons.Outlined.School
         GradeItemType.OTHER -> Icons.Outlined.MoreHoriz
-    }, contentDescription = null)
+    }, contentDescription = null, modifier = modifier, tint = tint)
 }
 
 @Composable

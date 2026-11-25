@@ -3,6 +3,7 @@ package com.kpyruy.takt.app
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -70,6 +71,25 @@ class ApprovedSubjectUiTest {
         compose.onNodeWithText("Допуск до екзамену").assertExists()
         compose.onNodeWithText("Залишилась 1 робота").assertDoesNotExist()
     }
+    @Test fun overviewShowsAdmissionStatusesOnTheRightWithOnlyTitleAndMinimum() {
+        showSubject("overview", failedWork = true)
+        val expected = mapOf("quiz" to "Зараховано", "late" to "Поріг балів не виконано",
+            "waiting" to "Очікую оцінку", "new-task" to "Очікується")
+        expected.forEach { (id, label) ->
+            compose.onNodeWithTag("admission-work-$id").performScrollTo()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label))
+            compose.onNodeWithText(label).assertDoesNotExist()
+        }
+        compose.onNodeWithTag("admission-work-quiz").assertTextEquals("Тест", "Мінімум 10 б.")
+        compose.onNodeWithTag("admission-work-new-task").assertTextEquals("Нова робота")
+        val title = compose.onNodeWithText("Нова робота", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val clock = compose.onNodeWithTag("admission-status-new-task", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(clock.left >= title.right)
+        org.junit.Assert.assertEquals(title.center.y, clock.center.y, 1f)
+        val toggle = "Виконано: Нова робота"
+        compose.onNodeWithContentDescription(toggle).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription(toggle) and isOn()).fetchSemanticsNodes().isNotEmpty() }
+    }
     @Test fun unreachableTargetIsExplicitWhileOriginalExamInformationStaysVisible() {
         showSubject("exam", failedWork = true)
         compose.onNodeWithText("A поки недосяжна").assertExists()
@@ -93,6 +113,12 @@ class ApprovedSubjectUiTest {
             data.gradeRepository.upsertItem(GradeItem("exam", "approved", "Екзамен", GradeItemType.EXAM, 0.0, 50.0,
                 completed = false))
             data.examRepository.upsertExamInfo(ExamInfo("approved", "exam", today.plusMonths(2), LocalTime.of(9,0), LocalTime.of(11,0), "B-214"))
+            if (tab == "overview") {
+                data.gradeRepository.upsertItem(GradeItem("waiting", "approved", "Усна відповідь", GradeItemType.ORAL,
+                    0.0, 10.0, completed = false, requiredForExam = true, awaitingResult = true))
+                data.studyContentRepository.upsertTask(StudyTask("new-task", "approved", "Нова робота",
+                    "Опис для редактора", today.plusDays(1), completed = false, requiredForExam = true))
+            }
         }
         compose.setContent {
             TaktI18n.use(AppLanguage.UKRAINIAN)
@@ -102,6 +128,7 @@ class ApprovedSubjectUiTest {
                     courseId = "approved", onBack = {}, initialTab = tab)
             } }
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(if (tab=="tasks") "Протокол" else "Цільова оцінка").fetchSemanticsNodes().isNotEmpty() }
+        val ready = when (tab) { "tasks" -> "Протокол"; "overview" -> "Нова робота"; else -> "Цільова оцінка" }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(ready).fetchSemanticsNodes().isNotEmpty() }
     }
 }

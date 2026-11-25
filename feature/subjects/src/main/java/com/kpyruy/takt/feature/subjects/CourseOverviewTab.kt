@@ -1,13 +1,18 @@
 package com.kpyruy.takt.feature.subjects
 
 import com.kpyruy.takt.core.model.UiKey
+import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.ui.i18n.t
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalUriHandler
@@ -25,6 +30,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.AssessmentPhase
@@ -118,32 +128,13 @@ internal fun CourseOverviewTab(
             LinearProgressIndicator(progress = { if (eligibility.requiredCount > 0) eligibility.completedCount.toFloat() / eligibility.requiredCount else 0f },
                 modifier = Modifier.fillMaxWidth().height(7.dp), gapSize = 0.dp, drawStopIndicator = {})
             requiredTasks.forEach { task ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.fillMaxWidth().clickable { onEditTask(task) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(task.completed, onCheckedChange = { onTaskCompleted(task, it) },
-                        colors = CheckboxDefaults.colors(uncheckedColor = MaterialTheme.colorScheme.primary))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(task.title, style = MaterialTheme.typography.titleSmall)
-                        SmallText(if (task.meetsAdmissionRequirement) t(UiKey.TEXT_PASSED) else if (task.completed) t(UiKey.TEXT_SCORE_THRESHOLD_NOT_MET) else task.description?.takeIf { it.isNotBlank() } ?: t(UiKey.TEXT_REQUIRED_FOR_EXAM))
-                        task.minimumPointsForExam?.let { SmallText(t(UiKey.TEXT_MINIMUM_3E72FBEC) + it.displayNumber() + t(UiKey.TEXT_PTS_77846466)) }
-                    }
-                    task.dueDate?.let { SmallText(it.format(DateTimeFormatter.ofPattern("dd.MM"))) }
-                }
+                AdmissionWorkRow(task.id, task.title, GradeItemType.HOMEWORK, task.minimumPointsForExam,
+                    task.completed, task.meetsAdmissionRequirement,
+                    onToggle = { onTaskCompleted(task, it) }) { onEditTask(task) }
             }
             requiredGrades.forEach { grade ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.fillMaxWidth().clickable { onEditGrade(grade) }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                        Icon(if (grade.meetsAdmissionRequirement) Icons.Default.CheckCircle
-                            else if (grade.isAwaitingResult) Icons.Default.Schedule else Icons.Default.Assignment,
-                            null, Modifier.padding(8.dp).size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(grade.title, style = MaterialTheme.typography.titleSmall)
-                        SmallText(if (grade.meetsAdmissionRequirement) t(UiKey.TEXT_PASSED) else if (grade.completed) t(UiKey.TEXT_SCORE_THRESHOLD_NOT_MET) else if (grade.isAwaitingResult) t(UiKey.TEXT_AWAITING_GRADE) else t(UiKey.TEXT_ADD_RESULT))
-                        grade.minimumPointsForExam?.let { SmallText(t(UiKey.TEXT_MINIMUM_3E72FBEC) + it.displayNumber() + t(UiKey.TEXT_PTS_77846466)) }
-                    }
-                }
+                AdmissionWorkRow(grade.id, grade.title, grade.type, grade.minimumPointsForExam,
+                    grade.completed, grade.meetsAdmissionRequirement, grade.isAwaitingResult) { onEditGrade(grade) }
             }
             if (requiredTasks.isEmpty() && requiredGrades.isEmpty()) SmallText(t(UiKey.TEXT_NO_REQUIRED_WORK_MARKED), Modifier.padding(vertical = 16.dp))
         }
@@ -180,6 +171,54 @@ internal fun CourseOverviewTab(
             }
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun AdmissionWorkRow(
+    id: String,
+    title: String,
+    type: GradeItemType,
+    minimum: Double?,
+    completed: Boolean,
+    meetsRequirement: Boolean,
+    awaitingResult: Boolean = false,
+    onToggle: ((Boolean) -> Unit)? = null,
+    onEdit: () -> Unit,
+) {
+    val passed = completed && meetsRequirement
+    val status = t(when {
+        passed -> UiKey.TEXT_PASSED
+        completed -> UiKey.TEXT_SCORE_THRESHOLD_NOT_MET
+        awaitingResult -> UiKey.TEXT_AWAITING_GRADE
+        else -> UiKey.TEXT_PENDING
+    })
+    val colors = MaterialTheme.colorScheme
+    HorizontalDivider(color = colors.outlineVariant)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admission-work-$id")
+            .semantics { stateDescription = status }.clickable(onClick = onEdit).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        GradeTypeIcon(type, Modifier.size(22.dp), tint = colors.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            minimum?.let { SmallText(t(UiKey.TEXT_MINIMUM_3E72FBEC) + it.displayNumber() + t(UiKey.TEXT_PTS_77846466)) }
+        }
+        val (statusIcon, tint) = when {
+            passed -> Icons.Outlined.Check to colors.primary
+            completed -> Icons.Outlined.Close to colors.error
+            else -> Icons.Outlined.Schedule to colors.onSurfaceVariant
+        }
+        val toggle = if (onToggle == null) Modifier else {
+            val label = t(uiMessage(UiKey.FORMAT_COMPLETED_VALUE, title))
+            Modifier.semantics { contentDescription = label }
+                .toggleable(value = completed, role = Role.Checkbox, onValueChange = onToggle)
+        }
+        Box(Modifier.size(48.dp).then(toggle), contentAlignment = Alignment.CenterEnd) {
+            Icon(statusIcon, null, Modifier.size(18.dp).testTag("admission-status-$id"), tint = tint)
+        }
     }
 }
 
