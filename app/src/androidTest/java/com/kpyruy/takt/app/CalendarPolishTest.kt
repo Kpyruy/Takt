@@ -76,7 +76,8 @@ class CalendarPolishTest {
     @Test fun monthFollowsDragThenSettlesInTheRequestedDirection() {
         compose.onNodeWithText("Календар").performClick()
         compose.onNodeWithTag("calendar-view-month").performClick()
-        val current = java.time.YearMonth.now()
+        val today = LocalDate.now()
+        val current = java.time.YearMonth.from(today)
         val grid = compose.onNodeWithTag("month-grid")
         val currentPage = compose.onNodeWithTag("month-page-$current")
         val nextMonth = current.plusMonths(1)
@@ -94,10 +95,13 @@ class CalendarPolishTest {
         compose.onNode(hasTestTag("month-day-${nextMonth.atDay(1).toEpochDay()}") and
             hasAnyAncestor(hasTestTag("month-page-$nextMonth"))).assertIsSelected()
         grid.performTouchInput { swipeRight() }
-        compose.onNode(hasTestTag("month-day-${current.atDay(1).toEpochDay()}") and
-            hasAnyAncestor(hasTestTag("month-page-$current"))).assertIsSelected()
+        val todayCell = compose.onNode(hasTestTag("month-day-${today.toEpochDay()}") and
+            hasAnyAncestor(hasTestTag("month-page-$current")))
+        todayCell.assertIsSelected()
         compose.onNodeWithTag("calendar-previous-period").performClick()
         compose.onNodeWithTag("month-page-${current.minusMonths(1)}").assertIsDisplayed()
+        compose.onNodeWithTag("calendar-next-period").performClick()
+        todayCell.assertIsSelected()
     }
 
     @Test fun monthShowsIndependentLessonWorkAndExamMarkers() {

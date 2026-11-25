@@ -211,7 +211,9 @@ fun CalendarScreen(
 
     BindTaktTourAction("calendar-select-date") { selectDate(LocalDate.ofEpochDay(it)) }
 
-    fun changeMonth(offset: Long) = selectDate(visibleMonth.plusMonths(offset).atDay(1))
+    fun defaultDateIn(month: YearMonth) = if (month == YearMonth.from(today)) today else month.atDay(1)
+
+    fun changeMonth(offset: Long) = selectDate(defaultDateIn(visibleMonth.plusMonths(offset)))
 
     fun navigatePrevious() {
         when (viewMode) {
@@ -371,10 +373,10 @@ fun CalendarScreen(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        MonthPager(visibleMonth, onMonthSelected = { selectDate(it.atDay(1)) }) { month ->
+                        MonthPager(visibleMonth, onMonthSelected = { selectDate(defaultDateIn(it)) }) { month ->
                             MonthCalendar(
                                 month = month,
-                                selectedDate = if (month == visibleMonth) selectedDate else month.atDay(1),
+                                selectedDate = if (month == visibleMonth) selectedDate else defaultDateIn(month),
                                 today = today,
                                 markersForDate = { date ->
                                     val markers = CalendarDayMarkers.from(
