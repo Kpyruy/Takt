@@ -51,10 +51,10 @@ fun TaktTheme(
     }
 }
 
-/** Matches the surface shown by the loading screen before Compose draws its first frame. */
+/** Matches the background while the first wallpaper is loading. */
 fun taktWindowBackgroundColor(settings: AppSettings, systemDark: Boolean): Int {
     val palette = paletteFor(settings)
-    return (if (usesDarkTheme(settings, systemDark)) palette.dark else palette.light).surface.toArgb()
+    return (if (usesDarkTheme(settings, systemDark)) palette.dark else palette.light).background.toArgb()
 }
 
 private fun usesDarkTheme(settings: AppSettings, systemDark: Boolean): Boolean = when (settings.themeMode) {

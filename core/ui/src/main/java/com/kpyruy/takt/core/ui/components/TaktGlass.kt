@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,6 +84,7 @@ private val previewPhotoPixelCache = SharedGlassPixelCache<PreviewPhotoKey, Glas
 /** Each background owns geometry even when it shares pixels with a nested background. */
 private class GlassBackdrop(initialPixels: GlassPixels?, private val parentGeometry: GlassBackdrop? = null) {
     var pixels by mutableStateOf(initialPixels)
+    var loadFailed by mutableStateOf(false)
     var origin by mutableStateOf(Offset.Zero)
     var size by mutableStateOf(IntSize.Zero)
     val sampledOrigin: Offset get() = parentGeometry?.sampledOrigin ?: origin
@@ -125,6 +127,7 @@ fun TaktGlassBackground(
     drawWallpaper: Boolean = true,
     // Portable backup thumbnails can preview the real material without publishing a wallpaper file.
     photoPreview: Bitmap? = null,
+    waitForInitialWallpaper: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (!enabled) {
@@ -149,6 +152,7 @@ fun TaktGlassBackground(
     }
     val requestedKey by rememberUpdatedState(previewKey ?: photoKey ?: key)
     val parent = LocalGlassBackdrop.current
+    var showedInitialWallpaper by remember { mutableStateOf(false) }
     val backdrop = remember(dark, wallpaper, previewKey, drawWallpaper, parent) {
         GlassBackdrop(when {
             previewKey != null -> previewPhotoPixelCache.peek(previewKey)
@@ -173,7 +177,7 @@ fun TaktGlassBackground(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            // Preserve the old pair (or the first-frame theme fill) on decode/generation failure.
+            backdrop.loadFailed = true
             Log.w("TaktGlass", "Unable to generate glass backdrop", failure)
         }
     }
@@ -191,7 +195,13 @@ fun TaktGlassBackground(
                         srcSize = IntSize(crop[2], crop[3]), dstSize = destination, colorFilter = tint?.image)
                 }
             }
-            content()
+            val ready = backdrop.loadFailed || (backdrop.pixels != null && backdrop.size != IntSize.Zero)
+            if (ready && !showedInitialWallpaper && waitForInitialWallpaper) {
+                SideEffect { showedInitialWallpaper = true }
+            }
+            if (!waitForInitialWallpaper || showedInitialWallpaper || ready) {
+                content()
+            }
         }
     }
 }
@@ -351,14 +361,16 @@ fun Modifier.glassSurface(
                     }
                     drawLayer(contentPane)
                 }
-                drawOutline(outline, body.copy(alpha = when {
+                val fill = if (dark && backdrop != null && backdrop.pixels == null && !solidAccent) {
+                    lerp(colors.surface, if (tint == Color.Unspecified) colors.primary else tint, .18f)
+                } else body.copy(alpha = when {
                     solidAccent -> .98f
-                    dark && backdrop != null && backdrop.pixels == null -> .96f
                     backdrop?.pixels?.cropFill == true && tint == Color.Unspecified -> if (dark) .32f else .72f
                     tonal -> if (dark) .24f else .63f
                     tint != Color.Unspecified -> if (dark) .20f else .28f
                     else -> if (dark) .13f else if (glass) .52f else .62f
-                }))
+                })
+                drawOutline(outline, fill)
                 drawOutline(outline, sheen)
                 drawOutline(outline, rim, style = Stroke(1.4.dp.toPx()))
             }

@@ -141,7 +141,8 @@ class MainActivity : FragmentActivity() {
                     TaktSystemBars(window)
                 }
                 TaktGlassBackground(modifier = Modifier.fillMaxSize(),
-                    enabled = showOnboarding != true || (hasUniversityAccount && !taktApplication.deviceUnlocked)) {
+                    enabled = showOnboarding != true || (hasUniversityAccount && !taktApplication.deviceUnlocked),
+                    waitForInitialWallpaper = true) {
                     when {
                         hasUniversityAccount && !taktApplication.deviceUnlocked -> DeviceLockScreen(unlockMessage, ::requestUnlock)
                         showOnboarding == true -> FirstRunScreen(
