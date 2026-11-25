@@ -80,20 +80,20 @@ class CalendarPolishTest {
         val grid = compose.onNodeWithTag("month-grid")
         val currentPage = compose.onNodeWithTag("month-page-$current")
         val nextMonth = current.plusMonths(1)
-        val initialLeft = currentPage.fetchSemanticsNode().boundsInRoot.left
+        val initialRight = currentPage.fetchSemanticsNode().boundsInRoot.right
         grid.performTouchInput {
-            down(centerLeft + androidx.compose.ui.geometry.Offset(width * .05f, 0f))
+            down(centerRight - androidx.compose.ui.geometry.Offset(width * .05f, 0f))
             moveTo(center, delayMillis = 220)
         }
-        assertTrue("The old page must move before release", currentPage.fetchSemanticsNode().boundsInRoot.left > initialLeft)
+        assertTrue("The old page must move before release", currentPage.fetchSemanticsNode().boundsInRoot.right < initialRight)
         compose.onNodeWithTag("month-page-$nextMonth").assertIsDisplayed()
         grid.performTouchInput {
-            moveTo(centerRight - androidx.compose.ui.geometry.Offset(width * .05f, 0f))
+            moveTo(centerLeft + androidx.compose.ui.geometry.Offset(width * .05f, 0f))
             up()
         }
         compose.onNode(hasTestTag("month-day-${nextMonth.atDay(1).toEpochDay()}") and
             hasAnyAncestor(hasTestTag("month-page-$nextMonth"))).assertIsSelected()
-        grid.performTouchInput { swipeLeft() }
+        grid.performTouchInput { swipeRight() }
         compose.onNode(hasTestTag("month-day-${current.atDay(1).toEpochDay()}") and
             hasAnyAncestor(hasTestTag("month-page-$current"))).assertIsSelected()
         compose.onNodeWithTag("calendar-previous-period").performClick()

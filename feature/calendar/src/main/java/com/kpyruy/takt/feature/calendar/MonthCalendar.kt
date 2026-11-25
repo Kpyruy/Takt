@@ -90,7 +90,7 @@ internal fun MonthPager(
     HorizontalPager(
         state = pager,
         modifier = Modifier.fillMaxWidth().testTag("month-grid"),
-        reverseLayout = LocalLayoutDirection.current == LayoutDirection.Ltr,
+        reverseLayout = LocalLayoutDirection.current == LayoutDirection.Rtl,
         verticalAlignment = Alignment.Top,
     ) { index ->
         val pageMonth = remember(index) { baseMonth.plusMonths((index - centerPage).toLong()) }

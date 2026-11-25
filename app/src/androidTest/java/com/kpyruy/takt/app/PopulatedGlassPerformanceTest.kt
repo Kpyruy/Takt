@@ -57,8 +57,8 @@ class PopulatedGlassPerformanceTest {
                 compose.onNodeWithTag("root-content").performTouchInput { swipeDown(durationMillis = 600) }
                 if (label == t(UiKey.TEXT_CALENDAR)) {
                     compose.onNodeWithTag("calendar-view-month").performClick()
-                    measure("month_forward") { compose.onNodeWithTag("month-grid").performTouchInput { swipeRight() } }
-                    measure("month_back") { compose.onNodeWithTag("month-grid").performTouchInput { swipeLeft() } }
+                    measure("month_forward") { compose.onNodeWithTag("month-grid").performTouchInput { swipeLeft() } }
+                    measure("month_back") { compose.onNodeWithTag("month-grid").performTouchInput { swipeRight() } }
                 }
                 if (label == t(UiKey.TEXT_TODAY)) {
                     val addTag = if (data.settingsRepository.settings.value.addButtonPlacement == AddButtonPlacement.CENTER)
