@@ -77,8 +77,9 @@ internal object UisStudentParser {
         require("programme" in fields && "beginning of study" in fields) { "UIS study details missing" }
         val start=fields["beginning of study"]?.let(::date);val end=fields["completion date"]?.let(::date)
         fun credits(key:String)=fields[key]?.replace(Regex("\\s"),"")?.toIntOrNull()
-        val selected=d.selectFirst("select[name=studium] option[selected]")?.text().orEmpty()
-        val semester=Regex("term\\s+(\\d+)\\s*,\\s*year\\s+(\\d+)",RegexOption.IGNORE_CASE).find(selected)?.let { (it.groupValues[2].toInt()-1)*2+if(it.groupValues[1].toInt()%2==1)1 else 2 }
+        val selected = d.selectFirst("select[name=studium] option[selected]")
+            ?.takeIf { it.attr("value") == base.id }?.text().orEmpty()
+        val semester = parseUisStudySemester(selected)
         return base.copy(title=fields.getValue("programme"),titleEn=fields.getValue("programme"),degree=fields["your prospective academic degree"],
             periodLabel=start?.let { if(end!=null)"${it.year}–${end.year}" else "${it.year}–…" },currentSemester=semester?:base.currentSemester,
             earnedCredits=credits("number of credits obtained during your whole course of study"),

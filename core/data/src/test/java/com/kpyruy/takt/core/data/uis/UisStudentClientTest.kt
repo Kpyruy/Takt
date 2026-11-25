@@ -57,9 +57,10 @@ class UisStudentClientTest {
             enqueue("""<table><tr><th>Status</th><th>Type</th><th>Sum</th><th>Settled</th></tr><tr><td><span aria-label=paid></span></td><td>ISIC</td><td>€ 15</td><td>€ 15</td></tr></table>""")
             enqueue("""<form action=/auth/student/vypl_stip_student.pl><input name=obdobi type=hidden value=722><select name=studium><option value=202 selected>Old</option></select><select name=od_mesic><option value=1>January</option></select><select name=od_rok><option value=2025>2025</option></select><select name=do_mesic><option value=12>December</option></select><select name=do_rok><option value=2026>2026</option></select><input name=zobraz type=submit value=Display><input name=obdobi type=hidden value=741><input name=studium type=hidden value=202></form>""")
             enqueue(javaClass.getResource("/students/scholarships-paid.html")!!.readText())
-            val archived=client.readStudentStudy(overview.studies.last())
+            val archived=client.readStudentStudy(overview.studies.last().copy(currentSemester = 5))
             assertEquals("uis:202:500",archived.courses.single().id);assertEquals(2,archived.scholarships.size)
             assertEquals("Fyzika",archived.courses.single().titleSk)
+            assertEquals(3, archived.currentSemester)
             enqueue(plan("101","741"));enqueue(plan("101","741"))
             assertEquals("101",client.readStudyPlan().studyId)
             val requests=(0 until server.requestCount).map{server.takeRequest()}

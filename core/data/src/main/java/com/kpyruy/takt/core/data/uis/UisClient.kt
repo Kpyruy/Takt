@@ -137,7 +137,9 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
             if (study.id == overview.currentStudyId) personId = id
             val slovakDetails = exchange(origin.resolve("auth/student/studium.pl?studium=${study.id};lang=sk")!!)
             if (!isAuthenticated(slovakDetails)) throw com.kpyruy.takt.core.data.TeachingAuthenticationRequired()
-            enriched.copy(titleSk = UisStudentParser.programmeTitle(slovakDetails.html))
+            val planSemester = teachingPlan?.takeIf { it.studyId == study.id && it.periodId == study.periodId }?.currentSemester
+            enriched.copy(titleSk = UisStudentParser.programmeTitle(slovakDetails.html),
+                currentSemester = planSemester ?: enriched.currentSemester)
         }
         studies.firstOrNull { it.id == overview.currentStudyId }?.let { current ->
             current.periodId?.let { primaryStudyContext = current.id to it }
@@ -191,7 +193,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         }
         val scholarships=UisStudentParser.scholarships(scholarshipsPage.html,study.id)
         return study.copy(courses=courses,earnedCredits=study.earnedCredits?:plan.earnedCredits,
-            requiredCredits=study.requiredCredits?:plan.requiredCredits,currentSemester=study.currentSemester?:plan.currentSemester,
+            requiredCredits=study.requiredCredits?:plan.requiredCredits,currentSemester=plan.currentSemester?:study.currentSemester,
             fees=fees,scholarships=scholarships,feesLoaded=true,scholarshipsLoaded=true,updatedAtEpochMillis=System.currentTimeMillis(),periodId=plan.periodId)
     }
 

@@ -138,16 +138,6 @@ class UisSession {
         return@withOperation request(current) { current.readTeacherPhoto(personId) }
     }
 
-    internal suspend fun readStudyContext(studyId: String, periodId: String): Pair<SemesterPeriod, List<com.kpyruy.takt.core.data.uis.UisTimetableItem>> = withOperation("readStudyContext") {
-        val current = client ?: error("UIS session is not connected")
-        check(mutableState.value == UisResult.CONNECTED)
-        return@withOperation request(current) {
-            val links = current.readStudyLinks(studyId, periodId)
-            current.readAcademicCalendar(requireNotNull(links.calendar) { "UIS academic calendar link missing" }) to
-                current.readTimetable(requireNotNull(links.timetable) { "UIS personal timetable link missing" })
-        }
-    }
-
     internal suspend fun readSelectedContext(
         studyId: String,
         periodId: String,

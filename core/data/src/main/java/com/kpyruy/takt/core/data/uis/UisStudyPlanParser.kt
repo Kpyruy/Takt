@@ -34,8 +34,6 @@ internal data class UisCourse(
 internal object UisStudyPlanParser {
     private val semesterPattern = Regex("""(\d{1,2})(?:st|nd|rd|th|\.|\s)\s*semester""", RegexOption.IGNORE_CASE)
     private val subjectPattern = Regex("""(?:[?;&]|^)predmet=([1-9]\d*)(?=[;&]|$)""")
-    private val studyTermPattern = Regex("""\[\s*term\s+(\d+)\s*,\s*year\s+(\d+)\s*]""",
-        RegexOption.IGNORE_CASE)
 
     fun slovakTitles(html: String): Map<String, String> {
         val table = Jsoup.parse(html).selectFirst("table#tmtab_1") ?: return emptyMap()
@@ -57,13 +55,7 @@ internal object UisStudyPlanParser {
             ?: error("UIS study ID missing")
         val studyId = selectedStudy.attr("value")
         val visiblePlanText = doc.body().clone().apply { select("select").remove() }.text()
-        val currentSemester = (studyTermPattern.find(selectedStudy.text())
-            ?: studyTermPattern.find(visiblePlanText))?.let { match ->
-            val term = match.groupValues[1].toIntOrNull()
-            val year = match.groupValues[2].toIntOrNull()
-            if (term == null || year == null || term <= 0 || year !in 1..15) null
-            else (year - 1) * 2 + (if (term % 2 == 1) 1 else 2)
-        }
+        val currentSemester = parseUisStudySemester(selectedStudy.text()) ?: parseUisStudySemester(visiblePlanText)
         val periodId = form.selectFirst("input[name=obdobi]")?.attr("value")
             ?: error("UIS period ID missing")
         require(studyId.matches(Regex("\\d+")) && periodId.matches(Regex("\\d+")))

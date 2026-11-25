@@ -60,7 +60,7 @@ data class UisSyncActionState(val running: Boolean = false, val message: String?
 data class UisSyncPreview(
     val courses: List<Course>,
     val localCourses: List<Course>,
-    val semester: Int,
+    val semester: Int?,
     val period: SemesterPeriod?,
     val localPeriod: SemesterPeriod?,
     val rules: List<ScheduleRule>,
@@ -393,7 +393,7 @@ class UniversityAccountRepository(
         mutableImportProgress.value = previous.copy(running = true, error = null)
         return try {
             val plan = session.readStudyPlan()
-            settingsRepo.setUisCurrentSemester(plan.currentSemester)
+            plan.currentSemester?.let(settingsRepo::setUisCurrentSemester)
             val results = if (UisSyncSection.PROGRESS in sections) session.readStudyResults(plan.studyId, plan.periodId)
                 else emptyMap()
             val courses = plan.toCourses(results)
@@ -405,20 +405,12 @@ class UniversityAccountRepository(
                 catch (_: AmbiguousUisCourse) { /* Keep all local records and offer explicit selection in review. */ }
             }
             val localBefore = study.observeCourses().first()
-            val previousSemester = settingsRepo.settings.value.effectiveCurrentSemester(courses)
-                ?: courses.firstOrNull { it.status == CourseStatus.ENROLLED }?.semester
-                ?: courses.maxOfOrNull { it.semester } ?: 1
-            val previousPeriod = settingsRepo.settings.value.semesterPeriods[previousSemester]
+            val semester = plan.currentSemester
+            val availableSections = if (semester == null) sections - UisSyncSection.PERIODS else sections
             val (period, timetable) = session.readSelectedContext(plan.studyId, plan.periodId,
-                calendar = UisSyncSection.PERIODS in sections,
+                calendar = UisSyncSection.PERIODS in availableSections,
                 timetable = UisSyncSection.TIMETABLE in sections)
-            val nextStudyStart = period?.studyStart
-            val previousExamEnd = previousPeriod?.examEnd
-            val semester = plan.currentSemester ?: if (nextStudyStart != null && previousExamEnd != null &&
-                nextStudyStart > previousExamEnd && courses.any { it.semester == previousSemester + 1 }) {
-                previousSemester + 1
-            } else previousSemester
-            val localPeriod = settingsRepo.settings.value.semesterPeriods[semester]
+            val localPeriod = semester?.let { settingsRepo.settings.value.semesterPeriods[it] }
             val ids = courses.mapNotNull { course ->
                 localBefore.matchingUisCourse(course)?.id?.let { course.code to it }
             }.toMap()
@@ -503,8 +495,8 @@ class UniversityAccountRepository(
             val review = UisSyncPreview(courses, localAfter, semester, period, localPeriod,
                 rules, oneOffs, localRules, localEvents, plan.earnedCredits, plan.requiredCredits,
                 preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
-                preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 }, sections)
-            markChecked(sections, today)
+                preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 }, availableSections)
+            markChecked(availableSections, today)
             mutableImportProgress.value = UisImportProgress(
                 earnedCredits = preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
                 requiredCredits = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 })
@@ -547,20 +539,21 @@ class UniversityAccountRepository(
             val plan = session.readStudyPlan()
             // The authenticated plan is sufficient to determine the semester, even when
             // results fail or reconnecting does not need to repeat the initial import.
-            settingsRepository?.setUisCurrentSemester(plan.currentSemester)
+            plan.currentSemester?.let { settingsRepository?.setUisCurrentSemester(it) }
             if (!manual && alreadyImported) {
                 mutableImportProgress.value = previous
                 return
             }
             val courses = plan.toCourses(session.readStudyResults(plan.studyId, plan.periodId))
-            val (period, timetable) = session.readStudyContext(plan.studyId, plan.periodId)
+            val semester = plan.currentSemester
+            val sections = UisSyncSection.entries.filterTo(mutableSetOf()) { it != UisSyncSection.PERIODS || semester != null }
+            val (period, lessonItems) = session.readSelectedContext(plan.studyId, plan.periodId,
+                calendar = semester != null, timetable = true)
+            val timetable = lessonItems.orEmpty()
             val localCourses = studyPlanRepository.observeCourses().first()
             val localRules = scheduleRepository?.observeRules()?.first().orEmpty()
             val localOneOffs = scheduleRepository?.observeOneOffEvents()?.first().orEmpty()
-            val semester = settingsRepository?.settings?.value?.effectiveCurrentSemester(courses)
-                ?: courses.firstOrNull { it.status == CourseStatus.ENROLLED }?.semester
-                ?: courses.maxOfOrNull { it.semester } ?: 1
-            val localPeriod = settingsRepository?.settings?.value?.semesterPeriods?.get(semester)
+            val localPeriod = semester?.let { settingsRepository?.settings?.value?.semesterPeriods?.get(it) }
             val first = !preferences.getBoolean(INITIAL_IMPORT_DONE, false)
             val importCourses = first
             val ids = courses.mapNotNull { course ->
@@ -596,7 +589,7 @@ class UniversityAccountRepository(
                 importInitialUisTimetable(first, localRules, localOneOffs, preparedRules, preparedOneOffs,
                     schedule::replaceSchedule)
             }
-            if (first && (localPeriod == null || localPeriod.isEmpty)) {
+            if (first && semester != null && period != null && (localPeriod == null || localPeriod.isEmpty)) {
                 val current = settingsRepository?.settings?.value?.semesterPeriods.orEmpty()
                 settingsRepository?.setSemesterPeriods(current + (semester to period))
             }
@@ -617,7 +610,7 @@ class UniversityAccountRepository(
             mutablePreview.value = UisSyncPreview(courses, localCourses, semester, period, localPeriod,
                 rules, oneOffs, localRules, localOneOffs, plan.earnedCredits, plan.requiredCredits,
                 preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
-                preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 })
+                preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 }, sections)
             refreshLocalPreview()
             val hasChanges = mutablePreview.value?.hasRelevantDifferences() == true
             if (!hasChanges) mutablePreview.value = null
@@ -629,7 +622,7 @@ class UniversityAccountRepository(
                 requiredCredits = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 },
             )
             preferences.edit().putBoolean(INITIAL_IMPORT_DONE, true).apply()
-            markChecked(UisSyncSection.entries.toSet(), LocalDate.now())
+            markChecked(sections, LocalDate.now())
             mutableInitialImportComplete.value = true
         } catch (cancelled: CancellationException) {
             mutableImportProgress.value = previous
@@ -685,9 +678,10 @@ class UniversityAccountRepository(
 
     suspend fun applyPeriod() = accountOperations.run {
         val preview = mutablePreview.value ?: return@run
+        val semester = preview.semester ?: return@run
         if (UisSyncSection.PERIODS !in preview.availableSections || preview.period == null) return@run
         val current = settingsRepository?.settings?.value?.semesterPeriods.orEmpty()
-        settingsRepository?.setSemesterPeriods(current + (preview.semester to preview.period))
+        settingsRepository?.setSemesterPeriods(current + (semester to preview.period))
         refreshLocalPreview()
     }
 
@@ -764,7 +758,7 @@ class UniversityAccountRepository(
             },
             rules = current.rules.map { it.copy(courseId = resolve(it.id, it.courseId)) },
             oneOffEvents = current.oneOffEvents.map { it.copy(courseId = resolve(it.id, it.courseId)) },
-            localPeriod = settingsRepository?.settings?.value?.semesterPeriods?.get(current.semester),
+            localPeriod = current.semester?.let { settingsRepository?.settings?.value?.semesterPeriods?.get(it) },
             localRules = scheduleRepository?.observeRules()?.first().orEmpty(),
             localOneOffEvents = scheduleRepository?.observeOneOffEvents()?.first().orEmpty(),
         )
