@@ -36,11 +36,11 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
 @Composable
-internal fun BackupScheduleChanges(phone: BackupPayload, file: BackupPayload) {
+internal fun BackupScheduleChanges(phone: BackupPayload, result: BackupPayload) {
     val old = phone.scheduleRules.associateBy { it.id }
-    val incoming = file.scheduleRules.associateBy { it.id }
-    val codes = (phone.courses + file.courses).associate { it.id to it.code }
-    val rules = file.scheduleRules.filter { old[it.id] != it } + phone.scheduleRules.filter { it.id !in incoming }
+    val incoming = result.scheduleRules.associateBy { it.id }
+    val codes = (phone.courses + result.courses).associate { it.id to it.code }
+    val rules = result.scheduleRules.filter { old[it.id] != it } + phone.scheduleRules.filter { it.id !in incoming }
     if (rules.isNotEmpty()) Text(t(UiKey.TEXT_RECURRING_LESSONS), style = MaterialTheme.typography.titleSmall)
     rules.take(12).forEach { rule ->
         val removed = rule.id !in incoming
@@ -52,8 +52,8 @@ internal fun BackupScheduleChanges(phone: BackupPayload, file: BackupPayload) {
             if (removed) t(UiKey.TEXT_REMOVED) else if (rule.id in old) t(UiKey.TEXT_CHANGED) else t(UiKey.TEXT_ADDED))
     }
     val oldEvents = phone.oneOffEvents.associateBy { it.id }
-    val events = file.oneOffEvents.associateBy { it.id }
-    val changed = file.oneOffEvents.filter { oldEvents[it.id] != it } + phone.oneOffEvents.filter { it.id !in events }
+    val events = result.oneOffEvents.associateBy { it.id }
+    val changed = result.oneOffEvents.filter { oldEvents[it.id] != it } + phone.oneOffEvents.filter { it.id !in events }
     if (changed.isNotEmpty()) Text(t(UiKey.TEXT_ONE_OFF_LESSONS), style = MaterialTheme.typography.titleSmall)
     changed.take(12).forEach { event ->
         val date = runCatching { LocalDate.ofEpochDay(event.dateEpochDay).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) }.getOrDefault("—")
@@ -65,19 +65,19 @@ internal fun BackupScheduleChanges(phone: BackupPayload, file: BackupPayload) {
 }
 
 @Composable
-internal fun BackupNoteChanges(phone: BackupPayload, file: BackupPayload) {
+internal fun BackupNoteChanges(phone: BackupPayload, result: BackupPayload) {
     val old = phone.courseNotes.associateBy { it.id }
-    val codes = (phone.courses + file.courses).associate { it.id to it.code }
-    val notes = file.courseNotes.filter { old[it.id] != it }
+    val codes = result.courses.associate { it.id to it.code }
+    val notes = result.courseNotes.filter { old[it.id] != it }
     notes.take(8).forEach { note ->
         BackupChangeRow(note.title, codes[note.courseId].orEmpty(),
             note.content.replace(Regex("\\s+"), " ").take(180), if (note.id in old) t(UiKey.TEXT_CHANGED) else t(UiKey.TEXT_ADDED))
         if (note.attachments.isNotEmpty()) Text(t(UiKey.TEXT_ATTACHMENTS) + ": " + note.attachments.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodySmall)
     }
-    file.examMaterials.filter { item -> phone.examMaterials.none { it == item } }.take(6).forEach { item ->
+    result.examMaterials.filter { item -> phone.examMaterials.none { it == item } }.take(6).forEach { item ->
         BackupChangeRow(item.title, codes[item.courseId].orEmpty(), t(UiKey.TEXT_STUDY_MATERIAL), t(UiKey.TEXT_ADDED))
     }
-    if (notes.isEmpty() && phone.courseNotes != file.courseNotes) Text(t(UiKey.TEXT_NOTE_CONTENTS_OR_SELECTION_CHANGED), style = MaterialTheme.typography.bodySmall)
+    if (notes.isEmpty() && phone.courseNotes != result.courseNotes) Text(t(UiKey.TEXT_NOTE_CONTENTS_OR_SELECTION_CHANGED), style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

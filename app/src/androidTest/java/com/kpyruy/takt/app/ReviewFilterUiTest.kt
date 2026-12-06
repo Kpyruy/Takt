@@ -80,24 +80,29 @@ class ReviewFilterUiTest {
    scheduleRules=listOf(local.scheduleRules.first().copy(courseId="glass-programming",dayOfWeek=2,startMinute=480,endMinute=590,title="Technické prostriedky automatického riadenia",lessonType="PRACTICE",room="T02 4.108")),
    courseNotes=listOf(local.courseNotes.first().copy(title="Kinematika – stručný prehľad",content="Výpočty a príklady pohybu.")),
    settings=local.settings.copy(customThemes=listOf(BackupCustomColorTheme("campus","Campus Night","#9B75E1","#4477AA","#CC8844")),selectedCustomThemeId="campus",wallpaperRecorded=true,wallpaper=photo()))
+  val review=prepareBackupRestoreReview(BackupPayloadCodec.encode(local),BackupPayloadCodec.encode(source))
   compose.activityRule.scenario.onActivity { activity -> activity.setContent {
    TaktI18n.use(AppLanguage.SLOVAK)
    TaktTheme(AppSettings(language=AppLanguage.SLOVAK,themeMode=AppThemeMode.DARK,cardAppearance=CardAppearance.GLASS)) {
-    TaktGlassBackground { BackupReviewPage(BackupReviewState(BackupPayloadCodec.encode(local),BackupPayloadCodec.encode(source),BackupReviewSource.DOCUMENTS),{}, {}) }
+    TaktGlassBackground { BackupReviewPage(BackupReviewState(review,BackupReviewSource.DOCUMENTS),{}, {}) }
    }
   } }
   compose.onNodeWithTag("backup-expand-ICONS").performScrollTo().performClick()
+  compose.waitUntil(5_000) { compose.onAllNodesWithText("Fyzika",substring=true).fetchSemanticsNodes().isNotEmpty() }
   capture("comparison-icons.png")
   compose.onNodeWithTag("backup-expand-SCHEDULE").performScrollTo().performClick()
+  compose.waitUntil(5_000) { compose.onAllNodesWithText("08:00–09:50",substring=true).fetchSemanticsNodes().isNotEmpty() }
   compose.onNodeWithText("08:00–09:50",substring=true).performScrollTo().assertIsDisplayed()
   compose.onNodeWithTag("backup-section-SCHEDULE").performScrollTo()
   capture("comparison-schedule.png")
   compose.onNodeWithTag("backup-expand-MATERIALS").performScrollTo().performClick()
+  compose.waitUntil(5_000) { compose.onAllNodesWithText("Kinematika – stručný prehľad").fetchSemanticsNodes().isNotEmpty() }
   compose.onNodeWithText("Kinematika – stručný prehľad").performScrollTo().assertIsDisplayed()
   compose.onNodeWithText("Výpočty a príklady pohybu.").assertExists()
   compose.onNodeWithTag("backup-section-MATERIALS").performScrollTo()
   capture("comparison-notes.png")
   compose.onNodeWithTag("backup-expand-APPEARANCE").performScrollTo().performClick()
+  compose.waitUntil(5_000) { compose.onAllNodesWithText("Campus Night").fetchSemanticsNodes().isNotEmpty() }
   compose.onAllNodesWithText("Campus Night")[0].performScrollTo().assertIsDisplayed()
   compose.waitUntil(5_000) { compose.onAllNodesWithTag("backup-appearance-file-background").fetchSemanticsNodes().isNotEmpty() }
   compose.onNodeWithTag("backup-section-APPEARANCE").performScrollTo()

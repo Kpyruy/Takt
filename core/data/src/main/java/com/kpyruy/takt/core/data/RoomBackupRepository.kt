@@ -81,17 +81,15 @@ class RoomBackupRepository(
         mutex.withLock { recoverPendingLocked(); importLocked(payload) }
     }
 
-    override suspend fun importSelectedJson(raw: String, expectedLocalRaw: String, fromBackup: Set<BackupSection>) = withContext(Dispatchers.IO) {
-        require(fromBackup.isNotEmpty()) { "Select at least one backup section" }
-        val expected = BackupPayloadCodec.decode(expectedLocalRaw).copy(version = 0)
-        val incoming = BackupPayloadCodec.decode(raw)
-        val merged = BackupMerger.merge(expected, incoming, fromBackup).validated()
+    override suspend fun importSelection(selection: BackupRestoreSelection) = withContext(Dispatchers.IO) {
+        require(selection.sections.isNotEmpty()) { "Select at least one backup section" }
+        val expected = selection.review.local.copy(version = 0)
         mutex.withLock {
             recoverPendingLocked()
-            val current = exportPayload().copy(version = 0)
-            if (current == merged.copy(version = 0)) return@withLock
-            check(current == expected) { "Local data changed; review the backup again" }
-            importLocked(merged, expected)
+            val current = exportPayload()
+            if (BackupMerger.sameRestoreResult(current, selection.result)) return@withLock
+            check(current.copy(version = 0) == expected) { "Local data changed; review the backup again" }
+            importLocked(selection.result, expected)
         }
     }
 

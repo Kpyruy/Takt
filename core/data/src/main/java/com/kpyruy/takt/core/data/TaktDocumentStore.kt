@@ -129,45 +129,39 @@ class TaktDocumentStore(
         }
     }
 
-    suspend fun importSelectedFromDocuments(
-        reviewedRaw: String,
-        expectedLocalRaw: String,
-        fromBackup: Set<BackupSection>,
-    ) = mutex.withLock {
+    suspend fun importSelectedFromDocuments(selection: BackupRestoreSelection) = mutex.withLock {
         withContext(Dispatchers.IO) {
-            val current = readBestBackup(requireRoot()) ?: error(UiKey.TEXT_THERE_IS_NO_DATA_IN_DOCUMENTS_TAKT)
-            check(BackupPayloadCodec.decode(current) == BackupPayloadCodec.decode(reviewedRaw)) {
-                UiKey.TEXT_THE_COPY_IN_DOCUMENTS_TAKT_HAS_CHANGED_REVIEW_THE_DIFFERENCES_AGAIN
-            }
-            backupRepository.importSelectedJson(reviewedRaw, expectedLocalRaw, fromBackup)
-            val merged = backupRepository.exportJson()
-            if (sameData(current, merged) && mainIsValid(requireRoot())) {
-                rememberHash(current)
-            } else {
-                runCatching { writeBackup(requireRoot(), merged) }
-                    .onFailure {
-                        _status.value = DocumentSyncStatus.ERROR
-                        throw it
-                    }
-            }
+            restoreReviewedDocuments(requireRoot(), selection)
+        }
+    }
+
+    private suspend fun restoreReviewedDocuments(root: DocumentFile, selection: BackupRestoreSelection) {
+        val current = readBestBackup(root) ?: error(UiKey.TEXT_THERE_IS_NO_DATA_IN_DOCUMENTS_TAKT)
+        check(BackupPayloadCodec.decode(current) == selection.review.incoming) {
+            UiKey.TEXT_THE_COPY_IN_DOCUMENTS_TAKT_HAS_CHANGED_REVIEW_THE_DIFFERENCES_AGAIN
+        }
+        backupRepository.importSelection(selection)
+        val merged = backupRepository.exportJson()
+        if (sameData(current, merged) && mainIsValid(root)) rememberHash(current)
+        else mirrorSelection(root) { merged }
+        _status.value = DocumentSyncStatus.READY
+    }
+
+    suspend fun importSelectedFromFile(selection: BackupRestoreSelection) = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val root = requireRoot()
+            backupRepository.importSelection(selection)
+            mirrorSelection(root, backupRepository::exportJson)
             _status.value = DocumentSyncStatus.READY
         }
     }
 
-    suspend fun importSelectedFromFile(
-        reviewedRaw: String,
-        expectedLocalRaw: String,
-        fromBackup: Set<BackupSection>,
-    ) = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            val root = requireRoot()
-            backupRepository.importSelectedJson(reviewedRaw, expectedLocalRaw, fromBackup)
-            runCatching { writeBackup(root, backupRepository.exportJson()) }
-                .onFailure {
-                    _status.value = DocumentSyncStatus.ERROR
-                    throw it
-                }
-            _status.value = DocumentSyncStatus.READY
+    private suspend fun mirrorSelection(root: DocumentFile, export: suspend () -> String) {
+        try {
+            writeBackup(root, export())
+        } catch (failure: Exception) {
+            _status.value = DocumentSyncStatus.ERROR
+            throw failure
         }
     }
 

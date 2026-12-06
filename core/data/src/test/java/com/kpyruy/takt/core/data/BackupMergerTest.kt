@@ -1,8 +1,11 @@
 package com.kpyruy.takt.core.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlinx.coroutines.runBlocking
 
 class BackupMergerTest {
     private val local = BackupPayload(
@@ -147,32 +150,82 @@ class BackupMergerTest {
         assertEquals(emptySet<BackupSection>(), BackupMerger.changedSections(first, reordered))
     }
 
-    @Test fun refusesSelectiveRestoreWhenPhoneChangedAfterPreview() = runBlocking {
-        val reviewed = BackupPayloadCodec.encode(local)
-        val changed = BackupPayloadCodec.encode(local.copy(courses = local.courses.map { it.copy(title = "Edited") }))
-        var imported = false
-        val repository = object : BackupRepository {
-            override suspend fun exportJson() = changed
-            override suspend fun importJson(raw: String) { imported = true }
-        }
-        val result = runCatching {
-            repository.importSelectedJson(BackupPayloadCodec.encode(file), reviewed, setOf(BackupSection.SCHEDULE))
-        }
-        assertEquals(false, imported)
-        assertEquals(true, result.isFailure)
+    @Test fun reviewAndRestoreAgreeOnLessonRebinding() {
+        val phone = BackupPayload(courses = listOf(local.courses.single().copy(id = "phone-mat", code = "MAT")))
+        val backup = BackupPayload(
+            courses = listOf(file.courses.single().copy(id = "file-mat", code = "MAT"),
+                file.courses.single().copy(id = "file-other", code = "OTHER")),
+            scheduleRules = listOf(file.scheduleRules.single().copy(id = "rule-mat", courseId = "file-mat"),
+                file.scheduleRules.single().copy(id = "rule-unknown", courseId = "file-other")),
+        )
+        val review = prepareBackupRestoreReview(BackupPayloadCodec.encode(phone), BackupPayloadCodec.encode(backup))
+        val sections = mutableSetOf(BackupSection.SCHEDULE)
+        val selection = review.select(sections)
+        sections += BackupSection.SUBJECTS
+
+        assertEquals(setOf(BackupSection.SCHEDULE), selection.sections)
+        assertEquals("phone-mat", selection.result.scheduleRules.single { it.id == "rule-mat" }.courseId)
+        assertNull(selection.result.scheduleRules.single { it.id == "rule-unknown" }.courseId)
+        assertEquals("file-other", review.select(sections).result.scheduleRules.single { it.id == "rule-unknown" }.courseId)
     }
 
-    @Test fun retryAfterDataAppliedDoesNotImportTwice() = runBlocking {
-        val alreadyMerged = BackupMerger.merge(local, file, setOf(BackupSection.SCHEDULE))
-        var importCount = 0
-        val repository = object : BackupRepository {
-            override suspend fun exportJson() = BackupPayloadCodec.encode(alreadyMerged)
-            override suspend fun importJson(raw: String) { importCount++ }
-        }
-        repository.importSelectedJson(BackupPayloadCodec.encode(file), BackupPayloadCodec.encode(local),
-            setOf(BackupSection.SCHEDULE))
-        assertEquals(0, importCount)
+    @Test fun backupUisSemesterAloneDoesNotOfferCurrentSemester() {
+        val review = prepareBackupRestoreReview(BackupPayloadCodec.encode(local),
+            BackupPayloadCodec.encode(local.copy(aisCurrentSemester = 3)))
+
+        assertEquals(emptySet<BackupSection>(), review.differing)
+        assertNull(review.select(setOf(BackupSection.CURRENT_SEMESTER)).result.aisCurrentSemester)
     }
+
+    @Test fun cannotPrepareSelectionWithConflictingCourseIds() {
+        val source = BackupPayload(courses = listOf(file.courses.single().copy(id = "local", code = "OTHER")))
+        val review = prepareBackupRestoreReview(BackupPayloadCodec.encode(local), BackupPayloadCodec.encode(source))
+
+        assertThrows(IllegalArgumentException::class.java) { review.select(setOf(BackupSection.SUBJECTS)) }
+    }
+
+    @Test fun retryRecognizesStoredSettingsButDoesNotIgnoreUisSemesterEdits() {
+        val source = local.copy(settings = local.settings.copy(homeWorkFilter = BackupHomeWorkFilter(period = "SEVEN_CLASS_DAYS")))
+        val review = prepareBackupRestoreReview(BackupPayloadCodec.encode(local), BackupPayloadCodec.encode(source))
+        val selection = review.select(setOf(BackupSection.PREFERENCES))
+        val stored = local.copy(settings = local.settings.copy(homeWorkFilter = BackupHomeWorkFilter(period = "SEVEN_DAYS")))
+
+        assertTrue(BackupMerger.sameRestoreResult(stored, selection.result))
+        assertFalse(BackupMerger.sameRestoreResult(stored.copy(aisCurrentSemester = 3), selection.result))
+    }
+    @Test fun retryRecognizesTheSameWallpaperBytesButPreservesCatalogOrder() {
+        val courses = local.courses + local.courses.single().copy(id = "math", code = "MAT")
+        val owner = "a".repeat(64)
+        val catalog = courses.map { BackupDocumentCourse(owner, it.code, BackupDocumentListing()) }
+        val phone = local.copy(courses = courses, courseDocuments = catalog)
+        val photo = BackupWallpaper.fromBytes(byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0, 1))
+        val source = phone.copy(settings = phone.settings.copy(wallpaperRecorded = true,
+            wallpaper = photo.copy(jpegBase64 = photo.jpegBase64.trimEnd('='))))
+        val review = prepareBackupRestoreReview(BackupPayloadCodec.encode(phone), BackupPayloadCodec.encode(source))
+        val result = review.select(setOf(BackupSection.APPEARANCE)).result
+        val stored = result.copy(settings = result.settings.copy(wallpaper = photo.copy(name = "stored.jpg")))
+
+        assertTrue(BackupMerger.changedSections(stored, result).isEmpty())
+        assertTrue(BackupMerger.sameRestoreResult(stored, result))
+        assertFalse(BackupMerger.sameRestoreResult(stored.copy(courseDocuments = catalog.reversed()), result))
+    }
+
+    @Test fun preparedReviewAndSelectionProtectNestedCollections() {
+        val filter = BackupHomeWorkFilter(types = listOf("TEST", "EXAM"))
+        val phone = local.copy(settings = local.settings.copy(homeWorkFilter = filter))
+        val review = prepareBackupRestoreReview(BackupPayloadCodec.encode(phone), BackupPayloadCodec.encode(file))
+        val selection = review.select(setOf(BackupSection.SCHEDULE))
+
+        assertThrows(UnsupportedOperationException::class.java) {
+            (review.local.settings.homeWorkFilter.types as MutableList).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (selection.result.scheduleRules as MutableList).clear()
+        }
+        assertEquals(filter, selection.result.settings.homeWorkFilter)
+        assertEquals("file-rule", selection.result.scheduleRules.single().id)
+    }
+
     @Test fun progressOnlyDetachesUnavailableLessonRatherThanSilencingReminders() {
         val source = file.copy(gradeItems = listOf(file.gradeItems.single().copy(type = "TEST", lessonId = "file-rule")))
         val merged = BackupMerger.merge(local, source, setOf(BackupSection.PROGRESS))

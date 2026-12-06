@@ -77,7 +77,9 @@ class BackupAtomicRestoreTest {
         val before = backup.exportJson()
         val fileBefore = File(root, "teaching.json").readBytes()
         val next = payload("new").copy(teaching = team("NEW"), settings = BackupSettings(language = "SLOVAK"))
-        val failure = runCatching { backup.importJson(BackupPayloadCodec.encode(next)) }.exceptionOrNull()
+        val selection = prepareBackupRestoreReview(before, BackupPayloadCodec.encode(next))
+            .select(setOf(BackupSection.SUBJECTS, BackupSection.TEACHERS, BackupSection.LANGUAGE))
+        val failure = runCatching { backup.importSelection(selection) }.exceptionOrNull()
         assertNotNull(failure)
         if (cancel) assertTrue(failure is CancellationException)
         assertEquals(before, backup.exportJson())
@@ -164,11 +166,64 @@ class BackupAtomicRestoreTest {
             val backup = RoomBackupRepository(db, settings, teachingStore = teaching, journal = journal)
             backup.importJson(BackupPayloadCodec.encode(payload("old")))
             val before = backup.exportJson()
-            val incoming = payload("new").copy(settings = BackupSettings(language = "SLOVAK"))
-            backup.importSelectedJson(BackupPayloadCodec.encode(incoming), before, setOf(BackupSection.LANGUAGE))
+            val incoming = payload("new").copy(settings = BackupSettings(language = "SLOVAK"), aisCurrentSemester = 3)
+            val selection = prepareBackupRestoreReview(before, BackupPayloadCodec.encode(incoming))
+                .select(setOf(BackupSection.LANGUAGE))
+            backup.importSelection(selection)
             assertEquals(listOf("old"), db.courseDao().getAllSnapshot().map { it.id })
             assertEquals(AppLanguage.SLOVAK, settings.settings.value.language)
-            backup.importSelectedJson(backup.exportJson(), backup.exportJson(), setOf(BackupSection.LANGUAGE))
+            assertNull(settings.settings.value.uisCurrentSemester)
+            val after = backup.exportJson()
+            backup.importSelection(selection)
+            assertEquals(after, backup.exportJson())
+            backup.importJson(BackupPayloadCodec.encode(incoming))
+            assertEquals(3, settings.settings.value.uisCurrentSemester)
+        }
+    }
+
+    @Test fun reviewAndRestoreAgreeOnLessonRebinding() = runBlocking {
+        withFixture { db, settings, teaching, journal, _ ->
+            val backup = RoomBackupRepository(db, settings, teachingStore = teaching, journal = journal)
+            val mat = payload("phone-mat").courses.single().copy(code = "MAT")
+            backup.importJson(BackupPayloadCodec.encode(BackupPayload(courses = listOf(mat))))
+            val before = backup.exportJson()
+            val incoming = BackupPayload(
+                courses = listOf(mat.copy(id = "file-mat"), mat.copy(id = "file-other", code = "OTHER")),
+                scheduleRules = listOf(
+                    BackupScheduleRule("rule-unknown", "file-other", "Other lesson", 2, 600, 660, "WEEKLY"),
+                    BackupScheduleRule("rule-mat", "file-mat", "Math lesson", 1, 480, 540, "WEEKLY"),
+                ),
+            )
+            val selection = prepareBackupRestoreReview(before, BackupPayloadCodec.encode(incoming))
+                .select(setOf(BackupSection.SCHEDULE))
+
+            backup.importSelection(selection)
+            val after = backup.exportJson()
+            val exported = BackupPayloadCodec.decode(after).scheduleRules.associateBy { it.id }
+            assertEquals("phone-mat", exported.getValue("rule-mat").courseId)
+            assertNull(exported.getValue("rule-unknown").courseId)
+            assertEquals(selection.result.scheduleRules.associateBy { it.id }, exported)
+
+            backup.importSelection(selection)
+            assertEquals(after, backup.exportJson())
+        }
+    }
+
+    @Test fun staleSelectionKeepsLocalChanges() = runBlocking {
+        withFixture { db, settings, teaching, journal, _ ->
+            val backup = RoomBackupRepository(db, settings, teachingStore = teaching, journal = journal)
+            val before = backup.exportJson()
+            val incoming = payload("new").copy(settings = BackupSettings(language = "SLOVAK"))
+            val selection = prepareBackupRestoreReview(before, BackupPayloadCodec.encode(incoming))
+                .select(setOf(BackupSection.SUBJECTS, BackupSection.LANGUAGE))
+            settings.setLanguage(AppLanguage.UKRAINIAN)
+            val edited = backup.exportJson()
+
+            val failure = runCatching { backup.importSelection(selection) }.exceptionOrNull()
+
+            assertEquals("Local data changed; review the backup again", failure?.message)
+            assertEquals(edited, backup.exportJson())
+            assertFalse(journal.exists())
         }
     }
 

@@ -20,6 +20,21 @@ object BackupMerger {
         }
     }
 
+    // Exports use Room query order and the stored form of legacy settings.
+    internal fun sameRestoreResult(current: BackupPayload, result: BackupPayload): Boolean =
+        current.aisCurrentSemester == result.aisCurrentSemester &&
+            current.courseIdAliases.toSet() == result.courseIdAliases.toSet() &&
+            current.courseImportDecisions.toSet() == result.courseImportDecisions.toSet() &&
+            current.courseDocuments.orEmpty() == result.courseDocuments.orEmpty() &&
+            current.settings.wallpaperRecorded == result.settings.wallpaperRecorded &&
+            sameReviewData(
+                current,
+                result.copy(
+                    settings = result.settings.toModel().toBackup().copy(wallpaper = result.settings.wallpaper),
+                    teaching = result.teaching?.forCourses(result.courses.map { it.code }),
+                ),
+            )
+
     private fun sameReviewData(a: BackupPayload, b: BackupPayload): Boolean {
         fun <T> sameItems(left: List<T>, right: List<T>) =
             left.size == right.size && left.groupingBy { it }.eachCount() == right.groupingBy { it }.eachCount()
@@ -28,7 +43,7 @@ object BackupMerger {
             semesterPeriods = value.semesterPeriods.sortedBy { it.semester },
             homeWorkFilter = value.homeWorkFilter.copy(types = value.homeWorkFilter.types.sorted(), courseIds = value.homeWorkFilter.courseIds.sorted()),
             wallpaperRecorded = true,
-            wallpaper = value.wallpaper?.copy(name = ""),
+            wallpaper = value.wallpaper?.copy(name = "", jpegBase64 = ""),
         )
         return a.courseDocuments.orEmpty().sortedBy { it.ownerKey + it.courseCode } == b.courseDocuments.orEmpty().sortedBy { it.ownerKey + it.courseCode } && a.studentHub == b.studentHub && (a.teaching ?: BackupTeaching()) == (b.teaching ?: BackupTeaching()) && sameItems(a.courses, b.courses) &&
             sameItems(a.scheduleRules, b.scheduleRules) &&

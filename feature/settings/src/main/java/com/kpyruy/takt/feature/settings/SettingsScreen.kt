@@ -63,6 +63,7 @@ import com.kpyruy.takt.core.data.AppReleaseRepository
 import com.kpyruy.takt.core.data.AppSettingsRepository
 import com.kpyruy.takt.core.data.BackupRepository
 import com.kpyruy.takt.core.data.BackupSection
+import com.kpyruy.takt.core.data.prepareBackupRestoreReview
 import com.kpyruy.takt.core.data.DocumentSyncStatus
 import com.kpyruy.takt.core.data.TaktDocumentStore
 import com.kpyruy.takt.core.data.StudyPlanRepository
@@ -71,6 +72,7 @@ import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.ui.components.ScreenHeader
 import com.kpyruy.takt.core.ui.components.SectionCard
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -121,9 +123,11 @@ fun SettingsScreen(
                 val sourceRaw = documentStore.readBackupForReview()
                 val localRaw = backupRepository.exportJson()
                 backupReview = withContext(Dispatchers.Default) {
-                    BackupReviewState(localRaw, sourceRaw, BackupReviewSource.DOCUMENTS, initialSelection)
+                    BackupReviewState(prepareBackupRestoreReview(localRaw, sourceRaw),
+                        BackupReviewSource.DOCUMENTS, initialSelection)
                 }
             }.onFailure {
+                if (it is CancellationException) throw it
                 backupMessage = uiMessage(UiKey.FORMAT_RECOVERY_ERROR_VALUE, uiArg(it.message.orEmpty()))
                 showPeriods = false
             }
@@ -165,9 +169,10 @@ fun SettingsScreen(
                     }
                     val localRaw = backupRepository.exportJson()
                     backupReview = withContext(Dispatchers.Default) {
-                        BackupReviewState(localRaw, raw, BackupReviewSource.JSON_FILE)
+                        BackupReviewState(prepareBackupRestoreReview(localRaw, raw), BackupReviewSource.JSON_FILE)
                     }
                 }
+                result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                 backupMessage = if (result.isSuccess) {
                     null
                 } else {
@@ -206,13 +211,13 @@ fun SettingsScreen(
         return
     }
     backupReview?.let { review ->
-        BackupReviewPage(review = review, onBack = { backupReview = null }, onApply = { selected ->
+        BackupReviewPage(review = review, onBack = { backupReview = null }, onApply = { selection ->
             if (review.source == BackupReviewSource.DOCUMENTS) {
-                documentStore.importSelectedFromDocuments(review.sourceRaw, review.localRaw, selected)
+                documentStore.importSelectedFromDocuments(selection)
             } else if (documentStore.isConnected) {
-                documentStore.importSelectedFromFile(review.sourceRaw, review.localRaw, selected)
+                documentStore.importSelectedFromFile(selection)
             } else {
-                backupRepository.importSelectedJson(review.sourceRaw, review.localRaw, selected)
+                backupRepository.importSelection(selection)
             }
             backupMessage = if (documentStore.isConnected) uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED_AND_SAVED)
                 else uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED)

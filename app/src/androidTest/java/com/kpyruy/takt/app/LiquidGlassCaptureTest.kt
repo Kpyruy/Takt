@@ -217,7 +217,7 @@ class LiquidGlassCaptureTest {
                 courses = original.courses + original.courses.first().copy(id = "glass-new-course", code = "NEW_6B", title = "Інформатика"),
                 scheduleRules = original.scheduleRules.mapIndexed { i, value -> if (i == 0) value.copy(room = "304") else value },
             )
-            backupReview = BackupReviewState(raw, BackupPayloadCodec.encode(remote), BackupReviewSource.JSON_FILE,
+            backupReview = BackupReviewState(prepareBackupRestoreReview(raw, BackupPayloadCodec.encode(remote)), BackupReviewSource.JSON_FILE,
                 setOf(BackupSection.SUBJECTS, BackupSection.SCHEDULE))
             val localCourses = data.studyPlanRepository.observeCourses().first()
             val localRules = data.scheduleRepository.observeRules().first()

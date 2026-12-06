@@ -255,8 +255,8 @@ class OctoberUiPolishTest {
         assertNull(settings().selectedCustomThemeId)
         val before = settings()
         runBlocking {
-            data.backupRepository.importSelectedJson(backup, data.backupRepository.exportJson(),
-                setOf(BackupSection.APPEARANCE))
+            val review = prepareBackupRestoreReview(data.backupRepository.exportJson(), backup)
+            data.backupRepository.importSelection(review.select(setOf(BackupSection.APPEARANCE)))
         }
         compose.waitForIdle()
         val restored = settings()
