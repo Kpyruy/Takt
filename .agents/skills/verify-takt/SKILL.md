@@ -17,7 +17,7 @@ Read [the feature map](features/README.md) and Takt's [verification chapter](../
    export PATH="$JAVA_HOME/bin:$PATH"
    export ANDROID_HOME=/home/kpyr/Android/Sdk
    java -version
-   ./gradlew :app:assembleDev
+   ./gradlew --max-workers=2 :app:assembleDev
    ```
 
 3. Use T3 `device_open` with `hostId` and the current `deviceId`. Copy its exact `agentDevice.command` into a shell variable named `takt_device`. Run `"$takt_device" apps` to check the installed packages. On a disposable target install with `"$takt_device" install com.kpyruy.takt.dev "$PWD/app/build/outputs/apk/dev/app-dev.apk"`, then `"$takt_device" open com.kpyruy.takt.dev`.
@@ -28,6 +28,7 @@ Read [the feature map](features/README.md) and Takt's [verification chapter](../
 - Run T3 `device_list` and confirm only the intended target will be driven. An AVD can appear under its configured name while stopped and as `emulator-NNNN` while running. If `device_open` reports a stale ID, use the new ID only after matching the displayed AVD name and checking ownership.
 - Run `"$takt_device" apps` and `"$takt_device" snapshot -i` in the open app. Confirm Dev identity and known setup state before advancing. Check the build with `"$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/dev/app-dev.apk` and record `git rev-parse HEAD`.
 - `avdmanager` runs in the device host environment. Gradle's shell `JAVA_HOME` alone does not configure that host. When device discovery says Java is missing, verify `java -version` in the host's PATH and use an existing JDK 17. T3 uses the SDK's own ADB. Use `timeout 5s "$ANDROID_HOME/platform-tools/adb" devices -l` for read-only connectivity diagnosis. If ADB sees the correct emulator but the bound command still times out after the permitted recovery, record the error and stop using the device for that run.
+- On the 8-thread workstation, finish Gradle builds before a cold boot and keep to one emulator at a time. If the desktop stutters, sample QEMU and Gradle CPU separately over a few seconds. Check available RAM and swap activity before opening another target.
 - If Samsung activity spikes, compare the write delta from `/sys/block/nvme1n1/stat` field 7 (512-byte sectors) with `/proc/<qemu-pid>/io` `write_bytes` over a few seconds. If the run's AVD owns the load and UI checks are blocked, close that AVD with `device_close(shutdown=true)`, then remeasure. The old QA AVD produced 244 MB/s of 247 MB/s total on Samsung while automation timed out. After shutdown Samsung dropped to 0.02 MB/s. A clean cold boot with disk-backed AVD data later produced 118 MB/s on WDC over a four-second window. For short runs use a fresh tmpfs-backed AVD, leave room for Android RAM and monitor both physical drives and swap.
 
 ## Drive
