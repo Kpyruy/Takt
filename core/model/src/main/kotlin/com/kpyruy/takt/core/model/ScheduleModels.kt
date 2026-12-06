@@ -125,6 +125,36 @@ fun ResolvedScheduleEvent.isVisuallyMuted(at: LocalDateTime): Boolean =
         date.isBefore(at.toLocalDate()) ||
         (date == at.toLocalDate() && !endTime.isAfter(at.toLocalTime()))
 
+/** The reference day selects the academic semester for every date queried. */
+class Timetable(
+    private val settings: AppSettings,
+    courses: List<Course>,
+    referenceDate: LocalDate,
+    private val rules: List<ScheduleRule>,
+    private val exceptions: List<ScheduleException>,
+    private val oneOffEvents: List<OneOffScheduleEvent>,
+    private val absences: List<LessonAbsence>,
+) {
+    private val courseSemesters = settings.effectiveCurrentSemester(courses, referenceDate).let { semester ->
+        courses.associate { it.id to settings.academicSemester(it, semester) }
+    }
+
+    fun eventsOn(date: LocalDate): List<ResolvedScheduleEvent> {
+        val events = ScheduleResolver.eventsForDate(
+            rules = rules,
+            exceptions = exceptions,
+            oneOffEvents = oneOffEvents,
+            date = date,
+            parityOverride = settings.effectiveParity(date),
+            absences = absences,
+            ruleAllowed = { rule, occurrenceDate ->
+                settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
+            },
+        )
+        return settings.filterScheduleEvents(events)
+    }
+}
+
 object ScheduleResolver {
     fun eventsForDate(
         rules: List<ScheduleRule>,

@@ -109,18 +109,12 @@ fun HomeScreen(
     }
     val now = clock.toLocalTime()
     val timeWidth = 43.dp * maxOf(1f, LocalDensity.current.fontScale * .9f)
-    val currentSemester = settings.effectiveCurrentSemester(courses, today)
-    val courseSemesters = remember(courses, currentSemester) {
-        courses.associate { it.id to settings.academicSemester(it, currentSemester) }
+    val timetable = remember(settings, courses, today, rules, exceptions, oneOffEvents, absences) {
+        Timetable(settings, courses, today, rules, exceptions, oneOffEvents, absences)
     }
     val courseTitles = remember(courses) { courses.associate { it.id to it.title } }
-    val events = remember(rules, exceptions, oneOffEvents, selectedDate, settings, absences, courseSemesters, courseTitles) {
-        settings.filterScheduleEvents(ScheduleResolver.eventsForDate(
-            rules, exceptions, oneOffEvents, selectedDate, settings.effectiveParity(selectedDate), absences,
-            ruleAllowed = { rule, occurrenceDate ->
-                settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
-            },
-        )).map { event ->
+    val events = remember(timetable, selectedDate, courseTitles) {
+        timetable.eventsOn(selectedDate).map { event ->
             if (event.id.startsWith("uis:")) event.copy(title = courseTitles[event.courseId] ?: event.title)
             else event
         }.sortedBy { it.startTime }
@@ -135,7 +129,10 @@ fun HomeScreen(
     val locale = TaktI18n.locale
     val time = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE, d MMMM", locale) }
-    val weekNumber = TeachingWeekSchedule.weekNumber(currentSemester?.let { settings.semesterPeriods[it] }, today)
+    val weekNumber = remember(settings, courses, today) {
+        val currentSemester = settings.effectiveCurrentSemester(courses, today)
+        TeachingWeekSchedule.weekNumber(currentSemester?.let { settings.semesterPeriods[it] }, today)
+    }
     val returnLabel = t(UiKey.TEXT_HOME_RETURN_TO_TODAY)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary

@@ -4,6 +4,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScheduleResolverTest {
@@ -19,6 +20,51 @@ class ScheduleResolverTest {
         recurrence = ScheduleRecurrence.WEEKLY,
         room = "T-aula",
     )
+
+    @Test
+    fun timetableKeepsMovedRetakeAndSkipsOutOfPeriodRepeat() {
+        val firstMonday = LocalDate.of(2025, 9, 8)
+        val source = LocalDate.of(2025, 9, 15)
+        val target = LocalDate.of(2025, 9, 22)
+        val retake = Course("uis:retake", "RET", "Retake", 5, 1, CourseStatus.ENROLLED)
+        val monday = physics.copy(courseId = retake.id, dayOfWeek = DayOfWeek.MONDAY)
+        val cancelled = monday.copy(id = "cancelled-lesson")
+        val even = monday.copy(id = "even-lesson", recurrence = ScheduleRecurrence.EVEN_WEEKS)
+        val odd = monday.copy(id = "odd-lesson", recurrence = ScheduleRecurrence.ODD_WEEKS)
+        val settings = AppSettings(
+            currentSemester = 3,
+            semesterPeriods = mapOf(
+                3 to SemesterPeriod(studyStart = firstMonday, studyEnd = LocalDate.of(2025, 9, 19)),
+                4 to SemesterPeriod(studyStart = target, studyEnd = target.plusWeeks(2)),
+            ),
+            cancellationStyle = CancellationDisplayStyle.HIDDEN,
+        )
+        fun timetable(settings: AppSettings) = Timetable(
+            settings = settings,
+            courses = listOf(retake),
+            referenceDate = source,
+            rules = listOf(monday, cancelled, even, odd),
+            exceptions = listOf(
+                ScheduleException("move-retake", monday.id, source, ScheduleExceptionType.MOVED, replacementDate = target),
+                ScheduleException("cancel-lesson", cancelled.id, firstMonday, ScheduleExceptionType.CANCELLED),
+            ),
+            oneOffEvents = emptyList(),
+            absences = listOf(LessonAbsence(monday.id, source, isOneOff = false)),
+        )
+
+        val overridden = timetable(settings.copy(parityOverride = ParityOverride.EVEN))
+        assertEquals(setOf(monday.id, even.id), overridden.eventsOn(firstMonday).map { it.id }.toSet())
+        val revealed = timetable(settings.copy(showHiddenLessons = true)).eventsOn(firstMonday)
+        assertEquals(setOf(monday.id, cancelled.id, odd.id), revealed.map { it.id }.toSet())
+        assertEquals(ScheduleEventStatus.CANCELLED, revealed.single { it.id == cancelled.id }.status)
+
+        val event = overridden.eventsOn(target).single()
+        assertEquals(monday.id, event.id)
+        assertEquals(source, event.sourceDate)
+        assertEquals(target, event.date)
+        assertEquals(ScheduleEventStatus.MOVED, event.status)
+        assertTrue(event.isAbsent)
+    }
 
     @Test
     fun semesterBoundaryStopsRecurringButKeepsExplicitMoveFromStudyPeriod() {

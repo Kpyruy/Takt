@@ -1,17 +1,110 @@
 package com.kpyruy.takt.app
 
 import android.content.Context
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.kpyruy.takt.core.data.*
 import com.kpyruy.takt.core.database.*
 import com.kpyruy.takt.core.model.*
+import com.kpyruy.takt.core.ui.theme.TaktTheme
+import com.kpyruy.takt.feature.subjects.AddGradeItemForm
+import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 class AssessmentStatePersistenceTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun historicalLessonLinkSurvivesReopeningAndSavingAssessment() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, TaktDatabase::class.java).build()
+        val prefsName = "takt-assessment-history-${System.nanoTime()}"
+        val settings = SharedPreferencesAppSettingsRepository(context, prefsName)
+        val grades = RoomGradeRepository(db)
+        val schedule = RoomScheduleRepository(db)
+        val courseId = "historical-course"
+        val historicalDate = LocalDate.of(2025, 9, 1)
+        val historicalRule = ScheduleRule(
+            id = "historical-lesson",
+            courseId = courseId,
+            title = "Seminar",
+            dayOfWeek = historicalDate.dayOfWeek,
+            startTime = LocalTime.of(11, 0),
+            endTime = LocalTime.of(12, 0),
+            recurrence = ScheduleRecurrence.WEEKLY,
+        )
+        var saved: GradeItem? = null
+        var visible by mutableStateOf(true)
+        try {
+            val initial = runBlocking {
+                settings.setSemesterPeriods(mapOf(3 to SemesterPeriod(
+                    studyStart = historicalDate.plusWeeks(1),
+                    studyEnd = historicalDate.plusWeeks(12),
+                )))
+                db.courseDao().insertAll(listOf(CourseEntity(
+                    courseId, "HIST", "Historical course", 5, 3, "enrolled", "COMPULSORY", null,
+                )))
+                schedule.upsertRule(historicalRule)
+                schedule.upsertOneOffEvent(OneOffScheduleEvent(
+                    "extra-lesson", courseId, "Extra lesson", historicalDate,
+                    LocalTime.of(8, 0), LocalTime.of(9, 0), type = OneOffScheduleEventType.EXTRA,
+                ))
+                grades.upsertItem(GradeItem(
+                    "historical-quiz", courseId, "Quiz", GradeItemType.TEST, 6.0, 10.0,
+                    dueDate = historicalDate, lessonId = historicalRule.id,
+                ))
+                grades.observeItems(courseId).first().single()
+            }
+            compose.setContent {
+                TaktTheme {
+                    if (visible) AddGradeItemForm(
+                        courseId, initialItem = initial, academicSemester = 3,
+                        scheduleRepository = schedule, settingsRepository = settings,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        onSave = { saved = it },
+                    )
+                }
+            }
+            compose.onNodeWithTag("grade-details-trigger").performScrollTo().performClick()
+            val historicalSelection = hasTestTag("grade-date-lesson-trigger") and hasText("11:00–12:00")
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(historicalSelection).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("grade-details-done").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("grade-details").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("grade-save").performScrollTo().performClick()
+            val updated = compose.runOnIdle { requireNotNull(saved) }
+            val persisted = runBlocking {
+                grades.upsertItem(updated)
+                grades.observeItems(courseId).first().single()
+            }
+            assertEquals(initial.lessonId, persisted.lessonId)
+            assertEquals(initial.dueDate, persisted.dueDate)
+        } finally {
+            compose.runOnIdle { visible = false }
+            compose.waitForIdle()
+            db.close()
+            context.deleteSharedPreferences(prefsName)
+        }
+    }
+
     @Test fun schema17DefaultsPreserveOldResultsAndNewFlagsRoundTripThroughBackup() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "takt-assessment-migration-${System.nanoTime()}.db"

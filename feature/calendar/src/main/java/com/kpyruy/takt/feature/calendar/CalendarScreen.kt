@@ -70,8 +70,8 @@ import com.kpyruy.takt.core.model.ResolvedScheduleEvent
 import com.kpyruy.takt.core.model.isVisuallyMuted
 import com.kpyruy.takt.core.model.ScheduleException
 import com.kpyruy.takt.core.model.ScheduleExceptionType
-import com.kpyruy.takt.core.model.ScheduleResolver
 import com.kpyruy.takt.core.model.ScheduleRule
+import com.kpyruy.takt.core.model.Timetable
 import com.kpyruy.takt.core.model.WeekLayout
 import com.kpyruy.takt.core.model.WeekParity
 import com.kpyruy.takt.core.ui.components.ScreenHeader
@@ -159,9 +159,8 @@ fun CalendarScreen(
     val datedExamLinks = remember(examsByDate) {
         examsByDate.values.flatten().mapNotNull { exam -> exam.gradeItemId?.let { it to exam.date } }.toSet()
     }
-    val currentSemester = settings.effectiveCurrentSemester(courses, today)
-    val courseSemesters = remember(courses, currentSemester) {
-        courses.associate { it.id to settings.academicSemester(it, currentSemester) }
+    val timetable = remember(settings, courses, today, rules, exceptions, oneOffEvents, absences) {
+        Timetable(settings, courses, today, rules, exceptions, oneOffEvents, absences)
     }
 
     val shortDateFormatter = remember(TaktI18n.language) { DateTimeFormatter.ofPattern("d MMM", TaktI18n.locale) }
@@ -169,20 +168,9 @@ fun CalendarScreen(
     val selectedDateFormatter = remember(TaktI18n.language) { DateTimeFormatter.ofPattern("EEEE, d MMMM", TaktI18n.locale) }
 
     val visibleDates = if (viewMode == CalendarViewMode.WEEK) dates else listOf(selectedDate)
-    val resolveEvents = remember(rules, exceptions, oneOffEvents, absences, settings, courseSemesters, courseTitles) {
+    val resolveEvents = remember(timetable, courseTitles) {
         { date: LocalDate ->
-            val events = ScheduleResolver.eventsForDate(
-                rules = rules,
-                exceptions = exceptions,
-                oneOffEvents = oneOffEvents,
-                date = date,
-                parityOverride = settings.effectiveParity(date),
-                absences = absences,
-                ruleAllowed = { rule, occurrenceDate ->
-                    settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
-                },
-            )
-            settings.filterScheduleEvents(events).map { event ->
+            timetable.eventsOn(date).map { event ->
                 if (event.id.startsWith("uis:")) event.copy(title = courseTitles[event.courseId] ?: event.title)
                 else event
             }
