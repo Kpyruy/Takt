@@ -1,12 +1,17 @@
 package com.kpyruy.takt.core.data.uis
 
+import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.*
 import com.kpyruy.takt.core.data.findCourse
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.CourseStatus
 import java.time.LocalDate
-import java.time.LocalTime
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -52,7 +57,6 @@ class UisExamRegistrationTest {
         val second = row("200", "XYZ_6B", "235", action = register("200"))
         val chosen = row("200", "XYZ_6B", "235", action = cancel("200"))
         enqueue(sittings(first, second))
-        enqueue(duration)
         val term = client.readExamTerms().single { it.id == "200" }
         assertTrue(term.canRegister)
         assertEquals("uis:12:237", term.findCourse(listOf(
@@ -63,26 +67,59 @@ class UisExamRegistrationTest {
         enqueue(sittings(first, second))
         server.enqueue(MockResponse().setResponseCode(500))
         enqueue(sittings(first + chosen, ""))
-        enqueue(duration)
-        enqueue(duration)
-        val (afterRegister, registered) = client.setExamRegistration(term, true)
-        assertTrue(registered)
+        val (afterRegister, registration) = client.setExamRegistration(term, true)
+        assertEquals(CONFIRMED, registration)
         assertEquals(setOf("100", "200"), afterRegister.filter { it.registered }.map { it.id }.toSet())
-        assertEquals(LocalTime.of(10, 0), afterRegister.single { it.id == "200" }.end?.toLocalTime())
-        val registrationRequests = List(7) { server.takeRequest().path }
-        assertEquals(listOf(list, detail("100"), list,
-            "$UIS_EXAM_LIST?termin=200;$context;prihlasit_ihned=1",
-            list, detail("100"), detail("200")), registrationRequests)
+        assertEquals(listOf(list, list, "$UIS_EXAM_LIST?termin=200;$context;prihlasit_ihned=1", list), paths(4))
 
         enqueue(sittings(first + chosen, ""))
         enqueue("Action response")
-        enqueue(sittings(first, second))
-        enqueue(duration)
-        val (afterCancel, cancelled) = client.setExamRegistration(afterRegister.single { it.id == "200" }, false)
-        assertTrue(cancelled)
+        enqueue(sittings(first, "")) // The cancelled term can disappear from UIS entirely.
+        val (afterCancel, cancellation) = client.setExamRegistration(afterRegister.single { it.id == "200" }, false)
+        assertEquals(CONFIRMED, cancellation)
         assertEquals(listOf("100"), afterCancel.filter { it.registered }.map { it.id })
-        assertEquals(listOf(list, "$UIS_EXAM_LIST?termin=200;$context;odhlasit_ihned=1", list, detail("100")),
-            List(4) { server.takeRequest().path })
+        assertEquals(listOf(list, "$UIS_EXAM_LIST?termin=200;$context;odhlasit_ihned=1", list), paths(3))
+    }
+
+    @Test fun registrationReadBackConfirmsLostResponseWithoutResubmitting() {
+        verifyRegistrationReadBack { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+    }
+
+    @Test fun registrationReadBackConfirmsRetryable503WithoutResubmitting() {
+        verifyRegistrationReadBack { MockResponse().setResponseCode(503).setHeader("Retry-After", "0") }
+    }
+
+    @Test fun registrationReadBackConfirmsMalformedRedirectWithoutResubmitting() {
+        verifyRegistrationReadBack { MockResponse().setResponseCode(302) }
+    }
+
+    private fun verifyRegistrationReadBack(writeResponse: () -> MockResponse) {
+        connect()
+        val write = "$UIS_EXAM_LIST?termin=200;$context;prihlasit_ihned=1"
+        val writesTo200 = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                write -> {
+                    writesTo200.incrementAndGet()
+                    writeResponse()
+                }
+                list -> MockResponse().setBody(logout + if (writesTo200.get() > 0) {
+                    sittings(row("200", "XYZ_6B", "235", action = cancel("200")), "")
+                } else {
+                    sittings("", row("200", "XYZ_6B", "235", action = register("200")))
+                })
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val selected = client.readExamTerms().single()
+        val update = client.setExamRegistration(selected, true)
+        assertEquals(CONFIRMED, update.outcome)
+        assertTrue(update.terms.single { it.id == "200" }.registered)
+        val repeated = client.setExamRegistration(selected, true)
+        assertEquals(CONFIRMED, repeated.outcome)
+        assertEquals(listOf(list, list, write, list, list), paths(5))
+        assertEquals(1, writesTo200.get())
+        assertEquals(11, server.requestCount)
     }
 
     @Test fun blocksAnotherSittingOfSameKindUntilTheCurrentExamDayPasses() {
@@ -103,17 +140,58 @@ class UisExamRegistrationTest {
         assertTrue(later.single { it.term.id == "101" }.term.canRegister)
     }
 
-    @Test fun rejectsStaleAndOppositeActionsWithoutWriting() {
+    @Test fun reportsChangedTermWithoutWriting() {
+        connect()
+        val eligible = row("200", "XYZ_6B", "235", action = register("200"))
+        enqueue(sittings("", eligible))
+        val selected = client.readExamTerms().single()
+        enqueue(sittings("", eligible.replace("T-201", "T-202")))
+        val update = client.setExamRegistration(selected, true)
+        assertEquals(TERM_CHANGED, update.outcome)
+        assertEquals("T-202", update.terms.single().room)
+        assertEquals(listOf(list, list), paths(2))
+        assertEquals(8, server.requestCount)
+    }
+
+    @Test fun reportsUnavailableActionWithoutWriting() {
         connect()
         val eligible = row("200", "XYZ_6B", "235", action = register("200"))
         enqueue(sittings("", eligible))
         val selected = client.readExamTerms().single()
         enqueue(sittings("", row("200", "XYZ_6B", "235", action = cancel("200"))))
-        val (updated, confirmed) = client.setExamRegistration(selected, true)
-        assertFalse(confirmed)
+        val (updated, outcome) = client.setExamRegistration(selected, true)
+        assertEquals(ACTION_UNAVAILABLE, outcome)
         assertFalse(updated.single().registered)
-        assertEquals(listOf(list, list), List(2) { server.takeRequest().path })
+        assertEquals(listOf(list, list), paths(2))
         assertEquals(8, server.requestCount)
+    }
+
+    @Test fun reportsUnconfirmedWhenReadBackShowsNoRegistration() {
+        connect()
+        val page = sittings("", row("200", "XYZ_6B", "235", action = register("200")))
+        enqueue(page)
+        val selected = client.readExamTerms().single()
+        enqueue(page)
+        enqueue("Action response")
+        enqueue(page)
+        val update = client.setExamRegistration(selected, true)
+        assertEquals(NOT_CONFIRMED, update.outcome)
+        assertFalse(update.terms.single().registered)
+        assertEquals(listOf(list, list, "$UIS_EXAM_LIST?termin=200;$context;prihlasit_ihned=1", list), paths(4))
+    }
+
+    @Test fun readBackDoesNotConfirmADifferentSittingWithTheSameId() {
+        connect()
+        val eligible = sittings("", row("200", "XYZ_6B", "235", action = register("200")))
+        enqueue(eligible)
+        val selected = client.readExamTerms().single()
+        enqueue(eligible)
+        enqueue("Action response")
+        val changed = row("200", "XYZ_6B", "235", action = cancel("200")).replace("T-201", "T-202")
+        enqueue(sittings(changed, ""))
+        val update = client.setExamRegistration(selected, true)
+        assertEquals(NOT_CONFIRMED, update.outcome)
+        assertEquals("T-202", update.terms.single().room)
     }
 
     private fun connect() {
@@ -138,6 +216,7 @@ class UisExamRegistrationTest {
     }
 
     private fun enqueue(html: String) = server.enqueue(MockResponse().setBody(logout + html))
+    private fun paths(count: Int) = List(count) { server.takeRequest(1, TimeUnit.SECONDS)?.path }
     private fun detail(id: String) = "$UIS_EXAM_DETAILS?termin=$id;$context;lang=en"
     private val duration = "<table><tr><td>Duration of event:</td><td>60 minutes</td></tr></table>"
 

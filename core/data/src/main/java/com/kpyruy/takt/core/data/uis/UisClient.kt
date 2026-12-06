@@ -28,7 +28,9 @@ import org.jsoup.nodes.Element
 import java.time.LocalDate
 import com.kpyruy.takt.core.model.SemesterPeriod
 import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
+import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.*
 import com.kpyruy.takt.core.data.UisExamTerm
+import com.kpyruy.takt.core.data.UisExamUpdate
 import java.time.ZoneId
 
 /** Blocking, single-session client. Used only on Dispatchers.IO; never logs request data. */
@@ -46,7 +48,16 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
     private var documentFolders: Pair<Set<String>, List<UisDocumentsParser.Folder>>? = null
     private val teachingSyllabi = linkedMapOf<Pair<String, String>, Map<String, String>>()
     private val documentReadLinks = linkedMapOf<String, HttpUrl>()
+    private object ExamWrite
+
     private val http = OkHttpClient.Builder()
+        .addNetworkInterceptor { chain ->
+            val request = chain.request()
+            val response = chain.proceed(request)
+            if (request.tag(ExamWrite::class.java) == null || response.code != 503) return@addNetworkInterceptor response
+            // OkHttp can retry a 503 with Retry-After: 0 even when connection retries are disabled.
+            response.newBuilder().removeHeader("Retry-After").build()
+        }
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS).retryOnConnectionFailure(false)
@@ -197,7 +208,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
             fees=fees,scholarships=scholarships,feesLoaded=true,scholarshipsLoaded=true,updatedAtEpochMillis=System.currentTimeMillis(),periodId=plan.periodId)
     }
 
-    fun readExamTerms(): List<UisExamTerm> = examTerms(readExamList())
+    fun readExamTerms(): List<UisExamTerm> = readExamList().map { it.term }
 
     fun readExamDuration(term: UisExamTerm): Int? {
         val study = term.sourceCourseId.split(':').getOrNull(1).orEmpty()
@@ -210,38 +221,38 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         return UisExamParser.duration(page.html)
     }
 
-    fun setExamRegistration(selected: UisExamTerm, register: Boolean): Pair<List<UisExamTerm>, Boolean> {
+    fun setExamRegistration(selected: UisExamTerm, register: Boolean): UisExamUpdate {
+        fun matchesSelected(term: UisExamTerm): Boolean =
+            term.sameSittingAs(selected) && term.courseCode == selected.courseCode
+
         val sittings = readExamList()
-        val target = sittings.singleOrNull { current ->
-            current.term.id == selected.id && current.term.sourceCourseId == selected.sourceCourseId &&
-                current.term.courseCode == selected.courseCode &&
-                current.term.periodId == selected.periodId && current.term.start == selected.start &&
-                current.term.kind == selected.kind && current.term.room == selected.room
-        } ?: return examTerms(sittings) to false
-        if (target.term.registered == register) return examTerms(sittings) to true
-        if (register && !target.term.canRegister || !register && !target.term.canCancel) {
-            return examTerms(sittings) to false
-        }
+        val terms = sittings.map { it.term }
+        val target = sittings.singleOrNull { matchesSelected(it.term) }
+            ?: return UisExamUpdate(terms, TERM_CHANGED)
+        if (target.term.registered == register) return UisExamUpdate(terms, CONFIRMED)
+        val allowed = if (register) target.term.canRegister else target.term.canCancel
+        if (!allowed) return UisExamUpdate(terms, ACTION_UNAVAILABLE)
 
         val link = if (register) target.register else target.cancel
         if (link != null) {
             submitExamAction(link)
         } else {
-            val form = target.registrationForm ?: return examTerms(sittings) to false
+            val form = target.registrationForm ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE)
             val page = exchange(form)
             if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
             val submission = UisExamParser.registrationSubmission(page.html, page.url, target)
-                ?: return examTerms(sittings) to false
+                ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE)
             submitExamAction(submission.url, page.url, submission.fields)
         }
-        val updated = readExamList()
-        val confirmed = updated.any { it.term.id == target.term.id && it.term.registered } == register
-        return examTerms(updated) to confirmed
+        val updated = readExamTerms()
+        val readBack = updated.firstOrNull { it.id == selected.id }
+        val confirmed = if (readBack == null) !register else matchesSelected(readBack) && readBack.registered == register
+        return UisExamUpdate(updated, if (confirmed) CONFIRMED else NOT_CONFIRMED)
     }
 
     private fun submitExamAction(url: HttpUrl, referer: HttpUrl? = null, fields: List<Pair<String, String>>? = null) {
         try {
-            exchange(url, referer = referer, repeatedFields = fields, destinationAllowed = { next ->
+            exchange(url, referer = referer, repeatedFields = fields, examWrite = true, destinationAllowed = { next ->
                 next.encodedPath in setOf(UIS_EXAM_LIST, UIS_EXAM_APPLICATION) &&
                     next.encodedQuery.orEmpty().split(';', '&').all { part ->
                         part.isEmpty() || part.substringBefore('=') in setOf("studium", "obdobi", "termin", "zalozka", "lang")
@@ -260,14 +271,6 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
         require(page.url.encodedPath == UIS_EXAM_LIST)
         return UisExamParser.list(page.html, page.url, study, period, LocalDate.now(ZoneId.of("Europe/Bratislava")))
-    }
-
-    private fun examTerms(sittings: List<UisExamParser.Sitting>): List<UisExamTerm> = sittings.map { sitting ->
-        if (!sitting.term.registered) return@map sitting.term
-        val details = sitting.details.newBuilder().encodedQuery(sitting.details.encodedQuery + ";lang=en").build()
-        val page = try { exchange(details) } catch (_: IOException) { return@map sitting.term }
-        if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
-        sitting.term.copy(durationMinutes = UisExamParser.duration(page.html))
     }
 
     fun readStudyResults(studyId: String, periodId: String): Map<String, UisStudyResult> {
@@ -658,16 +661,28 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         return LoginForm(target, fields)
     }
 
-    private fun exchange(url: HttpUrl, fields: Map<String, String>? = null, referer: HttpUrl? = null, destinationAllowed: ((HttpUrl) -> Boolean)? = null, repeatedFields: List<Pair<String,String>>? = null): Page {
+    private fun exchange(
+        url: HttpUrl,
+        fields: Map<String, String>? = null,
+        referer: HttpUrl? = null,
+        destinationAllowed: ((HttpUrl) -> Boolean)? = null,
+        repeatedFields: List<Pair<String, String>>? = null,
+        examWrite: Boolean = false,
+    ): Page {
         checkRequestActive()
         if (!sameOrigin(url)) throw ProtocolFailure(UisFailureReason.UNSAFE_DESTINATION)
         var request = Request.Builder().url(url).header("Accept-Language", "sk")
             .header("Cache-Control", "no-store")
-            .apply { if (fields != null || repeatedFields != null) {
-                header("Origin", origin.toString().trimEnd('/'))
-                header("Referer", (referer ?: origin.resolve("system/login.pl?lang=sk")!!).toString())
-                post(FormBody.Builder().apply { (repeatedFields ?: fields!!.toList()).forEach { (key, value) -> add(key, value) } }.build())
-            } }.build()
+            .apply {
+                if (examWrite) tag(ExamWrite::class.java, ExamWrite)
+                if (fields != null || repeatedFields != null) {
+                    header("Origin", origin.toString().trimEnd('/'))
+                    header("Referer", (referer ?: origin.resolve("system/login.pl?lang=sk")!!).toString())
+                    post(FormBody.Builder().apply {
+                        (repeatedFields ?: fields!!.toList()).forEach { (key, value) -> add(key, value) }
+                    }.build())
+                }
+            }.build()
         repeat(6) {
             checkRequestActive()
             val call = http.newCall(request)
@@ -675,8 +690,8 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
             if (closed.get() || operationCancellation?.get() == true) call.cancel()
             call.measureResponse(request.url.routeForTiming()) { response ->
                 if (response.code in listOf(301, 302, 303)) {
-                    val next = request.url.resolve(response.header("Location") ?: error("Missing redirect"))
-                        ?: error("Invalid redirect")
+                    val next = response.header("Location")?.let(request.url::resolve)
+                        ?: throw ProtocolFailure(UisFailureReason.RESPONSE_FORMAT)
                     if (!sameOrigin(next) || destinationAllowed?.invoke(next) == false) throw ProtocolFailure(UisFailureReason.UNSAFE_DESTINATION)
                     request = Request.Builder().url(next).header("Accept-Language", "sk").build()
                 } else {

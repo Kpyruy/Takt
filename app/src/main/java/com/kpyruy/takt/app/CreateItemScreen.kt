@@ -22,6 +22,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -82,7 +84,10 @@ fun CreateItemScreen(
     if (type == CreateItemType.EXAM && uisAccount &&
         course != null && course.supportsUisExams()
     ) {
-        UisExamTermsScreen(course, courses, universityAccountRepository, settings.examLayout, authenticateDevice, onBack, onOpenUisSettings)
+        val generation = universityAccountRepository.examAccountGeneration.collectAsStateWithLifecycle().value
+        key(universityAccountRepository, generation) {
+            UisExamTermsScreen(course, courses, universityAccountRepository, settings.examLayout, authenticateDevice, onBack, onOpenUisSettings)
+        }
         return
     }
 
