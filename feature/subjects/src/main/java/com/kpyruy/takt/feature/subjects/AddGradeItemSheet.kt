@@ -142,10 +142,8 @@ fun AddGradeItemForm(
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     val teachingWeeks = rememberTeachingWeekOptions(scheduleRepository, settingsRepository, courseId, academicSemester)
     val lessonOptions = rememberGradeLessonOptions(scheduleRepository, settingsRepository, courseId, dueDate)
-    val selectedLessonId = if (lessonOptions.isEmpty()) lessonId else {
-        lessonId?.takeIf { selected -> lessonOptions.any { it.id == selected } }
-            ?: lessonOptions.first().id
-    }
+    // A moved lesson can still be linked to its original date, outside the choices for that date.
+    val selectedLessonId = lessonId ?: lessonOptions.firstOrNull()?.id
 
     fun invalidDetails(tab: GradeDetailsTab, message: String) {
         detailsTab = tab

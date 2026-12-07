@@ -125,7 +125,12 @@ fun HomeScreen(
     val deadlines = remember(tasks, selectedDate) {
         tasks.filter { it.dueDate == selectedDate && (!it.completed || (it.requiredForExam && !it.meetsAdmissionRequirement)) }
     }
-    val assessmentDeadlines = remember(assessments, selectedDate) { assessments.filter { it.dueDate == selectedDate && !it.isAwaitingResult } }
+    val assessmentsByDate = remember(timetable, assessments) {
+        timetable.assessmentsByDate(assessments.filterNot { it.isAwaitingResult })
+    }
+    val lessonsWithTests = remember(timetable, selectedDate, events, assessmentsByDate) {
+        timetable.lessonsWithTests(selectedDate, events, assessmentsByDate[selectedDate].orEmpty())
+    }
     val locale = TaktI18n.locale
     val time = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEEE, d MMMM", locale) }
@@ -209,7 +214,7 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodySmall, color = muted)
                             if (event.isAbsent) Text(t(UiKey.TEXT_ABSENT), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                         }
-                        if (CourseWork.hasTestOnLesson(event, events, assessmentDeadlines)) LessonTestBadge(compact = true)
+                        if (event in lessonsWithTests) LessonTestBadge(compact = true)
                         if (active) {
                             val minutes = Duration.between(now, event.startTime).toMinutes()
                             Text(if (minutes > 0) formatDurationMinutes(minutes) else t(UiKey.TEXT_NOW_FE18013D),

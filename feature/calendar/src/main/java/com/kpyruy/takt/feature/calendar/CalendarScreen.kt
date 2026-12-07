@@ -61,7 +61,6 @@ import com.kpyruy.takt.core.data.StudyContentRepository
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.GradeItem
-import com.kpyruy.takt.core.model.CourseWork
 import com.kpyruy.takt.core.model.CalendarMonthGrid
 import com.kpyruy.takt.core.model.CalendarDayMarkers
 import com.kpyruy.takt.core.model.OneOffScheduleEvent
@@ -184,12 +183,17 @@ fun CalendarScreen(
             .filter { it.dueDate != null }.groupBy { it.dueDate }
     }
     val allTasksByDate = remember(tasks) { tasks.filter { it.dueDate != null }.groupBy { it.dueDate } }
-    val assessmentsByDate = remember(assessments, datedExamLinks) {
-        assessments.filter { it.dueDate != null && (it.id to it.dueDate) !in datedExamLinks }.groupBy { it.dueDate }
+    val assessmentsByDate = remember(timetable, assessments, datedExamLinks) {
+        timetable.assessmentsByDate(assessments.filterNot { (it.id to it.dueDate) in datedExamLinks })
+    }
+    val lessonsWithTests = remember(timetable, eventsByDate, assessmentsByDate) {
+        eventsByDate.mapValues { (date, events) ->
+            timetable.lessonsWithTests(date, events, assessmentsByDate[date].orEmpty())
+        }
     }
     fun eventsForDate(date: LocalDate): List<ResolvedScheduleEvent> = eventsByDate[date] ?: resolveEvents(date)
-    fun hasTest(event: ResolvedScheduleEvent): Boolean =
-        CourseWork.hasTestOnLesson(event, eventsForDate(event.date), assessmentsByDate[event.date].orEmpty())
+    fun hasTest(event: ResolvedScheduleEvent): Boolean = event in (lessonsWithTests[event.date]
+        ?: timetable.lessonsWithTests(event.date, eventsForDate(event.date), assessmentsByDate[event.date].orEmpty()))
 
     fun selectDate(date: LocalDate) {
         selectedDate = date

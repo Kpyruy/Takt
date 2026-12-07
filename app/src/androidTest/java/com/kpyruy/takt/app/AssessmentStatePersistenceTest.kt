@@ -32,7 +32,13 @@ import org.junit.Test
 class AssessmentStatePersistenceTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun historicalLessonLinkSurvivesReopeningAndSavingAssessment() {
+    @Test fun historicalLessonLinkSurvivesReopeningAndSavingAssessment() =
+        verifyHistoricalLessonLink(moveLesson = false)
+
+    @Test fun movedHistoricalLessonLinkSurvivesSavingWhenAnotherLessonRemainsOnTheSourceDate() =
+        verifyHistoricalLessonLink(moveLesson = true)
+
+    private fun verifyHistoricalLessonLink(moveLesson: Boolean) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, TaktDatabase::class.java).build()
         val prefsName = "takt-assessment-history-${System.nanoTime()}"
@@ -62,6 +68,10 @@ class AssessmentStatePersistenceTest {
                     courseId, "HIST", "Historical course", 5, 3, "enrolled", "COMPULSORY", null,
                 )))
                 schedule.upsertRule(historicalRule)
+                if (moveLesson) schedule.upsertException(ScheduleException(
+                    "move-historical-lesson", historicalRule.id, historicalDate, ScheduleExceptionType.MOVED,
+                    replacementDate = historicalDate.plusDays(2),
+                ))
                 schedule.upsertOneOffEvent(OneOffScheduleEvent(
                     "extra-lesson", courseId, "Extra lesson", historicalDate,
                     LocalTime.of(8, 0), LocalTime.of(9, 0), type = OneOffScheduleEventType.EXTRA,
@@ -83,9 +93,15 @@ class AssessmentStatePersistenceTest {
                 }
             }
             compose.onNodeWithTag("grade-details-trigger").performScrollTo().performClick()
-            val historicalSelection = hasTestTag("grade-date-lesson-trigger") and hasText("11:00–12:00")
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(historicalSelection).fetchSemanticsNodes().isNotEmpty()
+            if (moveLesson) {
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithTag("grade-date-lesson-trigger").fetchSemanticsNodes().isNotEmpty()
+                }
+            } else {
+                val historicalSelection = hasTestTag("grade-date-lesson-trigger") and hasText("11:00–12:00")
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(historicalSelection).fetchSemanticsNodes().isNotEmpty()
+                }
             }
             compose.onNodeWithTag("grade-details-done").performClick()
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("grade-details").fetchSemanticsNodes().isEmpty() }

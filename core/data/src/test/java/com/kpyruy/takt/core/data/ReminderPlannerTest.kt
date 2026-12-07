@@ -59,9 +59,13 @@ class ReminderPlannerTest {
         val linked = test.copy(lessonId = "r")
         val moved = ScheduleException("e", "r", date, ScheduleExceptionType.MOVED,
             date.plusDays(1), LocalTime.of(14, 0), LocalTime.of(15, 0))
+        val ordinary = plan(snapshot(items = listOf(linked), rules = listOf(rule)))
+            .filter { it.category == ReminderCategory.TEST }
         val alarms = plan(snapshot(items = listOf(linked), rules = listOf(rule), exceptions = listOf(moved)))
             .filter { it.category == ReminderCategory.TEST }
         assertEquals(date.plusDays(1).atTime(14, 0).atZone(zone).toInstant(), alarms.first().occursAt)
+        assertEquals(ordinary.map { it.id }, alarms.map { it.id })
+        assertNotEquals(ordinary.map { it.fireAt }, alarms.map { it.fireAt })
         assertTrue(plan(snapshot(items = listOf(linked), rules = listOf(rule),
             exceptions = listOf(moved.copy(type = ScheduleExceptionType.CANCELLED)))) .none { it.category == ReminderCategory.TEST })
         assertTrue(plan(snapshot(items = listOf(linked), rules = listOf(rule),
@@ -106,6 +110,29 @@ class ReminderPlannerTest {
         assertEquals(2, ordinary.size)
         assertTrue(ordinary.all { it.occursAt == Instant.parse("2026-10-22T08:00:00Z") })
         assertTrue(plan(snapshot(items = listOf(test.copy(lessonId = "missing")))).none { it.category == ReminderCategory.TEST })
+    }
+
+    @Test fun movedAssessmentUsesThePlanningReferenceDayAtASemesterBoundary() {
+        val source = date.minusDays(1)
+        val target = date.plusDays(1)
+        val enrolled = course.copy(id = "uis:1:101")
+        val rule = ScheduleRule("r", enrolled.id, "Lesson", source.dayOfWeek, LocalTime.of(10, 0),
+            LocalTime.of(11, 0), ScheduleRecurrence.WEEKLY)
+        val move = ScheduleException("e", rule.id, source, ScheduleExceptionType.MOVED, replacementDate = target)
+        val item = test.copy(courseId = enrolled.id, dueDate = source, lessonId = rule.id)
+        val shortLead = config.withRule(ReminderCategory.TEST, ReminderRule(true, listOf(30)))
+        val base = snapshot(shortLead, listOf(item), rules = listOf(rule), exceptions = listOf(move))
+        val settings = base.settings.copy(semesterPeriods = mapOf(
+            3 to SemesterPeriod(studyStart = source.minusMonths(1), studyEnd = source),
+            4 to SemesterPeriod(studyStart = date, studyEnd = date.plusMonths(1)),
+        ))
+        val snapshot = base.copy(courses = listOf(enrolled), settings = settings)
+        val onBoundary = date.atStartOfDay(zone).toInstant()
+        val precedingDay = onBoundary.minus(Duration.ofDays(1))
+
+        val alarm = ReminderPlanner.plan(snapshot, precedingDay, zone).single { it.category == ReminderCategory.TEST }
+        assertEquals(target.atTime(10, 0).atZone(zone).toInstant(), alarm.occursAt)
+        assertTrue(ReminderPlanner.plan(snapshot, onBoundary, zone).none { it.category == ReminderCategory.TEST })
     }
 
     private fun examInfo(link: String? = "g", at: LocalTime? = LocalTime.of(14, 0)) =

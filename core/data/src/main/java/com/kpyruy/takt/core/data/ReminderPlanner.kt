@@ -85,17 +85,7 @@ object ReminderPlanner {
             var target = date.atTime(config.dateOnlyTime)
             var dateOnly = true
             if (item.type == GradeItemType.TEST || item.type == GradeItemType.MIDTERM) {
-                // Older links save sourceDate; a test created after moving saves the actual date.
-                val exception = item.lessonId?.let { id -> snapshot.exceptions.firstOrNull { it.ruleId == id && it.date == date } }
-                if (exception?.type == ScheduleExceptionType.CANCELLED) return@forEach
-                val targetDate = exception?.replacementDate ?: date
-                val candidates = events(targetDate).filter { event -> event.courseId == item.courseId &&
-                    (item.lessonId == null || (event.id == item.lessonId &&
-                        ((event.sourceDate ?: event.date) == date || event.date == date))) }
-                val linked = if (item.lessonId == null) candidates.filter { it.status != ScheduleEventStatus.CANCELLED && !it.isAbsent }
-                    .minWithOrNull(compareBy<ResolvedScheduleEvent> { it.startTime }.thenBy { it.id })
-                else candidates.firstOrNull()
-                if (linked?.status == ScheduleEventStatus.CANCELLED || linked?.isAbsent == true) return@forEach
+                val linked = timetable.lessonForTest(item, ::events, includeAbsent = false)
                 if (item.lessonId != null && linked == null) return@forEach
                 if (linked != null) { target = linked.date.atTime(linked.startTime); dateOnly = false }
             }
