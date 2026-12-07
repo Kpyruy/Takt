@@ -188,7 +188,7 @@ internal suspend fun withDocumentReviewFixture(
     test: suspend (RoomBackupRepository, TaktDocumentStore) -> Unit,
 ) {
     val source = BackupPayloadCodec.decode(payload("new")).copy(
-        settings = BackupSettings(semesterPeriods = listOf(BackupSemesterPeriod(1, studyStart = "2030-09-01"))),
+        settings = BackupSettings(semesterPeriods = listOf(BackupSemesterPeriod(1, studyStart = "2030-09-01", studyEnd = "2030-12-01"))),
     )
     fixture(BackupPayloadCodec.encode(source)) { f ->
         val store = f.store()
