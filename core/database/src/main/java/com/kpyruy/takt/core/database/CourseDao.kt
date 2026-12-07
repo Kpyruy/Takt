@@ -29,7 +29,12 @@ interface CourseDao {
     @Query("UPDATE courses SET status = :status WHERE id = :courseId OR id = (SELECT courseId FROM course_id_aliases WHERE oldId = :courseId)")
     suspend fun updateStatus(courseId: String, status: String)
 
-    @Query("UPDATE courses SET gradingType = :gradingType WHERE id = :courseId OR id = (SELECT courseId FROM course_id_aliases WHERE oldId = :courseId)")
+    @Query("""
+        UPDATE courses
+        SET gradingType = :gradingType,
+            passFailResult = CASE WHEN :gradingType = 'PASS_FAIL' THEN passFailResult ELSE NULL END
+        WHERE id = :courseId OR id = (SELECT courseId FROM course_id_aliases WHERE oldId = :courseId)
+    """)
     suspend fun updateGradingType(courseId: String, gradingType: String)
 
     @Query("UPDATE courses SET passFailResult = :result WHERE id = :courseId OR id = (SELECT courseId FROM course_id_aliases WHERE oldId = :courseId)")

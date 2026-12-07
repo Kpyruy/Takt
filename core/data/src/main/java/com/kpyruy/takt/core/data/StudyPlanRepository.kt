@@ -11,7 +11,14 @@ import kotlinx.coroutines.flow.Flow
 interface StudyPlanRepository {
     suspend fun upsertImportedCourses(courses: List<Course>, selectedLocalIds: Map<String, String> = emptyMap()): Int
     suspend fun importedCourseChoices(): Set<String>
-    suspend fun addCourse(title: String, code: String, credits: Int, semester: Int): String
+    suspend fun addCourse(
+        title: String,
+        code: String,
+        credits: Int,
+        semester: Int,
+        gradingType: CourseGradingType = CourseGradingType.CONTINUOUS_LETTER,
+        iconKey: String? = null,
+    ): String
     fun observeCourses(): Flow<List<Course>>
     fun observeSemester(semester: Int): Flow<List<Course>>
     fun observeCourse(courseId: String): Flow<Course?>

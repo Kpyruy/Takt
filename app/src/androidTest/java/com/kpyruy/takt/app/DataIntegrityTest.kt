@@ -7,6 +7,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kpyruy.takt.core.database.*
 import com.kpyruy.takt.core.data.*
 import com.kpyruy.takt.core.model.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import org.junit.After
@@ -20,6 +24,62 @@ class DataIntegrityTest {
     private lateinit var db: TaktDatabase
     @Before fun setup() { db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), TaktDatabase::class.java).build() }
     @After fun close() { db.close() }
+
+    @Test fun concurrentManualCreatesOnlySaveOneNormalizedCourseCode() = runBlocking {
+        val repository = RoomStudyPlanRepository(db)
+        val start = CompletableDeferred<Unit>()
+        val attempts = listOf(" COURSE ", "course").map { code ->
+            async(Dispatchers.Default) {
+                start.await()
+                runCatching { repository.addCourse("Course", code, 5, 1) }
+            }
+        }
+        start.complete(Unit)
+        val outcomes = attempts.awaitAll()
+        val saved = db.courseDao().getAllSnapshot().single()
+        assertEquals(saved.id, outcomes.single { it.isSuccess }.getOrThrow())
+        assertEquals(UiKey.TEXT_A_COURSE_WITH_THIS_CODE_ALREADY_EXISTS, outcomes.single { it.isFailure }.exceptionOrNull()?.message)
+        assertEquals("COURSE", saved.code)
+    }
+
+    @Test fun failedManualInsertLeavesCourseCodeAvailableForRetry() = runBlocking {
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL(
+            """CREATE TRIGGER reject_course_insert BEFORE INSERT ON courses
+               BEGIN SELECT RAISE(ABORT, 'fixture rejected course'); END""",
+        )
+        val repository = RoomStudyPlanRepository(db)
+        val failure = runCatching { repository.addCourse("Course", "CODE", 5, 1) }.exceptionOrNull()
+        assertTrue(failure?.message.orEmpty().contains("fixture rejected course"))
+        assertTrue(db.courseDao().getAllSnapshot().isEmpty())
+
+        sqlite.execSQL("DROP TRIGGER reject_course_insert")
+        val savedId = repository.addCourse("Course", "CODE", 5, 1)
+        assertEquals(savedId, db.courseDao().getAllSnapshot().single().id)
+    }
+
+    @Test fun gradingChangeClearsPassFailResultAtomicallyThroughCourseAlias() = runBlocking {
+        val course = CourseEntity(
+            "uis:1:101", "CODE", "Course", 5, 1, "enrolled", "COMPULSORY", null,
+            gradingType = "PASS_FAIL", passFailResult = "PASSED",
+        )
+        db.courseDao().insertAll(listOf(course))
+        db.courseDao().upsertAliases(listOf(CourseIdAliasEntity("local", course.id)))
+        db.openHelper.writableDatabase.execSQL(
+            """CREATE TRIGGER reject_partial_grading_change BEFORE UPDATE OF gradingType ON courses
+               WHEN NEW.gradingType != 'PASS_FAIL' AND NEW.passFailResult IS NOT NULL
+               BEGIN SELECT RAISE(ABORT, 'partial grading change'); END""",
+        )
+        val repository = RoomStudyPlanRepository(db)
+        repository.setGradingType("local", CourseGradingType.PASS_FAIL)
+        assertEquals(course, db.courseDao().getAllSnapshot().single())
+
+        repository.setGradingType("local", CourseGradingType.EXAM_LETTER)
+        assertEquals(
+            course.copy(gradingType = "EXAM_LETTER", passFailResult = null),
+            db.courseDao().getAllSnapshot().single(),
+        )
+    }
 
     @Test fun importMigratesLocalCourseAndEveryPersonalDependency() = runBlocking {
         db.courseDao().insertAll(listOf(CourseEntity("local", "CODE", "Local", 1, 1, "enrolled", "COMPULSORY", null, iconKey = "Science")))
