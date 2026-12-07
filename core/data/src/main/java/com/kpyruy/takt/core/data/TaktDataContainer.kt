@@ -6,15 +6,11 @@ import com.kpyruy.takt.core.database.TaktDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -71,14 +67,12 @@ class TaktDataContainer(
         settingsRepository.settings, universityAccountRepository.studentHubRepository.observeCachedSnapshot(),
     ) { settings, cached -> settings.withCachedStudySemester(cached) }.distinctUntilChanged()
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val planningSnapshot: StateFlow<PlanningSnapshot?> = backupRepository.restoreStatus.flatMapLatest { status ->
-        if (status == BackupRestoreStatus.READY) observePlanningSnapshot(
+    val planningSnapshot: StateFlow<PlanningSnapshot?> = backupRepository.planningSnapshots(scope) {
+        observePlanningSnapshot(
             studyPlanRepository, scheduleRepository, studyContentRepository, gradeRepository,
             planningSettings, examRepository,
         )
-        else emptyFlow() // Retain the last good frame; do not dispose the importing Settings screen.
-    }.stateIn(scope, SharingStarted.Eagerly, null)
+    }
 
     val reminderCoordinator = ReminderCoordinator(context.applicationContext, planningSnapshot, ::readPlanningSnapshot)
 
