@@ -366,7 +366,8 @@ internal fun BackupSettings.toModel(localUisCurrentSemester: Int? = null, localW
 internal fun Map<Int, SemesterPeriod>.toBackup(): List<BackupSemesterPeriod> = entries.sortedBy { it.key }.map { (semester, period) ->
     BackupSemesterPeriod(semester, period.studyStart?.toString(), period.studyEnd?.toString(),
         period.examStart?.toString(), period.examEnd?.toString(), period.assessmentMode.name,
-        period.daysOff.map { BackupAcademicDayOff(it.start.toString(), it.end.toString(), it.kind.name) })
+        period.daysOff.map { BackupAcademicDayOff(it.start.toString(), it.end.toString(), it.kind.name) },
+        period.timetableDaysOff.sorted().map(LocalDate::toString))
 }
 
 internal fun BackupAcademicDayOff.toModel() = com.kpyruy.takt.core.model.AcademicDayOff(
@@ -383,6 +384,7 @@ internal fun List<BackupSemesterPeriod>.toModel(): Map<Int, SemesterPeriod> = ma
             assessmentMode = runCatching { AssessmentPhaseMode.valueOf(saved.assessmentMode) }
                 .getOrDefault(AssessmentPhaseMode.AUTO),
             daysOff = saved.daysOff.map(BackupAcademicDayOff::toModel),
+            timetableDaysOff = saved.timetableDaysOff.mapTo(mutableSetOf(), LocalDate::parse),
         )
         (saved.semester to period).takeIf { saved.semester > 0 && period.hasValidDates() }
     }.getOrNull()

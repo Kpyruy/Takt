@@ -25,6 +25,7 @@ data class SemesterPeriod(
     val examEnd: LocalDate? = null,
     val assessmentMode: AssessmentPhaseMode = AssessmentPhaseMode.AUTO,
     val daysOff: List<AcademicDayOff> = emptyList(),
+    val timetableDaysOff: Set<LocalDate> = emptySet(),
 ) {
     fun hasValidDates(): Boolean =
         (studyStart == null && studyEnd == null || studyStart != null && studyEnd != null && studyStart <= studyEnd) &&
@@ -50,5 +51,5 @@ data class SemesterPeriod(
     }
 
     val isEmpty: Boolean get() = studyStart == null && studyEnd == null && examStart == null && examEnd == null &&
-        assessmentMode == AssessmentPhaseMode.AUTO && daysOff.isEmpty()
+        assessmentMode == AssessmentPhaseMode.AUTO && daysOff.isEmpty() && timetableDaysOff.isEmpty()
 }

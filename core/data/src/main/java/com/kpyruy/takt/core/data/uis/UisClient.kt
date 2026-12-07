@@ -545,7 +545,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         return UisAcademicCalendarParser.parse(page.html, today)
     }
 
-    fun readTimetable(url: HttpUrl): List<UisTimetableItem> {
+    fun readTimetable(url: HttpUrl): UisPersonalTimetable {
         val page = exchange(url)
         check(isAuthenticated(page)) { "UIS session expired while reading timetable" }
         val doc = Jsoup.parse(page.html, page.url.toString())
@@ -564,7 +564,8 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         fields["zobraz2"] = "Display"
         val listPage = exchange(target, fields, referer = page.url)
         check(isAuthenticated(listPage)) { "UIS session expired while reading timetable list" }
-        return UisTimetableParser.parse(listPage.html)
+        val daysOff = UisTimetableParser.daysOff(doc.text()) + UisTimetableParser.daysOff(Jsoup.parse(listPage.html).text())
+        return UisPersonalTimetable(UisTimetableParser.parse(listPage.html), daysOff)
     }
 
     fun readCourseLessons(code: String): List<UisTimetableItem> {

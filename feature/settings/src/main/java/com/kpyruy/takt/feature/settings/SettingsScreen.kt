@@ -125,7 +125,9 @@ fun SettingsScreen(
     val page = if (backupReview == null) route.reviewOrigin ?: route else route
     var routeChanges by remember { mutableStateOf(0) }
     val editablePeriods = remember(settings.semesterPeriods) {
-        settings.semesterPeriods.mapValues { (_, period) -> period.copy(daysOff = emptyList()) }
+        settings.semesterPeriods.mapValues { (_, period) ->
+            period.copy(daysOff = emptyList(), timetableDaysOff = emptySet())
+        }
             .filterValues { !it.isEmpty }
     }
     var periodDrafts by remember(editablePeriods) { mutableStateOf(editablePeriods) }
@@ -327,7 +329,10 @@ fun SettingsScreen(
             message = backupMessage,
             onSave = { periods -> settingsRepository.updateSemesterPeriods { current ->
                 (current.keys + periods.keys).associateWith { semester ->
-                    (periods[semester] ?: SemesterPeriod()).copy(daysOff = current[semester]?.daysOff.orEmpty())
+                    (periods[semester] ?: SemesterPeriod()).copy(
+                        daysOff = current[semester]?.daysOff.orEmpty(),
+                        timetableDaysOff = current[semester]?.timetableDaysOff.orEmpty(),
+                    )
                 }
             } },
             onReviewDocuments = if (documentStore.isConnected) {

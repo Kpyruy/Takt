@@ -146,7 +146,7 @@ class UisSession {
         periodId: String,
         calendar: Boolean,
         timetable: Boolean,
-    ): Pair<SemesterPeriod?, List<UisTimetableItem>?> = withOperation("readSelectedContext") {
+    ): Pair<SemesterPeriod?, UisPersonalTimetable?> = withOperation("readSelectedContext") {
         if (!calendar && !timetable) return@withOperation null to null
         val current = client ?: error("UIS session is not connected")
         check(mutableState.value == UisResult.CONNECTED)

@@ -65,6 +65,17 @@ import org.junit.Assume.assumeFalse
 import org.junit.Test
 
 class UisImportLockTest {
+    @Test fun personalTimetableDayOffReachesTheDurablePlanningSnapshot() = runBlocking {
+        withDelayedResults { _, data, _, _ ->
+            val date = LocalDate.of(2026, 11, 17)
+            data.universityAccountRepository.checkTimetableNow()
+            val planning = data.readPlanningSnapshot()
+            assertEquals(setOf(date), planning.settings.semesterPeriods.getValue(3).timetableDaysOff)
+            val exported = BackupPayloadCodec.decode(data.backupRepository.exportJson())
+            assertEquals(listOf(date.toString()), exported.settings.semesterPeriods.single { it.semester == 3 }.timetableDaysOff)
+        }
+    }
+
     @Test fun delayedUisResultsLeaveRestoreAndReminderDeliveryAvailable() = runBlocking {
         withDelayedResults { context, data, entered, release ->
             val backup = data.backupRepository
@@ -222,6 +233,16 @@ class UisImportLockTest {
                     check(release.await(20, TimeUnit.SECONDS)) { "UIS test barrier must be released by the test" }
                     resultsResponse()
                 }
+                "/auth/student/moje_studium.pl" -> MockResponse().setBody("""
+                    $logout<a href='/auth/katalog/rozvrhy_view.pl?rozvrh_student=101'>Timetable</a>
+                """.trimIndent())
+                "/auth/katalog/rozvrhy_view.pl" -> MockResponse().setBody(if (request.method == "POST") """
+                    $logout<table id='tmtab_1'><tbody><tr><td colspan='9'>Day off: 11/17/2026</td></tr></tbody></table>
+                """.trimIndent() else """
+                    $logout<form method='post' action='/auth/katalog/rozvrhy_view.pl'>
+                    <input type='hidden' name='rozvrh_student' value='101'>
+                    <select name='format'><option value='list'>List</option></select></form>
+                """.trimIndent())
                 else -> MockResponse().setResponseCode(404)
             }
         }

@@ -27,6 +27,7 @@ class ScheduleResolverTest {
         val course = Course("FYZI_6B", "FYZI_6B", "Fyzika", 5, 1, CourseStatus.ENROLLED)
         val settings = AppSettings(semesterPeriods = mapOf(1 to SemesterPeriod(
             daysOff = listOf(AcademicDayOff(date, date, AcademicDayOffKind.RECTOR)),
+            timetableDaysOff = setOf(date, date.plusWeeks(2)),
         )))
         val explicit = OneOffScheduleEvent("revision", course.id, "Revision", date,
             LocalTime.of(12, 0), LocalTime.of(13, 0), null, OneOffScheduleEventType.EXTRA)
@@ -35,6 +36,8 @@ class ScheduleResolverTest {
         assertEquals(AcademicDayOffKind.RECTOR, timetable.dayOffOn(date))
         assertEquals(listOf(explicit.id), timetable.eventsOn(date).map { it.id })
         assertEquals(listOf(physics.id), timetable.eventsOn(date.plusWeeks(1)).map { it.id })
+        assertEquals(AcademicDayOffKind.TEACHING_FREE, timetable.dayOffOn(date.plusWeeks(2)))
+        assertTrue(timetable.eventsOn(date.plusWeeks(2)).isEmpty())
         assertNull(timetable.dayOffOn(date.plusDays(2)))
     }
 

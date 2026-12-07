@@ -209,7 +209,7 @@ private fun BackupSettings.validate(courseIds: Set<String>) {
         require(it.semester > 0) { "Invalid semester" }
         val period = SemesterPeriod(it.studyStart?.let(LocalDate::parse), it.studyEnd?.let(LocalDate::parse),
             it.examStart?.let(LocalDate::parse), it.examEnd?.let(LocalDate::parse), enumValue(it.assessmentMode),
-            it.daysOff.map(BackupAcademicDayOff::toModel))
+            it.daysOff.map(BackupAcademicDayOff::toModel), it.timetableDaysOff.mapTo(mutableSetOf(), LocalDate::parse))
         require(period.hasValidDates()) { "Invalid semester dates" }
     }
     homeWorkFilter.let {

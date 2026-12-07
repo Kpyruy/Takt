@@ -4,6 +4,8 @@ import com.kpyruy.takt.core.model.LessonType
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import org.jsoup.Jsoup
 import java.util.Locale
 
@@ -19,13 +21,26 @@ internal data class UisTimetableItem(
     val date: LocalDate? = null,
 )
 
+internal data class UisPersonalTimetable(val lessons: List<UisTimetableItem>, val daysOff: Set<LocalDate>)
+
 /** Parses UIS's list view; block-class footnotes provide the actual subject and date. */
 internal object UisTimetableParser {
     private val datePattern = Regex("""\b(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\b""")
     private val idPattern = Regex("""(?:[?;&]|^)predmet=(\d+)""")
+    private val dayOffNotice = Regex("""\b(?:Day off|Voľný deň)\s*:\s*((?:\d{1,2}/\d{1,2}/\d{4}|\d{1,2}\.\s*\d{1,2}\.\s*\d{4})(?!\d))""",
+        RegexOption.IGNORE_CASE)
+    private val englishDayOffDate = DateTimeFormatter.ofPattern("M/d/uuuu").withResolverStyle(ResolverStyle.STRICT)
+    private val slovakDayOffDate = DateTimeFormatter.ofPattern("d.M.uuuu").withResolverStyle(ResolverStyle.STRICT)
+    private val whitespace = Regex("\\s+")
     private val dayNames = mapOf("mon" to DayOfWeek.MONDAY, "tue" to DayOfWeek.TUESDAY,
         "wed" to DayOfWeek.WEDNESDAY, "thu" to DayOfWeek.THURSDAY,
         "fri" to DayOfWeek.FRIDAY, "sat" to DayOfWeek.SATURDAY, "sun" to DayOfWeek.SUNDAY)
+
+    fun daysOff(text: String): Set<LocalDate> = dayOffNotice.findAll(text).mapNotNull { match ->
+        val date = match.groupValues[1].replace(whitespace, "")
+        val format = if ('/' in date) englishDayOffDate else slovakDayOffDate
+        runCatching { LocalDate.parse(date, format) }.getOrNull()
+    }.toSet()
 
     fun parse(html: String): List<UisTimetableItem> {
         val doc = Jsoup.parse(html)
@@ -42,6 +57,8 @@ internal object UisTimetableParser {
         val parsed = table.select("tbody > tr").mapNotNull { row ->
             val cells = row.children().filter { it.tagName() == "td" }
             if (cells.isEmpty() && row.children().any { it.tagName() == "th" }) return@mapNotNull null
+            if (daysOff(row.text()).isNotEmpty() && cells.none { it.selectFirst("a[href*=predmet=]") != null } &&
+                (cells.size != 9 || parseTime(cells[1].text()) == null)) return@mapNotNull null
             if (cells.size != 9) { rejected++; return@mapNotNull null }
             val day = dayNames[cells[0].text().trim().take(3).lowercase(Locale.ROOT)]
             val start = parseTime(cells[1].text())

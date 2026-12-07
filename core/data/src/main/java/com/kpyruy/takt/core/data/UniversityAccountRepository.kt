@@ -26,7 +26,7 @@ import kotlinx.coroutines.isActive
 import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.data.uis.UisStudyPlan
 import com.kpyruy.takt.core.data.uis.UisStudyResult
-import com.kpyruy.takt.core.data.uis.UisTimetableItem
+import com.kpyruy.takt.core.data.uis.UisPersonalTimetable
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.CourseStatus
 import com.kpyruy.takt.core.model.CourseNameLanguage
@@ -82,7 +82,7 @@ private data class DownloadedUisPlan(
     val courses: List<Course>,
     val sections: Set<UisSyncSection>,
     val period: SemesterPeriod?,
-    val timetable: List<UisTimetableItem>,
+    val timetable: UisPersonalTimetable?,
 )
 
 private data class UisProgressBaseline(
@@ -340,7 +340,7 @@ class UniversityAccountRepository(
         }.toMap()
         val due = UisAutoSyncPlanner.due(today, settings.uisAutoSync, checked,
             currentPeriod?.studyStart, currentPeriod?.studyEnd, currentPeriod?.examEnd)
-        if (due.isEmpty()) return@withAccountSession UisAutoSyncOutcome.NOT_DUE
+        if (due.isEmpty() && !personalDaysOffNeedImport()) return@withAccountSession UisAutoSyncOutcome.NOT_DUE
         if (session.state.value == UisResult.CONNECTED) {
             session.check()
             if (session.state.value == UisResult.UNAVAILABLE ||
@@ -390,7 +390,8 @@ class UniversityAccountRepository(
             val semester = plan.currentSemester
             if (semester != null) applyUisImport(owner) { settingsRepo.setUisCurrentSemester(semester) }
             val incoming = downloadUisPlan(plan, sections)
-            val refreshCalendar = if (applyAllowed) academicCalendarDue(today) else UisSyncSection.TIMETABLE in sections
+            val refreshCalendar = if (applyAllowed) sections.isNotEmpty() && academicCalendarDue(today)
+                else UisSyncSection.TIMETABLE in sections
             val calendar = incoming.period ?: if (semester != null && refreshCalendar) {
                 try {
                     session.readSelectedContext(plan.studyId, plan.periodId, calendar = true, timetable = false).first
@@ -400,8 +401,21 @@ class UniversityAccountRepository(
                     null
                 }
             } else null
-            if (semester != null && calendar != null) {
-                applyUisImport(owner) { saveAcademicDaysOff(settingsRepo, semester, calendar, today) }
+            val personal = incoming.timetable ?: if (semester != null && applyAllowed && personalDaysOffNeedImport()) {
+                try {
+                    session.readSelectedContext(plan.studyId, plan.periodId, calendar = false, timetable = true).second
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            if (semester != null) {
+                applyUisImport(owner) { saveDaysOff(settingsRepo, semester, calendar, personal, today) }
+            }
+            if (sections.isEmpty()) {
+                mutableImportProgress.value = previous
+                return if (personal != null) UisAutoSyncOutcome.APPLIED else UisAutoSyncOutcome.NOT_DUE
             }
             applyUisImport(owner) { applyAutomaticImport(study, settingsRepo, incoming, today, applyAllowed) }
         } catch (cancelled: CancellationException) {
@@ -417,17 +431,27 @@ class UniversityAccountRepository(
     private fun academicCalendarDue(today: LocalDate): Boolean =
         preferences.getLong(ACADEMIC_CALENDAR_CHECKED, Long.MIN_VALUE) != today.toEpochDay()
 
-    private suspend fun saveAcademicDaysOff(
+    private fun personalDaysOffNeedImport(): Boolean = !preferences.getBoolean(PERSONAL_DAYS_OFF_IMPORTED, false)
+
+    private suspend fun saveDaysOff(
         settingsRepo: AppSettingsRepository,
         semester: Int,
-        calendar: SemesterPeriod,
+        calendar: SemesterPeriod?,
+        personal: UisPersonalTimetable?,
         today: LocalDate,
     ) {
+        if (calendar == null && personal == null) return
         settingsRepo.updateSemesterPeriods { periods ->
             val current = periods[semester] ?: SemesterPeriod()
-            periods + (semester to current.copy(daysOff = calendar.daysOff))
+            periods + (semester to current.copy(
+                daysOff = calendar?.daysOff ?: current.daysOff,
+                timetableDaysOff = personal?.daysOff ?: current.timetableDaysOff,
+            ))
         }
-        preferences.edit().putLong(ACADEMIC_CALENDAR_CHECKED, today.toEpochDay()).apply()
+        preferences.edit().apply {
+            if (calendar != null) putLong(ACADEMIC_CALENDAR_CHECKED, today.toEpochDay())
+            if (personal != null) putBoolean(PERSONAL_DAYS_OFF_IMPORTED, true)
+        }.apply()
     }
 
     private suspend fun downloadUisPlan(plan: UisStudyPlan, requested: Set<UisSyncSection>): DownloadedUisPlan {
@@ -436,7 +460,10 @@ class UniversityAccountRepository(
             else emptyMap()
         val (period, timetable) = session.readSelectedContext(plan.studyId, plan.periodId,
             calendar = UisSyncSection.PERIODS in sections, timetable = UisSyncSection.TIMETABLE in sections)
-        return DownloadedUisPlan(plan, plan.toCourses(results), sections, period, timetable.orEmpty())
+        val periodWithDaysOff = period?.copy(timetableDaysOff = timetable?.daysOff
+            ?: plan.currentSemester?.let { settingsRepository?.settings?.value?.semesterPeriods?.get(it) }
+                ?.timetableDaysOff.orEmpty())
+        return DownloadedUisPlan(plan, plan.toCourses(results), sections, periodWithDaysOff, timetable)
     }
 
     private suspend fun applyAutomaticImport(
@@ -459,7 +486,7 @@ class UniversityAccountRepository(
         }
         val localBefore = study.observeCourses().first()
         val localPeriod = semester?.let { settingsRepo.settings.value.semesterPeriods[it] }
-        val lessons = prepareUisTimetable(plan.studyId, timetable, courses, localBefore)
+        val lessons = prepareUisTimetable(plan.studyId, timetable?.lessons.orEmpty(), courses, localBefore)
         val baseline = readProgressBaseline()
         val nextStatuses = baseline.statuses.toMutableMap()
         val nextResults = baseline.passFailResults.toMutableMap()
@@ -591,7 +618,7 @@ class UniversityAccountRepository(
             catch (_: AmbiguousUisCourse) { 0 }
         } else 0
         val importedCourses = study.observeCourses().first()
-        val lessons = prepareUisTimetable(plan.studyId, timetable, courses, importedCourses)
+        val lessons = prepareUisTimetable(plan.studyId, timetable?.lessons.orEmpty(), courses, importedCourses)
         val canonicalIds = courses.mapTo(mutableSetOf()) { it.id }
         scheduleRepository?.let { schedule ->
             importInitialUisTimetable(first, localRules, localOneOffs,
@@ -603,8 +630,8 @@ class UniversityAccountRepository(
             val current = settingsRepository?.settings?.value?.semesterPeriods.orEmpty()
             settingsRepository?.setSemesterPeriods(current + (semester to period))
         }
-        if (semester != null && period != null) {
-            settingsRepository?.let { saveAcademicDaysOff(it, semester, period, LocalDate.now()) }
+        if (semester != null) {
+            settingsRepository?.let { saveDaysOff(it, semester, period, timetable, LocalDate.now()) }
         }
         if (count > 0) saveCredits(plan.earnedCredits, plan.requiredCredits)
         val baseline = readProgressBaseline()
@@ -683,8 +710,9 @@ class UniversityAccountRepository(
         val preview = mutablePreview.value ?: return@run
         val semester = preview.semester ?: return@run
         if (UisSyncSection.PERIODS !in preview.availableSections || preview.period == null) return@run
-        val current = settingsRepository?.settings?.value?.semesterPeriods.orEmpty()
-        settingsRepository?.setSemesterPeriods(current + (semester to preview.period))
+        settingsRepository?.updateSemesterPeriods { current ->
+            current + (semester to preview.period.copy(timetableDaysOff = current[semester]?.timetableDaysOff.orEmpty()))
+        }
         refreshLocalPreview()
     }
 
@@ -842,6 +870,7 @@ class UniversityAccountRepository(
                 documentsCache.clear()
                 exams.clearFrom(edit).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
                     .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).remove(ACADEMIC_CALENDAR_CHECKED)
+                    .remove(PERSONAL_DAYS_OFF_IMPORTED)
                 UisSyncSection.entries.forEach { edit.remove("uis_auto_last_${it.name}") }
             }
             edit.putString("student_owner_key",studentOwnerKey(cleanLogin))
@@ -888,6 +917,7 @@ class UniversityAccountRepository(
         check(exams.clearFrom(preferences.edit()).remove(CIPHERTEXT).remove(IV).remove("student_owner_key")
             .remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
             .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).remove(ACADEMIC_CALENDAR_CHECKED).apply {
+                remove(PERSONAL_DAYS_OFF_IMPORTED)
                 UisSyncSection.entries.forEach { remove("uis_auto_last_${it.name}") }
             }.commit()) { UiKey.TEXT_COULD_NOT_REMOVE_UIS_CREDENTIALS }
         exams.clearMemory()
@@ -929,6 +959,7 @@ class UniversityAccountRepository(
         const val PROGRESS_BASELINE = "uis_progress_baseline"
         const val AUTO_INVALID_DAY = "uis_auto_invalid_day"
         const val ACADEMIC_CALENDAR_CHECKED = "uis_academic_calendar_checked"
+        const val PERSONAL_DAYS_OFF_IMPORTED = "uis_personal_days_off_imported"
         const val KEY_ALIAS = "takt_uis_credentials_v1"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val AUTH_SECONDS = 30

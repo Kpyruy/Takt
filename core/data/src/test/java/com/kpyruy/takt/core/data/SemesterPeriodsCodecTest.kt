@@ -14,7 +14,7 @@ class SemesterPeriodsCodecTest {
             3 to SemesterPeriod(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 12, 18),
                 LocalDate.of(2027, 1, 11), LocalDate.of(2027, 2, 5), daysOff = listOf(
                     AcademicDayOff(LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 17), AcademicDayOffKind.RECTOR),
-                )),
+                ), timetableDaysOff = setOf(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 17))),
             5 to SemesterPeriod(assessmentMode = AssessmentPhaseMode.EXAM),
         )
         assertEquals(periods, SemesterPeriodsCodec.decode(SemesterPeriodsCodec.encode(periods)))

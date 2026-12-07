@@ -117,6 +117,7 @@ class UisClientTest {
             java.time.LocalDate.of(2026, 9, 27)).studyStart.toString())
         server.enqueue(page("""
             <a href="/system/logout.pl">Logout</a>
+            <p>Day off: 11/17/2026</p>
             <form method="post" action="/auth/katalog/rozvrhy_view.pl">
               <input type="hidden" name="rozvrh_student" value="321">
               <input type="checkbox" name="nezvol_all" value="1" checked>
@@ -128,9 +129,13 @@ class UisClientTest {
             <a href="/system/logout.pl">Logout</a>
             <table id="tmtab_1"><tbody><tr><td>Mon</td><td>13.00</td><td>14.50</td>
             <td><a href="syllabus.pl?predmet=101">Physics</a></td><td>Lecture</td><td>T-231</td>
-            <td>Teacher</td><td>group</td><td>25</td></tr></tbody></table>
+            <td>Teacher</td><td>group</td><td>25</td></tr>
+            <tr><td colspan="9">Day off: 11/01/2026</td></tr></tbody></table>
+            <p>Day off: 11/31/2026</p><p>Unrelated date: 11/18/2026</p>
         """))
-        assertEquals(1, client.readTimetable(links.timetable!!).size)
+        val personal = client.readTimetable(links.timetable!!)
+        assertEquals(1, personal.lessons.size)
+        assertEquals(setOf(java.time.LocalDate.of(2026, 11, 17), java.time.LocalDate.of(2026, 11, 1)), personal.daysOff)
         repeat(7) { server.takeRequest() }
         val post = server.takeRequest()
         assertEquals("POST", post.method)
