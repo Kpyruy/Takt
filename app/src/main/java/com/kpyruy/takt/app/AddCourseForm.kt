@@ -39,7 +39,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun AddCourseForm(repository: StudyPlanRepository, onSaved: () -> Unit) {
@@ -107,7 +109,7 @@ internal fun AddCourseForm(repository: StudyPlanRepository, onSaved: () -> Unit)
                         repository.addCourse(title, code, parsedCredits!!, parsedSemester!!, grading, iconKey)
                     }.onFailure { if (it is CancellationException) throw it }
                     saving = false
-                    if (result.isSuccess) onSaved()
+                    if (result.isSuccess) withContext(Dispatchers.Main.immediate) { onSaved() }
                     else error = result.exceptionOrNull()?.message ?: UiKey.TEXT_FAILED_TO_ADD_SUBJECT
                 }
             },
