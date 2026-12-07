@@ -1,5 +1,6 @@
 package com.kpyruy.takt.core.data
 
+import com.kpyruy.takt.core.model.UiKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -85,6 +86,52 @@ class BackupMergerTest {
         assertEquals(phone.teaching, selected.result.teaching)
         assertEquals(setOf(BackupSection.SCHEDULE, BackupSection.TEACHERS), selected.unavailableCourseLinks)
         assertFalse(review.select(setOf(BackupSection.SCHEDULE)).canApply)
+    }
+
+    @Test fun localCodeOnlyMetadataFollowsItsOriginalSubjectWhenCodesAreSwapped() {
+        val first = local.courses.single().copy(id = "uis:1:101", code = "MAT")
+        val other = first.copy(id = "uis:2:100", code = "PHY")
+        val team = BackupTeachingTeam("MAT", listOf(BackupTeacher("123", "Original")))
+        val documents = BackupDocumentCourse("a".repeat(64), "MAT", BackupDocumentListing(foldersFound = true))
+        val phone = BackupPayload(courses = listOf(first, other), teaching = BackupTeaching(listOf(team)),
+            courseDocuments = listOf(documents))
+        val incoming = BackupPayload(courses = listOf(first.copy(code = "PHY"), other.copy(code = "MAT")))
+
+        val result = BackupRestoreReview(phone, incoming).select(setOf(BackupSection.SUBJECTS)).result
+        assertEquals(first.id, result.courses.single { it.code == "PHY" }.id)
+        assertEquals(listOf(team.copy(courseCode = "PHY")), result.teaching?.teams)
+        assertEquals(listOf(documents.copy(courseCode = "PHY")), result.courseDocuments)
+
+        val sharedDestination = BackupPayload(courses = listOf(first.copy(code = "PHY"), other))
+        val review = BackupRestoreReview(phone, sharedDestination)
+        assertThrows(IllegalArgumentException::class.java) { review.select(setOf(BackupSection.SUBJECTS)) }
+    }
+
+    @Test fun documentCatalogFollowsExactCodeOwnerDuringCaseOnlySwap() {
+        val first = local.courses.single().copy(id = "uis:1:101", code = "MAT")
+        val other = first.copy(id = "uis:2:100", code = "mat")
+        val documents = BackupDocumentCourse("a".repeat(64), "MAT", BackupDocumentListing(foldersFound = true))
+        val phone = BackupPayload(courses = listOf(first, other), courseDocuments = listOf(documents))
+        val file = BackupPayload(courses = listOf(first.copy(code = "mat"), other.copy(code = "MAT")))
+
+        val result = BackupRestoreReview(phone, file).select(setOf(BackupSection.SUBJECTS)).result
+        assertEquals(first.id, result.courses.single { it.code == "mat" }.id)
+        assertEquals(listOf(documents.copy(courseCode = "mat")), result.courseDocuments)
+    }
+
+    @Test fun subjectImportCannotMakeLocalCodeOnlyMetadataAmbiguous() {
+        val first = local.courses.single().copy(id = "uis:1:101", code = "MAT")
+        val other = first.copy(id = "uis:2:100")
+        val team = BackupTeachingTeam("MAT", listOf(BackupTeacher("123", "Original")))
+        val phone = BackupPayload(courses = listOf(first), teaching = BackupTeaching(listOf(team)))
+        val file = BackupPayload(courses = listOf(other), settings = BackupSettings(parityOverride = "ODD"))
+        val review = BackupRestoreReview(phone, file)
+        assertEquals("ODD", review.select(setOf(BackupSection.PREFERENCES)).result.settings.parityOverride)
+
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            review.select(setOf(BackupSection.SUBJECTS))
+        }
+        assertEquals(UiKey.BACKUP_COURSE_IDENTITY_CONFLICT, error.message)
     }
 
     @Test fun scheduleOnlyKeepsLocalSubjectsAndProgressAndMapsCourseId() {

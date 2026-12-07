@@ -22,7 +22,9 @@ class BackupRestoreReview internal constructor(
             it in setOf(BackupSection.SUBJECTS, BackupSection.ICONS, BackupSection.PROGRESS,
                 BackupSection.SCHEDULE, BackupSection.MATERIALS, BackupSection.TEACHERS, BackupSection.PREFERENCES)
         }) { UiKey.BACKUP_COURSE_IDENTITY_CONFLICT }
-        val result = BackupMerger.merge(local, incoming, selected, courseLinks).validated().immutableCopy()
+        val merged = BackupMerger.merge(local, incoming, selected, courseLinks)
+        if (BackupSection.SUBJECTS in selected) courseLinks.requireSafeMetadataOwners(local, merged.courses)
+        val result = merged.validated().immutableCopy()
         val unavailable = BackupMerger.unavailableSections(local, incoming, selected, courseLinks)
         return BackupRestoreSelection(result, selected, Collections.unmodifiableSet(unavailable), this)
     }

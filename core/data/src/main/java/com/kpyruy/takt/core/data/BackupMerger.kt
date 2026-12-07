@@ -111,22 +111,17 @@ object BackupMerger {
             }
         } else local.courses
         val destinationById = courses.associateBy { it.id }
-        val destinationByCode = courses.groupBy { teachingCode(it.code) }
-        fun mappedCode(code: String): String? {
-            val destination = links.sourceCourseForCode(code)?.id?.let(sourceToDestination::get)?.let(destinationById::get)
-            return destination?.code?.takeIf { destinationByCode[teachingCode(it)]?.size == 1 }
-        }
-        val oldCodes = local.courses.groupBy { teachingCode(it.code) }
-        val localMetadataCodes = (local.teaching?.teams.orEmpty().map { it.courseCode } +
-            local.courseDocuments.orEmpty().map { it.courseCode }).distinct().associateWith { code ->
-            val current = destinationByCode[teachingCode(code)]
-            current?.firstOrNull { it.code == code }?.code ?: current?.singleOrNull()?.code
-                ?: oldCodes[teachingCode(code)]?.singleOrNull()?.id?.let(destinationById::get)?.code
-                ?: code
-        }
-        val localCatalog = local.courseDocuments?.map { it.copy(courseCode = localMetadataCodes.getValue(it.courseCode)) }
+        val destinationByTeachingCode = courses.groupBy { teachingCode(it.code) }
+        val destinationByExactCode = courses.groupBy { it.code }
+        fun mappedCode(source: BackupCourse?, isUnique: (String) -> Boolean): String? =
+            source?.id?.let(sourceToDestination::get)?.let(destinationById::get)?.code?.takeIf(isUnique)
+        val oldTeachingCodes = local.courses.groupBy { teachingCode(it.code) }
+        val oldExactCodes = local.courses.groupBy { it.code }
+        fun localCode(code: String, owners: List<BackupCourse>?): String =
+            owners?.singleOrNull()?.id?.let(destinationById::get)?.code ?: code
+        val localCatalog = local.courseDocuments?.map { it.copy(courseCode = localCode(it.courseCode, oldExactCodes[it.courseCode])) }
         val localTeaching = local.teaching?.let { old ->
-            old.copy(teams = old.teams.map { it.copy(courseCode = localMetadataCodes.getValue(it.courseCode)) })
+            old.copy(teams = old.teams.map { it.copy(courseCode = localCode(it.courseCode, oldTeachingCodes[teachingCode(it.courseCode)])) })
         }
         fun mapped(id: String?): String? = id?.let(sourceToDestination::get)
         fun covered(id: String) = id in sourceByDestination
@@ -185,7 +180,8 @@ object BackupMerger {
         return local.copy(
             courseDocuments = if (materials && incoming.courseDocuments != null) {
                 val incomingCatalog = incoming.courseDocuments.mapNotNull { entry ->
-                    mappedCode(entry.courseCode)?.let { entry.copy(courseCode = it) }
+                    mappedCode(links.sourceCourseForDocuments(entry.courseCode)) { destinationByExactCode[it]?.size == 1 }
+                        ?.let { entry.copy(courseCode = it) }
                 }
                 val keys = incomingCatalog.map { it.ownerKey to it.courseCode }.toSet()
                 (localCatalog.orEmpty().filterNot { (it.ownerKey to it.courseCode) in keys } + incomingCatalog)
@@ -194,7 +190,8 @@ object BackupMerger {
             teaching = if (BackupSection.TEACHERS in fromBackup && incoming.teaching != null) {
                 val old = localTeaching ?: BackupTeaching()
                 val teams = incoming.teaching.teams.mapNotNull { team ->
-                    mappedCode(team.courseCode)?.let { team.copy(courseCode = it) }
+                    mappedCode(links.sourceCourseForTeaching(team.courseCode)) { destinationByTeachingCode[teachingCode(it)]?.size == 1 }
+                        ?.let { team.copy(courseCode = it) }
                 }
                 val replacedCodes = teams.map { teachingCode(it.courseCode) }.toSet()
                 val mergedTeams = (old.teams.filterNot { teachingCode(it.courseCode) in replacedCodes } + teams).takeLast(128)
@@ -240,18 +237,17 @@ object BackupMerger {
         val destinations = links.destinationIds(subjects)
         val resultingCodes = if (subjects) incoming.courses + local.courses.filterNot { it.id in links.matched.values }
             else local.courses
-        val resultingIdsByCode = resultingCodes.groupBy { teachingCode(it.code) }
         val localCodesById = local.courses.associate { it.id to it.code }
-        fun available(code: String): Boolean {
-            val source = links.sourceCourseForCode(code) ?: return false
-            val target = destinations[source.id] ?: return false
-            val targetCode = if (subjects) source.code else localCodesById.getValue(target)
-            return resultingIdsByCode[teachingCode(targetCode)]?.size == 1
+        val teachingCounts = resultingCodes.groupingBy { teachingCode(it.code) }.eachCount()
+        val documentCounts = resultingCodes.groupingBy { it.code }.eachCount()
+        fun targetCode(source: BackupCourse?): String? {
+            val target = source?.let { destinations[it.id] } ?: return null
+            return if (subjects) source.code else localCodesById.getValue(target)
         }
         return buildSet {
             if (BackupSection.SCHEDULE in selected && links.scheduleConflict(local, incoming, destinations)) add(BackupSection.SCHEDULE)
-            if (BackupSection.TEACHERS in selected && incoming.teaching?.teams.orEmpty().any { !available(it.courseCode) }) add(BackupSection.TEACHERS)
-            if (BackupSection.MATERIALS in selected && incoming.courseDocuments.orEmpty().any { !available(it.courseCode) }) add(BackupSection.MATERIALS)
+            if (BackupSection.TEACHERS in selected && incoming.teaching?.teams.orEmpty().any { targetCode(links.sourceCourseForTeaching(it.courseCode))?.let(::teachingCode)?.let(teachingCounts::get) != 1 }) add(BackupSection.TEACHERS)
+            if (BackupSection.MATERIALS in selected && incoming.courseDocuments.orEmpty().any { documentCounts[targetCode(links.sourceCourseForDocuments(it.courseCode))] != 1 }) add(BackupSection.MATERIALS)
         }
     }
 }
