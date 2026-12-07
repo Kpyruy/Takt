@@ -28,16 +28,14 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
       - name: Domain unit tests
-        run: gradle :core:model:test --stacktrace
+        run: ./gradlew :core:model:test --stacktrace
       - name: Android unit tests
-        run: gradle :core:data:testDebugUnitTest :core:ui:testDebugUnitTest :feature:home:testDebugUnitTest :feature:studyplan:testDebugUnitTest :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :core:data:testDebugUnitTest :core:ui:testDebugUnitTest :feature:home:testDebugUnitTest :feature:studyplan:testDebugUnitTest :app:testDebugUnitTest --stacktrace
       - name: Lint debug
-        run: gradle :app:lintDebug --stacktrace
+        run: ./gradlew :app:lintDebug --stacktrace
       - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: ./gradlew :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: takt-debug-apk

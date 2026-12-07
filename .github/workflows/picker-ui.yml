@@ -9,7 +9,8 @@ on:
     paths:
       - 'core/ui/**'
       - 'app/src/androidTest/**'
-      - 'gradle/libs.versions.toml'
+      - 'gradle/**'
+      - 'gradlew'
       - '.github/workflows/picker-ui.yml'
 
 concurrency:
@@ -34,8 +35,6 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -49,7 +48,7 @@ jobs:
           target: google_apis
           emulator-boot-timeout: 180
           disable-animations: true
-          script: gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kpyruy.takt.app.DateTimePickerFieldTest --stacktrace
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kpyruy.takt.app.DateTimePickerFieldTest --stacktrace
       - uses: actions/upload-artifact@v4
         if: always()
         with:
