@@ -1,9 +1,9 @@
 package com.kpyruy.takt.feature.subjects
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kpyruy.takt.core.data.PlanningSnapshot
 import com.kpyruy.takt.core.data.ScheduleRepository
 import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.Course
@@ -19,11 +19,16 @@ internal fun rememberNextCourseLesson(
     courses: List<Course>,
     courseId: String,
     now: LocalDateTime,
+    planning: PlanningSnapshot?,
 ): ResolvedScheduleEvent? {
-    val rules by remember(repository) { repository.observeRules() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val exceptions by remember(repository) { repository.observeExceptions() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val oneOffEvents by remember(repository) { repository.observeOneOffEvents() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val absences by remember(repository) { repository.observeAbsences() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val rules = planning?.rules ?: remember(repository) { repository.observeRules() }
+        .collectAsStateWithLifecycle(initialValue = emptyList()).value
+    val exceptions = planning?.exceptions ?: remember(repository) { repository.observeExceptions() }
+        .collectAsStateWithLifecycle(initialValue = emptyList()).value
+    val oneOffEvents = planning?.oneOffEvents ?: remember(repository) { repository.observeOneOffEvents() }
+        .collectAsStateWithLifecycle(initialValue = emptyList()).value
+    val absences = planning?.absences ?: remember(repository) { repository.observeAbsences() }
+        .collectAsStateWithLifecycle(initialValue = emptyList()).value
     val today = now.toLocalDate()
     val timetable = remember(settings, courses, today, rules, exceptions, oneOffEvents, absences) {
         Timetable(settings, courses, today, rules, exceptions, oneOffEvents, absences)
