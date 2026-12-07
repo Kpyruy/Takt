@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import com.kpyruy.takt.core.model.AppLanguage
 import com.kpyruy.takt.core.model.CourseGradingType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -20,6 +21,7 @@ class AddCourseFlowTest {
 
     @Test fun newCourseSavesSelectedGradingTypeAndIconOnFirstInsert() {
         val data = (compose.activity.application as TaktApplication).dataContainer
+        val language = data.settingsRepository.settings.value.language
         val code = "TEST_" + UUID.randomUUID().toString().take(8).uppercase()
         val sqlite = data.database.openHelper.writableDatabase
         sqlite.execSQL(
@@ -28,14 +30,15 @@ class AddCourseFlowTest {
                BEGIN SELECT RAISE(ABORT, 'partial course insert'); END""",
         )
         try {
+            runBlocking { data.settingsRepository.setLanguage(AppLanguage.ENGLISH) }
             compose.onNodeWithTag("root-add").performClick()
-            compose.onNodeWithText("Предмет").performClick()
+            compose.onNodeWithTag("global-add-COURSE").performClick()
             compose.onNodeWithTag("course-title").performTextInput("Мій предмет")
             compose.onNodeWithTag("course-code").performTextInput(code)
             compose.onNodeWithTag("course-credits").performTextInput("5")
-            compose.onNodeWithText("Оцінка · A–FX").performScrollTo().performClick()
-            compose.onNodeWithText("Екзамен · A–FX").performClick()
-            compose.onNodeWithContentDescription("Фізика атом").performScrollTo().performClick()
+            compose.onNodeWithText("Grade · A–FX").performScrollTo().performClick()
+            compose.onNodeWithText("Exam · A–FX").performClick()
+            compose.onNodeWithContentDescription("Physics atom").performScrollTo().performClick()
             compose.onNodeWithTag("save-course").performScrollTo().performClick()
             compose.waitUntil(5_000) {
                 runBlocking { data.studyPlanRepository.observeCourses().first().any { it.code == code } }
@@ -46,6 +49,7 @@ class AddCourseFlowTest {
             assertEquals("Atom", saved.iconKey)
         } finally {
             sqlite.execSQL("DROP TRIGGER require_complete_manual_course")
+            runBlocking { data.settingsRepository.setLanguage(language) }
         }
     }
 }
