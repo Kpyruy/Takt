@@ -45,6 +45,16 @@ data class HomeWorkFilter(
     val courseIds: Set<String> = emptySet(),
 ) {
     val selectedCourseIds: Set<String> get() = courseIds.ifEmpty { courseId?.let(::setOf).orEmpty() }
+
+    fun includesDate(date: LocalDate?, today: LocalDate): Boolean = when {
+        date == null -> includeUndated
+        else -> when (period) {
+            HomeWorkPeriod.SEVEN_DAYS -> date >= today && date < today.plusDays(7)
+            HomeWorkPeriod.FOURTEEN_DAYS -> date >= today && date < today.plusDays(14)
+            HomeWorkPeriod.ALL -> true
+            HomeWorkPeriod.CUSTOM -> (fromDate == null || date >= fromDate) && (toDate == null || date <= toDate)
+        }
+    }
 }
 
 object HomeWorkPlanner {
@@ -70,17 +80,7 @@ object HomeWorkPlanner {
             !entry.awaitingResult && (filter.includeCompleted || !entry.completed ||
                 (entry.requiredForExam && !entry.meetsAdmissionRequirement)) &&
                 matchesCourseAndType(entry, filter) &&
-                when (val date = entry.dueDate) {
-                    null -> filter.includeUndated
-                    else -> when (filter.period) {
-                        HomeWorkPeriod.SEVEN_DAYS -> date >= today && date < today.plusDays(7)
-                        HomeWorkPeriod.FOURTEEN_DAYS -> date >= today && date < today.plusDays(14)
-                        HomeWorkPeriod.ALL -> true
-                        HomeWorkPeriod.CUSTOM ->
-                            (filter.fromDate == null || date >= filter.fromDate) &&
-                                (filter.toDate == null || date <= filter.toDate)
-                    }
-                }
+                filter.includesDate(entry.dueDate, today)
         }.sortedWith(entryOrder)
     }
 

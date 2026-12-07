@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.model.*
+import com.kpyruy.takt.core.data.UisExamTerm
+import com.kpyruy.takt.core.data.findCourse
 import com.kpyruy.takt.core.ui.components.TaktDatePickerField
 import com.kpyruy.takt.core.ui.components.SectionCard
 import com.kpyruy.takt.core.ui.components.TaktFullSheet
@@ -82,6 +84,9 @@ internal fun HomeTasksSection(
     onOpenAssessment: (GradeItem) -> Unit,
     onEditTask: (StudyTask) -> Unit,
     onDeleteWork: (HomeWorkEntry) -> Unit,
+    registeredExams: List<UisExamTerm>,
+    onOpenExamTerms: (Course) -> Unit,
+    onCancelExam: (UisExamTerm) -> Unit,
 ) {
     var filter by rememberSaveable(stateSaver = homeWorkFilterSaver) {
         mutableStateOf(savedFilter)
@@ -98,27 +103,43 @@ internal fun HomeTasksSection(
     }
     val upcoming = remember(entries, overdue) { entries.filterNot { it in overdue } }
     val awaiting = remember(assessments, filter) { HomeWorkPlanner.awaitingResults(assessments, filter) }
+    val examCourses = remember(registeredExams, courses) {
+        registeredExams.filter { it.registered }.mapNotNull { term ->
+            term.findCourse(courses)?.let { term to it }
+        }
+    }
+    val exams = remember(examCourses, filter, today) {
+        examCourses.filter { (term, course) ->
+            term.start.toLocalDate() >= today && filter.includesDate(term.start.toLocalDate(), today) &&
+                (filter.selectedCourseIds.isEmpty() || course.id in filter.selectedCourseIds) &&
+                (filter.types.isEmpty() || GradeItemType.EXAM in filter.types)
+        }.sortedBy { it.first.start }
+    }
+    val hasDatedSection = overdue.isNotEmpty() || upcoming.isNotEmpty() || exams.isNotEmpty()
     val courseCodes = remember(courses) { courses.associate { it.id to it.code.ifBlank { it.id } } }
-    val filterCourses = remember(courses, tasks, assessments) {
+    val filterCourses = remember(courses, tasks, assessments, examCourses) {
         val ids = tasks.mapTo(mutableSetOf()) { it.courseId }
         CourseWork.actionable(assessments).forEach { ids.add(it.courseId) }
+        examCourses.forEach { (_, course) -> ids.add(course.id) }
         courses.filter { it.id in ids }
     }
 
     Column(Modifier.fillMaxWidth().testTag("home-tasks-section")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(t(UiKey.TEXT_UPCOMING_WORK), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            Text((overdue.size + upcoming.size + awaiting.size).toString(), Modifier.testTag("home-tasks-count"),
+            Text((overdue.size + upcoming.size + awaiting.size + exams.size).toString(), Modifier.testTag("home-tasks-count"),
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
             IconButton(onClick = { showFilters = true }, modifier = Modifier.testTag("home-tasks-filter")) {
                 Icon(Icons.Outlined.Tune, t(UiKey.TEXT_TASK_FILTERS))
             }
         }
-        if (filter.period != HomeWorkPeriod.FOURTEEN_DAYS || filter.selectedCourseIds.isNotEmpty()) Text(periodSummary(filter), style = MaterialTheme.typography.bodySmall,
+        if ((hasDatedSection || awaiting.isEmpty()) &&
+            (filter.period != HomeWorkPeriod.FOURTEEN_DAYS || filter.selectedCourseIds.isNotEmpty())) Text(periodSummary(filter), style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("home-work-period"),
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
-        if (overdue.isEmpty() && upcoming.isEmpty() && awaiting.isEmpty()) {
+        if (!hasDatedSection && awaiting.isEmpty()) {
             Text(t(UiKey.TEXT_THERE_ARE_NO_TASKS_FOR_THIS_FILTER), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -134,13 +155,20 @@ internal fun HomeTasksSection(
             }
         }
         upcoming.forEach { renderEntry(it) }
+        exams.forEach { (term, course) ->
+            key("exam-${term.id}") {
+                HomeExamRow(term, course, { onOpenExamTerms(course) },
+                    if (term.canCancel) ({ onCancelExam(term) }) else null)
+                Spacer(Modifier.height(8.dp))
+            }
+        }
         if (overdue.isNotEmpty()) {
             Text(t(uiMessage(UiKey.FORMAT_OVERDUE_VALUE, overdue.size)), style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home-overdue-heading").padding(vertical = 6.dp))
             overdue.forEach { renderEntry(it) }
         }
         if (awaiting.isNotEmpty()) {
-            HorizontalDivider()
+            if (hasDatedSection) HorizontalDivider(Modifier.testTag("home-awaiting-divider"))
             Text(t(UiKey.TEXT_AWAITING_GRADE), style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("home-awaiting-heading").padding(vertical = 8.dp))

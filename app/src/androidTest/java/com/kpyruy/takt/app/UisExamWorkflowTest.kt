@@ -14,14 +14,24 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.CONFIRMED
+import com.kpyruy.takt.core.data.PlanningSnapshot
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.CourseStatus
 import com.kpyruy.takt.core.model.ExamLayout
+import com.kpyruy.takt.core.model.AppSettings
+import com.kpyruy.takt.core.model.GradeItem
+import com.kpyruy.takt.core.model.GradeItemType
+import com.kpyruy.takt.core.model.HomeWorkFilter
+import com.kpyruy.takt.core.model.HomeWorkPeriod
 import com.kpyruy.takt.core.ui.theme.TaktTheme
+import com.kpyruy.takt.feature.home.HomeScreen
 import java.security.KeyStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -35,6 +45,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
@@ -48,6 +59,47 @@ import org.junit.Test
 
 class UisExamWorkflowTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun todayShowsExamActionsAndOnlySeparatesWaitingWhenOtherWorkIsVisible() {
+        Fixture().use { fixture ->
+            fixture.registered = true
+            val account = fixture.connectedAccount()
+            val term = runBlocking { account.loadExamTerms(course).terms.single() }
+            val data = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TaktApplication).dataContainer
+            val waiting = GradeItem("awaiting", course.id, "Waiting quiz", GradeItemType.TEST,
+                0.0, 20.0, completed = false, awaitingResult = true)
+            val plan = MutableStateFlow<PlanningSnapshot?>(PlanningSnapshot(
+                courses = listOf(course), absences = emptyList(), rules = emptyList(), oneOffEvents = emptyList(),
+                exceptions = emptyList(), tasks = emptyList(), assessments = listOf(waiting),
+                settings = AppSettings(homeWorkFilter = HomeWorkFilter(period = HomeWorkPeriod.ALL)),
+            ))
+            val exams = androidx.compose.runtime.mutableStateOf(emptyList<com.kpyruy.takt.core.data.UisExamTerm>())
+            var destination: String? = null
+            var cancellation: String? = null
+            compose.setContent {
+                TaktTheme {
+                    HomeScreen(plan, data.studyContentRepository, data.settingsRepository, {}, {},
+                        onOpenCourse = {}, onOpenAssessment = {}, onEventLongClick = {},
+                        registeredExams = exams.value, onOpenExamTerms = { destination = it.id },
+                        onCancelExam = { cancellation = it.id })
+                }
+            }
+            compose.onNodeWithTag("home-awaiting-heading").assertExists()
+            compose.onNodeWithTag("home-work-period").assertDoesNotExist()
+            compose.onNodeWithTag("home-awaiting-divider").assertDoesNotExist()
+            compose.runOnIdle { exams.value = listOf(term) }
+            compose.onNodeWithTag("home-work-period").assertExists()
+            compose.onNodeWithTag("home-awaiting-divider").assertExists()
+            val row = compose.onNodeWithTag("home-exam-200")
+            row.performScrollTo().performTouchInput { longClick() }
+            compose.onNodeWithText("Відкрити терміни").performClick()
+            compose.runOnIdle { assertEquals(course.id, destination) }
+            row.performTouchInput { longClick() }
+            compose.onNodeWithText("Скасувати реєстрацію").performClick()
+            compose.runOnIdle { assertEquals(term.id, cancellation) }
+            assertEquals(0, fixture.writes.get())
+        }
+    }
 
     @Test fun cancelAsksFirstThenOffersRegistrationForTheSameSitting() {
         Fixture().use { fixture ->
@@ -105,7 +157,7 @@ class UisExamWorkflowTest {
             assertEquals(UisResult.DISCONNECTED, account.session.state.value)
             compose.onNodeWithTag("uis-exam-term-200").assertExists()
             compose.onNodeWithText(signInMessage).assertExists()
-            compose.onNodeWithText(unregisterLabel).assertIsNotEnabled()
+            compose.onNodeWithTag("uis-exam-cancel-200").assertIsNotEnabled()
             val persisted = fixture.reopen()
             assertEquals("200", account.examRegistrations.value.single().id)
             assertEquals(account.examRegistrations.value, persisted.examRegistrations.value)
@@ -113,14 +165,14 @@ class UisExamWorkflowTest {
 
             fixture.detailsResponse = { duration(60) }
             fixture.connect(account)
-            compose.onNodeWithText(unregisterLabel).assertIsNotEnabled()
+            compose.onNodeWithTag("uis-exam-cancel-200").assertIsNotEnabled()
             compose.onNodeWithContentDescription("Оновити терміни").performClick()
             compose.waitUntil(5_000) {
-                compose.onAllNodes(hasText(unregisterLabel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasTestTag("uis-exam-cancel-200") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(60, account.examRegistrations.value.single().durationMinutes)
             compose.onNodeWithText(signInMessage).assertDoesNotExist()
-            compose.onNodeWithText(unregisterLabel).assertIsEnabled()
+            compose.onNodeWithTag("uis-exam-cancel-200").assertIsEnabled()
             assertEquals(0, fixture.writes.get())
         }
     }
@@ -317,7 +369,6 @@ class UisExamWorkflowTest {
         const val study = "studium=12;obdobi=34"
         const val examList = "/auth/student/terminy_seznam.pl"
         const val signInMessage = "Увійди в UIS або підтвердь код у налаштуваннях."
-        const val unregisterLabel = "Скасувати реєстрацію"
 
         fun authenticated(html: String) = MockResponse().setBody("<a href='/system/logout.pl'>Logout</a>$html")
         fun loginPage() = MockResponse().setBody("<form><input name='credential_1'></form>")

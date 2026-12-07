@@ -73,6 +73,8 @@ import com.kpyruy.takt.core.data.ScheduleRepository
 import com.kpyruy.takt.core.data.StudyContentRepository
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.data.UniversityAccountRepository
+import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
+import com.kpyruy.takt.core.data.TeachingSessionUnavailable
 import com.kpyruy.takt.feature.settings.DeviceAuthenticationRequest
 import com.kpyruy.takt.core.ui.components.LocalCourseColorKeys
 import com.kpyruy.takt.core.ui.components.TaktFloatingAddFab
@@ -93,6 +95,7 @@ import com.kpyruy.takt.feature.subjects.SubjectsScreen
 import com.kpyruy.takt.feature.subjects.AddGradeItemSheet
 import com.kpyruy.takt.feature.subjects.AddTaskSheet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
@@ -323,6 +326,10 @@ fun TaktApp(
                 .consumeWindowInsets(padding).captureTaktContentBackdrop(enabled = showRootNavigation).testTag("root-content"),
         ) {
             composable(Destination.HOME.route) {
+                val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
+                val examAccountGeneration by universityAccountRepository.examAccountGeneration.collectAsStateWithLifecycle()
+                var cancelExamId by remember(examAccountGeneration) { mutableStateOf<String?>(null) }
+                var cancellingExam by remember { mutableStateOf(false) }
                 var editingTaskId by rememberSaveable { mutableStateOf<String?>(null) }
                 var editingAssessmentId by rememberSaveable { mutableStateOf<String?>(null) }
                 val saves = rememberSaveAction()
@@ -338,6 +345,9 @@ fun TaktApp(
                     onOpenAssessment = { editingAssessmentId = it.id },
                     onEventLongClick = { actionEvent = it },
                     onEditTask = { editingTaskId = it.id },
+                    registeredExams = if (uisAccount) examRegistrations else emptyList(),
+                    onOpenExamTerms = { course -> startCreate(CreateItemType.EXAM, course.id) },
+                    onCancelExam = { term -> if (!cancellingExam) cancelExamId = term.id },
                     onDeleteWork = { entry -> saves.queue {
                         when (entry) {
                             is HomeWorkEntry.Task -> studyContentRepository.deleteTask(entry.value.id)
@@ -345,6 +355,33 @@ fun TaktApp(
                         }
                     } },
                 )
+                val cancelTerm = examRegistrations.firstOrNull { it.id == cancelExamId && it.registered && it.canCancel }
+                val cancelCourse = cancelTerm?.findCourse(courses)
+                if (uisAccount && cancelTerm != null && cancelCourse != null) {
+                    UisExamCancellationDialog(cancelCourse, cancelTerm, onDismiss = { cancelExamId = null }, onConfirm = {
+                        cancelExamId = null
+                        cancellingExam = true
+                        scope.launch {
+                            val message = try {
+                                val result = withExamDeviceAuthentication(authenticateDevice) {
+                                    universityAccountRepository.setExamRegistration(cancelCourse, cancelTerm, register = false)
+                                }
+                                result.errorLabel().also { if (it == null) haptics.confirm() }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: TeachingAuthenticationRequired) {
+                                UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS
+                            } catch (_: TeachingSessionUnavailable) {
+                                UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS
+                            } catch (_: Exception) {
+                                UiKey.UIS_EXAM_NOT_CONFIRMED
+                            } finally {
+                                cancellingExam = false
+                            }
+                            if (message != null) snackbarHostState.showSnackbar(t(message), withDismissAction = true)
+                        }
+                    })
+                }
                 SaveErrorDialog(saves)
                 if (editingTaskId != null) {
                     snapshotState.value?.tasks?.firstOrNull { it.id == editingTaskId }?.let { task ->

@@ -1,6 +1,5 @@
 package com.kpyruy.takt.app
 
-import android.security.keystore.UserNotAuthenticatedException
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,8 +13,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -33,12 +32,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
 import com.kpyruy.takt.core.data.TeachingSessionUnavailable
-import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.*
-import com.kpyruy.takt.core.data.UisExamRefusal
 import com.kpyruy.takt.core.data.UisExamTerm
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.model.Course
-import com.kpyruy.takt.core.model.DeviceAuthenticationResult
 import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.model.uiMessage
@@ -58,8 +54,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
 
 @Composable
 internal fun UisExamTermsScreen(
@@ -81,17 +75,6 @@ internal fun UisExamTermsScreen(
     var applying by remember(course.id) { mutableStateOf(false) }
     var confirm by remember(course.id) { mutableStateOf<UisExamTerm?>(null) }
 
-    suspend fun <T> withDeviceAuthentication(action: suspend () -> T): T = try {
-        action()
-    } catch (locked: UserNotAuthenticatedException) {
-        val authenticate = authenticateDevice ?: throw locked
-        val result = suspendCancellableCoroutine<DeviceAuthenticationResult> { continuation ->
-            authenticate(t(UiKey.UIS_EXAM_TERMS)) { if (continuation.isActive) continuation.resume(it) }
-        }
-        if (result != DeviceAuthenticationResult.SUCCESS) throw locked
-        action()
-    }
-
     suspend fun load(refreshDurations: Boolean = false) {
         if (busy) return
         busy = true
@@ -100,7 +83,7 @@ internal fun UisExamTermsScreen(
         requiresSignIn = false
         try {
             terms = account.cachedExamTerms(course, courses)
-            val result = withDeviceAuthentication { account.loadExamTerms(course, refreshDurations) }
+            val result = withExamDeviceAuthentication(authenticateDevice) { account.loadExamTerms(course, refreshDurations) }
             terms = result.terms
             requiresSignIn = result.requiresSignIn
             fresh = !requiresSignIn
@@ -125,16 +108,12 @@ internal fun UisExamTermsScreen(
         error = null
         scope.launch {
             try {
-                val result = withDeviceAuthentication { account.setExamRegistration(course, term, !term.registered) }
+                val result = withExamDeviceAuthentication(authenticateDevice) { account.setExamRegistration(course, term, !term.registered) }
                 terms = result.terms
                 requiresSignIn = result.requiresSignIn
                 fresh = !requiresSignIn
-                when (result.outcome) {
-                    CONFIRMED -> haptics.confirm()
-                    TERM_CHANGED -> error = UiKey.UIS_EXAM_TERM_CHANGED
-                    ACTION_UNAVAILABLE -> error = result.refusal?.label ?: UiKey.UIS_EXAM_ACTION_UNAVAILABLE
-                    NOT_CONFIRMED -> error = result.refusal?.label ?: UiKey.UIS_EXAM_NOT_CONFIRMED
-                }
+                error = result.errorLabel()
+                if (error == null) haptics.confirm()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -188,17 +167,12 @@ internal fun UisExamTermsScreen(
         }
     }
     confirm?.let { term ->
-        val label = t(UiKey.UIS_EXAM_UNREGISTER)
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            modifier = Modifier.testTag("uis-exam-cancel-confirmation"),
-            title = { Text(t(UiKey.UIS_EXAM_CONFIRM_UNREGISTER)) },
-            text = { Text("${course.title}\n${examDate(term.start)}") },
-            confirmButton = { TextButton(onClick = { confirm = null; changeRegistration(term) },
-                modifier = Modifier.testTag("uis-exam-confirm-cancel")) { Text(label, color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text(t(UiKey.UIS_EXAM_KEEP_REGISTRATION)) } },
-        )
+        UisExamCancellationDialog(course, term, onDismiss = { confirm = null }, onConfirm = {
+            confirm = null
+            changeRegistration(term)
+        })
     }
+
 }
 
 @Composable
@@ -215,15 +189,16 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
         term.kind.substringBefore('(').trim().equals("examination", ignoreCase = true) -> form ?: t(UiKey.TEXT_EXAM)
         else -> form ?: term.kind
     }
+    val cancelAction: (@Composable () -> Unit)? = if (term.registered && term.canCancel) {
+        {
+            TaktIconButton(Icons.AutoMirrored.Outlined.ExitToApp, t(UiKey.UIS_EXAM_UNREGISTER), onAction,
+                modifier = Modifier.testTag("uis-exam-cancel-${term.id}"), enabled = enabled)
+        }
+    } else null
     ExamDateCard(term.start, term.end, term.displayRoom, label, layout,
-        Modifier.testTag("uis-exam-term-${term.id}"), registered = term.registered) {
+        Modifier.testTag("uis-exam-term-${term.id}"), registered = term.registered, registrationAction = cancelAction) {
         when {
-            term.registered -> {
-                if (term.canCancel) TextButton(onClick = onAction, enabled = enabled,
-                    modifier = Modifier.testTag("uis-exam-cancel-${term.id}")) {
-                    Text(t(UiKey.UIS_EXAM_UNREGISTER))
-                }
-            }
+            term.registered -> Unit
             term.canRegister -> TaktPrimaryButton(onAction, Modifier.fillMaxWidth()
                 .testTag("uis-exam-register-${term.id}"), enabled = enabled) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
@@ -244,13 +219,3 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
         }
     }
 }
-
-private val UisExamRefusal.label: String get() = when (this) {
-    UisExamRefusal.FULL -> UiKey.UIS_EXAM_REFUSAL_FULL
-    UisExamRefusal.WINDOW_CLOSED -> UiKey.UIS_EXAM_REFUSAL_WINDOW
-    UisExamRefusal.NOT_ELIGIBLE -> UiKey.UIS_EXAM_REFUSAL_ELIGIBILITY
-    UisExamRefusal.REFUSED -> UiKey.UIS_EXAM_REFUSED
-}
-
-private fun examDate(value: LocalDateTime): String =
-    value.format(DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", TaktI18n.locale))

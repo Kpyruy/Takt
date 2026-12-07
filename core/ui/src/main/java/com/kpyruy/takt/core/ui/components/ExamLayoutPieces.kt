@@ -99,6 +99,7 @@ fun ExamDateCard(
     layout: ExamLayout,
     modifier: Modifier = Modifier,
     registered: Boolean = false,
+    registrationAction: (@Composable () -> Unit)? = null,
     footer: @Composable () -> Unit = {},
 ) {
     val tiles = layout == ExamLayout.DATE_TILES
@@ -137,7 +138,7 @@ fun ExamDateCard(
                 if (tiles) {
                     room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
                     form?.let { ExamIconLabel(Icons.Outlined.Edit, it) }
-                    if (registered) ExamRegistrationStatus(registered = true, compact = true)
+                    if (registered && registrationAction == null) ExamRegistrationStatus(registered = true, compact = true)
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
@@ -146,7 +147,13 @@ fun ExamDateCard(
                 }
             }
         }
-        if (registered && !tiles) ExamRegistrationStatus(registered = true)
+        if (registered && registrationAction != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Box(Modifier.weight(1f, fill = false)) { ExamRegistrationStatus(registered = true, compact = true) }
+                registrationAction()
+            }
+        } else if (registered && !tiles) ExamRegistrationStatus(registered = true)
         footer()
     }
 }
