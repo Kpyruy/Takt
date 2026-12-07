@@ -20,7 +20,6 @@ interface StudyPlanRepository {
         iconKey: String? = null,
     ): String
     fun observeCourses(): Flow<List<Course>>
-    fun observeSemester(semester: Int): Flow<List<Course>>
     fun observeCourse(courseId: String): Flow<Course?>
     suspend fun setIcon(courseId: String, iconKey: String?)
     suspend fun setColor(courseId: String, colorKey: String?)

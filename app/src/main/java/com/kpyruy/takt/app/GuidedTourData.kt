@@ -39,7 +39,6 @@ internal class GuidedTourData(appearance: AppSettings, today: LocalDate = LocalD
     val planning = MutableStateFlow<PlanningSnapshot?>(snapshot)
 
     override fun observeCourses() = flowOf(courses)
-    override fun observeSemester(semester: Int) = flowOf(courses.filter { it.semester == semester })
     override fun observeCourse(courseId: String) = flowOf(courses.find { it.id == courseId })
     override fun observeItems(courseId: String) = flowOf(emptyList<GradeItem>())
     override fun observeAllItems() = flowOf(emptyList<GradeItem>())

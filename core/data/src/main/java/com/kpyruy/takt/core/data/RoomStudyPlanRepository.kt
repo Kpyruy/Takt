@@ -165,12 +165,6 @@ class RoomStudyPlanRepository(
         items.map { settings.displayCourse(it.toDomain()) }
     }
 
-    override fun observeSemester(semester: Int) = if (settingsRepository == null)
-        dao.observeSemester(semester).map { items -> items.map(CourseEntity::toDomain) }
-    else combine(dao.observeSemester(semester), settingsRepository.settings) { items, settings ->
-        items.map { settings.displayCourse(it.toDomain()) }
-    }
-
     override fun observeCourse(courseId: String) = if (settingsRepository == null)
         dao.observeById(courseId).map { it?.toDomain() }
     else combine(dao.observeById(courseId), settingsRepository.settings) { item, settings ->

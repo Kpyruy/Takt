@@ -11,9 +11,6 @@ interface CourseDao {
     @Query("SELECT * FROM courses ORDER BY semester, title")
     fun observeAll(): Flow<List<CourseEntity>>
 
-    @Query("SELECT * FROM courses WHERE semester = :semester ORDER BY title")
-    fun observeSemester(semester: Int): Flow<List<CourseEntity>>
-
     @Query("SELECT * FROM courses WHERE id = :courseId OR id = (SELECT courseId FROM course_id_aliases WHERE oldId = :courseId) LIMIT 1")
     fun observeById(courseId: String): Flow<CourseEntity?>
 
