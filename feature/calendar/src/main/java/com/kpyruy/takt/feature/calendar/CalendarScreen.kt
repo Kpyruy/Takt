@@ -11,6 +11,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import com.kpyruy.takt.core.ui.components.tourTarget
+import com.kpyruy.takt.core.ui.components.withLocalizedUisLessonTitles
 import com.kpyruy.takt.core.ui.components.BindTaktTourAction
 import com.kpyruy.takt.core.ui.components.LocalTaktTourActions
 import androidx.compose.ui.semantics.semantics
@@ -169,10 +170,7 @@ fun CalendarScreen(
     val visibleDates = if (viewMode == CalendarViewMode.WEEK) dates else listOf(selectedDate)
     val resolveEvents = remember(timetable, courseTitles) {
         { date: LocalDate ->
-            timetable.eventsOn(date).map { event ->
-                if (event.id.startsWith("uis:")) event.copy(title = courseTitles[event.courseId] ?: event.title)
-                else event
-            }
+            timetable.eventsOn(date).withLocalizedUisLessonTitles(courseTitles)
         }
     }
     val eventsByDate = remember(visibleDates, resolveEvents) {

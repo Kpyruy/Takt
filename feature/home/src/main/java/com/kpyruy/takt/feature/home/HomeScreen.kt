@@ -3,6 +3,7 @@ package com.kpyruy.takt.feature.home
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.ui.components.tourTarget
+import com.kpyruy.takt.core.ui.components.withLocalizedUisLessonTitles
 import com.kpyruy.takt.core.ui.i18n.t
 import com.kpyruy.takt.core.ui.i18n.TaktI18n
 import com.kpyruy.takt.core.ui.i18n.formatDurationMinutes
@@ -114,10 +115,7 @@ fun HomeScreen(
     }
     val courseTitles = remember(courses) { courses.associate { it.id to it.title } }
     val events = remember(timetable, selectedDate, courseTitles) {
-        timetable.eventsOn(selectedDate).map { event ->
-            if (event.id.startsWith("uis:")) event.copy(title = courseTitles[event.courseId] ?: event.title)
-            else event
-        }.sortedBy { it.startTime }
+        timetable.eventsOn(selectedDate).withLocalizedUisLessonTitles(courseTitles)
     }
     val next = if (selectedDate == today) ScheduleTimeline.nextEvent(
         events.filter { it.status != ScheduleEventStatus.CANCELLED && !it.isAbsent }, now,
