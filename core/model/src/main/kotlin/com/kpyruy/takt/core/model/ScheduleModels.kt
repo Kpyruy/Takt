@@ -140,6 +140,11 @@ class Timetable(
     }
     // Match the resolver's first exception if legacy data contains duplicate entries.
     private val exceptionsByOccurrence = exceptions.asReversed().associateBy { it.ruleId to it.date }
+    private val academicDaysOff = settings.semesterPeriods.values.flatMap { it.daysOff }
+        .distinct().sortedBy { it.kind }
+
+    fun dayOffOn(date: LocalDate): AcademicDayOffKind? =
+        academicDaysOff.firstOrNull { date >= it.start && date <= it.end }?.kind
 
     fun eventsOn(date: LocalDate): List<ResolvedScheduleEvent> {
         val events = ScheduleResolver.eventsForDate(
@@ -153,7 +158,9 @@ class Timetable(
                 settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
             },
         )
-        return settings.filterScheduleEvents(events)
+        val scheduled = if (dayOffOn(date) == null) events
+            else events.filterNot { it.status == ScheduleEventStatus.NORMAL }
+        return settings.filterScheduleEvents(scheduled)
     }
 
     /** A saved link can name the original occurrence date or the day it was moved to. */

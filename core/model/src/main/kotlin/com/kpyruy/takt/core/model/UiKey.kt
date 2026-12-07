@@ -2,6 +2,13 @@ package com.kpyruy.takt.core.model
 
 /** Stable identifiers: translated display text belongs only in the UI catalogs. */
 object UiKey {
+    const val ACADEMIC_DAY_OFF = "academic.day_off"
+    const val ACADEMIC_DAY_OFF_TODAY = "academic.day_off_today"
+    const val ACADEMIC_DAY_OFF_NO_REGULAR_CLASSES = "academic.no_regular_classes"
+    const val ACADEMIC_DAY_OFF_RECTOR = "academic.day_off_rector"
+    const val ACADEMIC_DAY_OFF_DEAN = "academic.day_off_dean"
+    const val ACADEMIC_DAY_OFF_HOLIDAY = "academic.day_off_holiday"
+    const val ACADEMIC_DAY_OFF_CHRISTMAS = "academic.day_off_christmas"
     const val ADD_HINT_COURSE = "add.hint_course"
     const val ADD_HINT_CLASS = "add.hint_class"
     const val ADD_HINT_TASK = "add.hint_task"

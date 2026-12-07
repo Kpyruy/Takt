@@ -390,6 +390,19 @@ class UniversityAccountRepository(
             val semester = plan.currentSemester
             if (semester != null) applyUisImport(owner) { settingsRepo.setUisCurrentSemester(semester) }
             val incoming = downloadUisPlan(plan, sections)
+            val refreshCalendar = if (applyAllowed) academicCalendarDue(today) else UisSyncSection.TIMETABLE in sections
+            val calendar = incoming.period ?: if (semester != null && refreshCalendar) {
+                try {
+                    session.readSelectedContext(plan.studyId, plan.periodId, calendar = true, timetable = false).first
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            if (semester != null && calendar != null) {
+                applyUisImport(owner) { saveAcademicDaysOff(settingsRepo, semester, calendar, today) }
+            }
             applyUisImport(owner) { applyAutomaticImport(study, settingsRepo, incoming, today, applyAllowed) }
         } catch (cancelled: CancellationException) {
             mutableImportProgress.value = previous
@@ -399,6 +412,22 @@ class UniversityAccountRepository(
                 error = if (error is InvalidUisCourseId) error.message else UiKey.TEXT_COULD_NOT_CHECK_UIS_AUTOMATICALLY_TRY_MANUALLY)
             UisAutoSyncOutcome.FAILED.also { mutableLastCheckOutcome.value = it }
         }
+    }
+
+    private fun academicCalendarDue(today: LocalDate): Boolean =
+        preferences.getLong(ACADEMIC_CALENDAR_CHECKED, Long.MIN_VALUE) != today.toEpochDay()
+
+    private suspend fun saveAcademicDaysOff(
+        settingsRepo: AppSettingsRepository,
+        semester: Int,
+        calendar: SemesterPeriod,
+        today: LocalDate,
+    ) {
+        settingsRepo.updateSemesterPeriods { periods ->
+            val current = periods[semester] ?: SemesterPeriod()
+            periods + (semester to current.copy(daysOff = calendar.daysOff))
+        }
+        preferences.edit().putLong(ACADEMIC_CALENDAR_CHECKED, today.toEpochDay()).apply()
     }
 
     private suspend fun downloadUisPlan(plan: UisStudyPlan, requested: Set<UisSyncSection>): DownloadedUisPlan {
@@ -573,6 +602,9 @@ class UniversityAccountRepository(
         if (first && semester != null && period != null && (localPeriod == null || localPeriod.isEmpty)) {
             val current = settingsRepository?.settings?.value?.semesterPeriods.orEmpty()
             settingsRepository?.setSemesterPeriods(current + (semester to period))
+        }
+        if (semester != null && period != null) {
+            settingsRepository?.let { saveAcademicDaysOff(it, semester, period, LocalDate.now()) }
         }
         if (count > 0) saveCredits(plan.earnedCredits, plan.requiredCredits)
         val baseline = readProgressBaseline()
@@ -809,7 +841,7 @@ class UniversityAccountRepository(
                 teachingCache.clear()
                 documentsCache.clear()
                 exams.clearFrom(edit).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
-                    .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY)
+                    .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).remove(ACADEMIC_CALENDAR_CHECKED)
                 UisSyncSection.entries.forEach { edit.remove("uis_auto_last_${it.name}") }
             }
             edit.putString("student_owner_key",studentOwnerKey(cleanLogin))
@@ -855,7 +887,7 @@ class UniversityAccountRepository(
         mutableLastCheckOutcome.value = null
         check(exams.clearFrom(preferences.edit()).remove(CIPHERTEXT).remove(IV).remove("student_owner_key")
             .remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
-            .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).apply {
+            .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).remove(ACADEMIC_CALENDAR_CHECKED).apply {
                 UisSyncSection.entries.forEach { remove("uis_auto_last_${it.name}") }
             }.commit()) { UiKey.TEXT_COULD_NOT_REMOVE_UIS_CREDENTIALS }
         exams.clearMemory()
@@ -896,6 +928,7 @@ class UniversityAccountRepository(
         const val INITIAL_IMPORT_DONE = "uis_initial_import_done"
         const val PROGRESS_BASELINE = "uis_progress_baseline"
         const val AUTO_INVALID_DAY = "uis_auto_invalid_day"
+        const val ACADEMIC_CALENDAR_CHECKED = "uis_academic_calendar_checked"
         const val KEY_ALIAS = "takt_uis_credentials_v1"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val AUTH_SECONDS = 30

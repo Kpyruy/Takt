@@ -61,6 +61,7 @@ import com.kpyruy.takt.core.data.ScheduleRepository
 import com.kpyruy.takt.core.data.StudyContentRepository
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.model.AppSettings
+import com.kpyruy.takt.core.model.AcademicDayOffKind
 import com.kpyruy.takt.core.model.GradeItem
 import com.kpyruy.takt.core.model.CalendarMonthGrid
 import com.kpyruy.takt.core.model.CalendarDayMarkers
@@ -75,6 +76,7 @@ import com.kpyruy.takt.core.model.Timetable
 import com.kpyruy.takt.core.model.WeekLayout
 import com.kpyruy.takt.core.model.WeekParity
 import com.kpyruy.takt.core.ui.components.ScreenHeader
+import com.kpyruy.takt.core.ui.components.AcademicDayOffCard
 import com.kpyruy.takt.core.ui.components.SectionCard
 import com.kpyruy.takt.core.ui.components.StatusPill
 import com.kpyruy.takt.core.ui.motion.TaktMotion
@@ -283,6 +285,7 @@ fun CalendarScreen(
                     SelectedDayAgenda(
                         date = selectedDate,
                         events = eventsForDate(selectedDate),
+                        dayOff = timetable.dayOffOn(selectedDate),
                         deadlines = pendingTasksByDate[selectedDate].orEmpty(),
                         assessments = assessmentsByDate[selectedDate].orEmpty(),
                         exams = examsByDate[selectedDate].orEmpty(),
@@ -319,6 +322,7 @@ fun CalendarScreen(
                                 else event.courseId?.let(onOpenCourse) ?: onEventLongClick(event)
                             },
                             onEventLongClick = onEventLongClick,
+                            dayOffForDate = timetable::dayOffOn,
                             onSelectDate = {
                                 selectDate(it)
                                 viewMode = CalendarViewMode.DAY
@@ -331,6 +335,7 @@ fun CalendarScreen(
                             workCountForDate = { date -> pendingTasksByDate[date].orEmpty().size +
                                 assessmentsByDate[date].orEmpty().size },
                             hasTest = ::hasTest,
+                            dayOffForDate = timetable::dayOffOn,
                             examContent = { date ->
                                 examsByDate[date].orEmpty().forEach { exam ->
                                     CalendarExamStrip(exam, courseTitles.getValue(exam.courseId)) { onOpenExam(exam.courseId) }
@@ -378,6 +383,7 @@ fun CalendarScreen(
                                     events.isNotEmpty() && events.all { it.isVisuallyMuted(clock) }
                                 } },
                                 onSelect = ::selectDate,
+                                dayOffForDate = timetable::dayOffOn,
                             )
                         }
 
@@ -385,6 +391,7 @@ fun CalendarScreen(
                             selectedDate.format(selectedDateFormatter).replaceFirstChar { it.uppercase() },
                             style = MaterialTheme.typography.titleMedium,
                         )
+                        timetable.dayOffOn(selectedDate)?.let { AcademicDayOffCard(it) }
 
                         examsByDate[selectedDate].orEmpty().forEach { exam ->
                             CalendarExamStrip(exam, courseTitles.getValue(exam.courseId)) { onOpenExam(exam.courseId) }
@@ -440,6 +447,7 @@ fun CalendarScreen(
 private fun SelectedDayAgenda(
     date: LocalDate,
     events: List<ResolvedScheduleEvent>,
+    dayOff: AcademicDayOffKind?,
     deadlines: List<com.kpyruy.takt.core.model.StudyTask>,
     assessments: List<GradeItem>,
     exams: List<CalendarExam>,
@@ -457,6 +465,7 @@ private fun SelectedDayAgenda(
         modifier = Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        dayOff?.let { AcademicDayOffCard(it) }
         if (deadlines.isNotEmpty()) {
             deadlines.forEach { task ->
                 CalendarDeadlineStrip(task = task, onCompletedChange = { onDeadlineCompleted(task, it) })
@@ -474,7 +483,7 @@ private fun SelectedDayAgenda(
         }
 
         if (events.isEmpty()) {
-            CalendarEmptyDay(date)
+            if (dayOff == null) CalendarEmptyDay(date)
         } else {
             DayTimelineView(
                 events = events,

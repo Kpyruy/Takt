@@ -23,6 +23,21 @@ class ScheduleResolverTest {
         room = "T-aula",
     )
 
+    @Test fun officialDayOffRemovesOnlyRecurringOccurrencesOnThatDate() {
+        val course = Course("FYZI_6B", "FYZI_6B", "Fyzika", 5, 1, CourseStatus.ENROLLED)
+        val settings = AppSettings(semesterPeriods = mapOf(1 to SemesterPeriod(
+            daysOff = listOf(AcademicDayOff(date, date, AcademicDayOffKind.RECTOR)),
+        )))
+        val explicit = OneOffScheduleEvent("revision", course.id, "Revision", date,
+            LocalTime.of(12, 0), LocalTime.of(13, 0), null, OneOffScheduleEventType.EXTRA)
+        val timetable = Timetable(settings, listOf(course), date, listOf(physics),
+            emptyList(), listOf(explicit), emptyList())
+        assertEquals(AcademicDayOffKind.RECTOR, timetable.dayOffOn(date))
+        assertEquals(listOf(explicit.id), timetable.eventsOn(date).map { it.id })
+        assertEquals(listOf(physics.id), timetable.eventsOn(date.plusWeeks(1)).map { it.id })
+        assertNull(timetable.dayOffOn(date.plusDays(2)))
+    }
+
     @Test
     fun nextClassCanUseAnUnambiguousUnlinkedUisLesson() {
         val course = Course("uis:1:101", "PHY", "Fyzika", 5, 3, CourseStatus.ENROLLED, titleEn = "Physics")

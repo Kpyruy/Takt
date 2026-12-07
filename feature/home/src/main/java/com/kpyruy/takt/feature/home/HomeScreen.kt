@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import com.kpyruy.takt.core.ui.components.TaktIconButton
 import com.kpyruy.takt.core.ui.components.SectionCard
 import com.kpyruy.takt.core.ui.components.TeachingWeekBadge
+import com.kpyruy.takt.core.ui.components.AcademicDayOffCard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -172,7 +173,15 @@ fun HomeScreen(
         }
         Text(t(UiKey.TEXT_YOUR_DAY), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
-        if (events.isEmpty()) Text(t(UiKey.TEXT_NO_CLASSES_ON_THIS_DAY), style = MaterialTheme.typography.bodyMedium, color = muted)
+        val dayOff = timetable.dayOffOn(selectedDate)
+        if (dayOff != null) {
+            key(selectedDate) {
+                AcademicDayOffCard(dayOff, today = selectedDate == today && events.isEmpty())
+            }
+            if (events.isNotEmpty()) Spacer(Modifier.height(8.dp))
+        } else if (events.isEmpty()) {
+            Text(t(UiKey.TEXT_NO_CLASSES_ON_THIS_DAY), style = MaterialTheme.typography.bodyMedium, color = muted)
+        }
         Column(Modifier.tourTarget("home-lessons").drawBehind {
             if (events.isNotEmpty()) drawLine(accent.copy(alpha = .24f),
                 Offset(timeWidth.toPx() + 4.dp.toPx(), 20.dp.toPx()),

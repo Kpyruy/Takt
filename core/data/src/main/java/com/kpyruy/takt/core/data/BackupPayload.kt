@@ -226,7 +226,11 @@ data class BackupSemesterPeriod(
     val examStart: String? = null,
     val examEnd: String? = null,
     val assessmentMode: String = "AUTO",
+    val daysOff: List<BackupAcademicDayOff> = emptyList(),
 )
+
+@Serializable
+data class BackupAcademicDayOff(val start: String, val end: String, val kind: String)
 
 @Serializable
 data class BackupHomeWorkFilter(

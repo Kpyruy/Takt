@@ -53,12 +53,14 @@ fun WeekCompactList(
     onEventClick: (ResolvedScheduleEvent) -> Unit,
     onEventLongClick: (ResolvedScheduleEvent) -> Unit,
     examContent: @Composable (LocalDate) -> Unit = {},
+    dayOffForDate: (LocalDate) -> com.kpyruy.takt.core.model.AcademicDayOffKind? = { null },
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         dates.forEach { date ->
             val events = eventsForDate(date)
             val workCount = workCountForDate(date)
+            val dayOff = dayOffForDate(date)
             Column(Modifier.fillMaxWidth().testTag("week-list-day-${date.toEpochDay()}")) {
                 Row(Modifier.fillMaxWidth().clickable { onSelectDate(date) }
                     .heightIn(min = 48.dp).padding(bottom = 8.dp),
@@ -70,6 +72,8 @@ fun WeekCompactList(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 examContent(date)
+                dayOff?.let { com.kpyruy.takt.core.ui.components.AcademicDayOffCard(it) }
+                if (dayOff != null && events.isEmpty() && workCount == 0) return@Column
                 TaktSurface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 7.dp),
@@ -86,7 +90,7 @@ fun WeekCompactList(
                                     color = MaterialTheme.colorScheme.tertiary)
                             }
                         }
-                        if (events.isEmpty()) {
+                        if (events.isEmpty() && dayOff == null) {
                             Text(t(UiKey.TEXT_NO_CLASSES), Modifier.padding(vertical = 8.dp),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)

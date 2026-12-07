@@ -43,6 +43,9 @@ interface AppSettingsRepository {
     suspend fun setExamLayout(layout: ExamLayout)
     suspend fun setHomeWorkFilter(filter: HomeWorkFilter)
     suspend fun setSemesterPeriods(periods: Map<Int, SemesterPeriod>)
+    suspend fun updateSemesterPeriods(transform: (Map<Int, SemesterPeriod>) -> Map<Int, SemesterPeriod>) {
+        setSemesterPeriods(transform(settings.value.semesterPeriods))
+    }
     suspend fun setCurrentSemester(semester: Int?)
     fun setUisCurrentSemester(semester: Int?)
 }

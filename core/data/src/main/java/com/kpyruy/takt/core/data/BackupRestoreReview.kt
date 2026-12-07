@@ -85,7 +85,7 @@ private fun BackupPayload.immutableCopy() = copy(
         }.immutableCopy(),
     ),
     settings = settings.copy(
-        semesterPeriods = settings.semesterPeriods.immutableCopy(),
+        semesterPeriods = settings.semesterPeriods.map { it.copy(daysOff = it.daysOff.immutableCopy()) }.immutableCopy(),
         customThemes = settings.customThemes.immutableCopy(),
         homeWorkFilter = settings.homeWorkFilter.copy(
             types = settings.homeWorkFilter.types.immutableCopy(),
