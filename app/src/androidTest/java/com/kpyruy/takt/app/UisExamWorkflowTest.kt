@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -47,6 +48,43 @@ import org.junit.Test
 
 class UisExamWorkflowTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun cancelAsksFirstThenOffersRegistrationForTheSameSitting() {
+        Fixture().use { fixture ->
+            fixture.registered = true
+            val account = fixture.connectedAccount()
+            compose.setContent {
+                TaktTheme {
+                    UisExamTermsScreen(course, listOf(course), account, ExamLayout.DATE_TILES,
+                        authenticateDevice = null, onBack = {}, onOpenUisSettings = {})
+                }
+            }
+            val cancel = "uis-exam-cancel-200"
+            val register = "uis-exam-register-200"
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasTestTag(cancel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag(cancel).performClick()
+            compose.onNodeWithTag("uis-exam-cancel-confirmation").assertExists()
+            assertEquals(0, fixture.writes.get())
+            compose.onNodeWithText("Залишити реєстрацію").performClick()
+            compose.onNodeWithTag("uis-exam-cancel-confirmation").assertDoesNotExist()
+            assertEquals(0, fixture.writes.get())
+            compose.onNodeWithTag(cancel).performClick()
+            compose.onNodeWithTag("uis-exam-confirm-cancel").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasTestTag(register) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(1, fixture.writes.get())
+            assertTrue(account.examRegistrations.value.isEmpty())
+            compose.onNodeWithTag(register).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasTestTag(cancel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals("200", account.examRegistrations.value.single().id)
+            assertEquals(2, fixture.writes.get())
+        }
+    }
 
     @Test fun expiredDetailsKeepConfirmedSittingAndRequireRefreshBeforeActions() {
         Fixture().use { fixture ->
@@ -237,6 +275,11 @@ class UisExamWorkflowTest {
                     "$examList?termin=200;$study;prihlasit_ihned=1" -> {
                         writes.incrementAndGet()
                         registered = true
+                        authenticated("")
+                    }
+                    "$examList?termin=200;$study;odhlasit_ihned=1" -> {
+                        writes.incrementAndGet()
+                        registered = false
                         authenticated("")
                     }
                     "$examList?$study;zalozka=1;lang=en" -> listResponse()

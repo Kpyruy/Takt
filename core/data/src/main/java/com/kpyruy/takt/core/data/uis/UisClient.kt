@@ -234,35 +234,38 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         if (!allowed) return UisExamUpdate(terms, ACTION_UNAVAILABLE)
 
         val link = if (register) target.register else target.cancel
-        if (link != null) {
+        val refusal = if (link != null) {
             submitExamAction(link)
         } else {
             val form = target.registrationForm ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE)
             val page = exchange(form)
             if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
             val submission = UisExamParser.registrationSubmission(page.html, page.url, target)
-                ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE)
+                ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE, refusal = UisExamParser.actionRefusal(page.html))
             submitExamAction(submission.url, page.url, submission.fields)
         }
         val updated = readExamTerms()
         val readBack = updated.firstOrNull { it.id == selected.id }
         val confirmed = if (readBack == null) !register else matchesSelected(readBack) && readBack.registered == register
-        return UisExamUpdate(updated, if (confirmed) CONFIRMED else NOT_CONFIRMED)
+        return UisExamUpdate(updated, if (confirmed) CONFIRMED else NOT_CONFIRMED,
+            refusal = refusal.takeUnless { confirmed })
     }
 
-    private fun submitExamAction(url: HttpUrl, referer: HttpUrl? = null, fields: List<Pair<String, String>>? = null) {
+    private fun submitExamAction(url: HttpUrl, referer: HttpUrl? = null, fields: List<Pair<String, String>>? = null):
+        com.kpyruy.takt.core.data.UisExamRefusal? =
         try {
-            exchange(url, referer = referer, repeatedFields = fields, examWrite = true, destinationAllowed = { next ->
+            val response = exchange(url, referer = referer, repeatedFields = fields, examWrite = true, destinationAllowed = { next ->
                 next.encodedPath in setOf(UIS_EXAM_LIST, UIS_EXAM_APPLICATION) &&
                     next.encodedQuery.orEmpty().split(';', '&').all { part ->
                         part.isEmpty() || part.substringBefore('=') in setOf("studium", "obdobi", "termin", "zalozka", "lang")
                     }
             })
+            UisExamParser.actionRefusal(response.html)
         } catch (failure: Exception) {
             // AIS may have received the request. Read it back before reporting the result.
             if (failure !is IOException && failure !is HttpFailure && failure !is ProtocolFailure) throw failure
+            null
         }
-    }
 
     private fun readExamList(): List<UisExamParser.Sitting> {
         val (study, period) = primaryStudyContext ?: readStudyPlan().let { it.studyId to it.periodId }

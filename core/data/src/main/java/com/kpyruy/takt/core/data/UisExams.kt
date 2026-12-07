@@ -41,6 +41,7 @@ data class UisExamTerm internal constructor(
 }
 
 enum class UisExamRegistrationOutcome { CONFIRMED, TERM_CHANGED, ACTION_UNAVAILABLE, NOT_CONFIRMED }
+enum class UisExamRefusal { FULL, WINDOW_CLOSED, NOT_ELIGIBLE, REFUSED }
 
 data class UisExamTerms(val terms: List<UisExamTerm>, val requiresSignIn: Boolean)
 
@@ -48,6 +49,7 @@ data class UisExamUpdate(
     val terms: List<UisExamTerm>,
     val outcome: UisExamRegistrationOutcome,
     val requiresSignIn: Boolean = false,
+    val refusal: UisExamRefusal? = null,
 )
 
 fun Course.supportsUisExams(): Boolean = isCanonicalUisCourseId(id)

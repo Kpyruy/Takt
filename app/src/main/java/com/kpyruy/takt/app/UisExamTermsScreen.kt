@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
 import com.kpyruy.takt.core.data.TeachingSessionUnavailable
 import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.*
+import com.kpyruy.takt.core.data.UisExamRefusal
 import com.kpyruy.takt.core.data.UisExamTerm
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.model.Course
@@ -130,7 +131,9 @@ internal fun UisExamTermsScreen(
                 fresh = !requiresSignIn
                 when (result.outcome) {
                     CONFIRMED -> haptics.confirm()
-                    TERM_CHANGED, ACTION_UNAVAILABLE, NOT_CONFIRMED -> error = UiKey.UIS_EXAM_NOT_CONFIRMED
+                    TERM_CHANGED -> error = UiKey.UIS_EXAM_TERM_CHANGED
+                    ACTION_UNAVAILABLE -> error = result.refusal?.label ?: UiKey.UIS_EXAM_ACTION_UNAVAILABLE
+                    NOT_CONFIRMED -> error = result.refusal?.label ?: UiKey.UIS_EXAM_NOT_CONFIRMED
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -168,7 +171,9 @@ internal fun UisExamTermsScreen(
         val ordered = remember(terms) { terms.sortedBy { it.start } }
         val enabled = fresh && !busy
         val termContent: @Composable (UisExamTerm) -> Unit = { term ->
-            ExamTermCard(term, layout, enabled, onAction = { confirm = term })
+            ExamTermCard(term, layout, enabled, onAction = {
+                if (term.registered) confirm = term else changeRegistration(term)
+            })
         }
         LazyColumn(Modifier.weight(1f).testTag("uis-exam-terms"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (fresh && terms.isEmpty()) item { Text(t(UiKey.UIS_EXAM_NO_TERMS)) }
@@ -183,13 +188,15 @@ internal fun UisExamTermsScreen(
         }
     }
     confirm?.let { term ->
-        val label = t(if (term.registered) UiKey.UIS_EXAM_UNREGISTER else UiKey.UIS_EXAM_REGISTER)
+        val label = t(UiKey.UIS_EXAM_UNREGISTER)
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text(label) },
+            modifier = Modifier.testTag("uis-exam-cancel-confirmation"),
+            title = { Text(t(UiKey.UIS_EXAM_CONFIRM_UNREGISTER)) },
             text = { Text("${course.title}\n${examDate(term.start)}") },
-            confirmButton = { TextButton(onClick = { confirm = null; changeRegistration(term) }) { Text(label) } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text(t(UiKey.ACTION_CANCEL)) } },
+            confirmButton = { TextButton(onClick = { confirm = null; changeRegistration(term) },
+                modifier = Modifier.testTag("uis-exam-confirm-cancel")) { Text(label, color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(t(UiKey.UIS_EXAM_KEEP_REGISTRATION)) } },
         )
     }
 }
@@ -212,11 +219,13 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
         Modifier.testTag("uis-exam-term-${term.id}"), registered = term.registered) {
         when {
             term.registered -> {
-                if (term.canCancel) TextButton(onClick = onAction, enabled = enabled) {
+                if (term.canCancel) TextButton(onClick = onAction, enabled = enabled,
+                    modifier = Modifier.testTag("uis-exam-cancel-${term.id}")) {
                     Text(t(UiKey.UIS_EXAM_UNREGISTER))
                 }
             }
-            term.canRegister -> TaktPrimaryButton(onAction, Modifier.fillMaxWidth(), enabled = enabled) {
+            term.canRegister -> TaktPrimaryButton(onAction, Modifier.fillMaxWidth()
+                .testTag("uis-exam-register-${term.id}"), enabled = enabled) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
                 Spacer(Modifier.width(8.dp))
                 Text(t(UiKey.UIS_EXAM_REGISTER))
@@ -234,6 +243,13 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
             }
         }
     }
+}
+
+private val UisExamRefusal.label: String get() = when (this) {
+    UisExamRefusal.FULL -> UiKey.UIS_EXAM_REFUSAL_FULL
+    UisExamRefusal.WINDOW_CLOSED -> UiKey.UIS_EXAM_REFUSAL_WINDOW
+    UisExamRefusal.NOT_ELIGIBLE -> UiKey.UIS_EXAM_REFUSAL_ELIGIBILITY
+    UisExamRefusal.REFUSED -> UiKey.UIS_EXAM_REFUSED
 }
 
 private fun examDate(value: LocalDateTime): String =
