@@ -97,7 +97,8 @@ fun BackupReviewPage(
         }
 
         BackupChoice(BackupSection.SUBJECTS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_SUBJECTS),
-            summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.courses.size, sourceName, it.courses.size)) }) { result ->
+            summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.courses.size, sourceName, it.courses.size)) }) { selection ->
+            val result = selection.result
             result.courses.mapNotNull { course ->
                 val old = localById[course.id]
                 if (old == null) "+ ${course.code} · ${course.title}"
@@ -119,7 +120,8 @@ fun BackupReviewPage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        BackupChoice(BackupSection.ICONS, plan, selected, ready, ::toggle, sourceName, t(UiKey.BACKUP_COURSE_APPEARANCE)) { result ->
+        BackupChoice(BackupSection.ICONS, plan, selected, ready, ::toggle, sourceName, t(UiKey.BACKUP_COURSE_APPEARANCE)) { selection ->
+            val result = selection.result
             val changedIcons = changedIcons(localById, result.courses)
             if (changedIcons.isEmpty()) {
                 Text(t(UiKey.TEXT_ICONS_MATCH_OR_ARE_ABSENT_IN_BOTH_SOURCES),
@@ -139,44 +141,29 @@ fun BackupReviewPage(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         BackupChoice(BackupSection.PROGRESS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_PROGRESS)) { preview ->
-            Text(t(uiMessage(UiKey.FORMAT_GRADES_VALUE_VALUE_TASKS_VALUE_VALUE, local.gradeItems.size, preview.gradeItems.size, local.studyTasks.size, preview.studyTasks.size)),
+            val changes = requireNotNull(preview.progressChanges)
+            val result = preview.result
+            Text(t(uiMessage(UiKey.FORMAT_GRADES_VALUE_VALUE_TASKS_VALUE_VALUE, local.gradeItems.size,
+                result.gradeItems.size, local.studyTasks.size, result.studyTasks.size)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            preview.courses.mapNotNull { result ->
-                val old = localById[result.id]
-                if (old == null || old.status != result.status || old.passFailResult != result.passFailResult)
-                    "${result.code}: ${old?.status ?: "—"}/${old?.passFailResult ?: "—"} → ${result.status}/${result.passFailResult ?: "—"}"
-                else null
-            }.take(8).forEach { Text(it) }
-            val localGrades = local.gradeItems.associateBy { it.id }
-            val previewGrades = preview.gradeItems.associateBy { it.id }
-            preview.gradeItems.filter { localGrades[it.id] != it }.take(5).forEach {
-                Text("${if (it.id in localGrades) "~" else "+"} ${it.title} · ${it.earnedPoints}/${it.maxPoints}")
-            }
-            local.gradeItems.filter { it.id !in previewGrades }.take(3).forEach { Text("− ${it.title}") }
-            val localTasks = local.studyTasks.associateBy { it.id }
-            val previewTasks = preview.studyTasks.associateBy { it.id }
-            preview.studyTasks.filter { localTasks[it.id] != it }.take(4).forEach {
-                Text("${if (it.id in localTasks) "~" else "+"} ${it.title}")
-            }
-            local.studyTasks.filter { it.id !in previewTasks }.take(3).forEach { Text("− ${it.title}") }
-            if (preview.gradeItems == local.gradeItems && preview.studyTasks == local.studyTasks &&
-                preview.courses == local.courses && BackupSection.SUBJECTS !in selected) {
+            BackupProgressDetails(changes, result.courses)
+            if (changes.isEmpty && BackupSection.SUBJECTS !in selected) {
                 Text(t(UiKey.TEXT_TO_IMPORT_PROGRESS_FOR_NEW_COURSES_ALSO_SELECT_COURSES),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(t(UiKey.BACKUP_PROGRESS_MATCHING_COURSES),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         BackupChoice(BackupSection.SCHEDULE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_TIMETABLE),
             summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.scheduleRules.size + local.oneOffEvents.size,
-                sourceName, it.lessons)) }) { result ->
+                sourceName, it.lessons)) }) { selection ->
+            val result = selection.result
             BackupScheduleChanges(local, result)
             Text(t(UiKey.TEXT_CHOOSING_THE_TIMETABLE_REPLACES_LOCAL_CLASSES_CHANGES_AND_ATTENDANCE),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         BackupChoice(BackupSection.PERIODS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_STUDY_PERIODS),
             summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.settings.semesterPeriods.size,
-                sourceName, it.periods)) }) { result ->
+                sourceName, it.periods)) }) { selection ->
+            val result = selection.result
             (local.settings.semesterPeriods.map { it.semester } + result.settings.semesterPeriods.map { it.semester })
                 .distinct().sorted().forEach { semester ->
                     val a = local.settings.semesterPeriods.firstOrNull { it.semester == semester }
@@ -190,7 +177,8 @@ fun BackupReviewPage(
         }
         BackupChoice(BackupSection.MATERIALS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_NOTES_AND_MATERIALS),
             summary = { t(uiMessage(UiKey.FORMAT_NOTES_VALUE_VALUE_MATERIALS_VALUE_VALUE, local.courseNotes.size,
-                it.notes, local.examMaterials.size, it.materials)) }) { result ->
+                it.notes, local.examMaterials.size, it.materials)) }) { selection ->
+            val result = selection.result
             BackupNoteChanges(local, result)
             if (local.courseDocuments.orEmpty() != result.courseDocuments.orEmpty()) {
                 Text(t(UiKey.DOCUMENTS_SAVED_CATALOG), style = MaterialTheme.typography.titleSmall)
@@ -201,17 +189,20 @@ fun BackupReviewPage(
                     catalog.listing.files.take(8).forEach { Text(it.title, style = MaterialTheme.typography.bodySmall) }
                 }
             }
-            Text(t(UiKey.TEXT_NOTES_AND_MATERIALS_ARE_MATCHED_BY_COURSE_CODE),
+            Text(t(UiKey.BACKUP_MATERIALS_MATCHING_COURSES),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         BackupChoice(BackupSection.TEACHERS, plan, selected, ready, ::toggle, sourceName,
-            t(UiKey.TEXT_TEACHERS_AND_CONSULTATIONS)) { result ->
+            t(UiKey.TEXT_TEACHERS_AND_CONSULTATIONS)) { selection ->
+            val result = selection.result
             BackupTeachingChanges(local, result, sourceName)
         }
-        BackupChoice(BackupSection.STUDIES, plan, selected, ready, ::toggle, sourceName, t(UiKey.STUDIES_TITLE)) { result ->
+        BackupChoice(BackupSection.STUDIES, plan, selected, ready, ::toggle, sourceName, t(UiKey.STUDIES_TITLE)) { selection ->
+            val result = selection.result
             BackupStudyChanges(local.studentHub, result.studentHub, sourceName)
         }
-        BackupChoice(BackupSection.LANGUAGE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_LANGUAGE)) { result ->
+        BackupChoice(BackupSection.LANGUAGE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_LANGUAGE)) { selection ->
+            val result = selection.result
             BackupSettingChange(t(UiKey.TEXT_APPLICATION_LANGUAGE), languageName(local.settings.language),
                 languageName(result.settings.language))
             BackupSettingChange(t(UiKey.TEXT_COURSE_NAME_LANGUAGE), courseLanguageName(local.settings.courseNameLanguage),
@@ -220,14 +211,17 @@ fun BackupReviewPage(
                 courseLanguageName(local.settings.ukrainianCourseNameFallback),
                 courseLanguageName(result.settings.ukrainianCourseNameFallback))
         }
-        BackupChoice(BackupSection.APPEARANCE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_APPEARANCE)) { result ->
+        BackupChoice(BackupSection.APPEARANCE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_APPEARANCE)) { selection ->
+            val result = selection.result
             BackupAppearanceChanges(local.settings, result.settings, sourceName)
         }
-        BackupChoice(BackupSection.CURRENT_SEMESTER, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_CURRENT_SEMESTER)) { result ->
+        BackupChoice(BackupSection.CURRENT_SEMESTER, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_CURRENT_SEMESTER)) { selection ->
+            val result = selection.result
             BackupSettingChange(t(UiKey.TEXT_CURRENT_SEMESTER), local.settings.currentSemester?.toString() ?: t(UiKey.TEXT_UNSPECIFIED),
                 result.settings.currentSemester?.toString() ?: t(UiKey.TEXT_UNSPECIFIED))
         }
-        BackupChoice(BackupSection.PREFERENCES, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_OTHER_SETTINGS)) { result ->
+        BackupChoice(BackupSection.PREFERENCES, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_OTHER_SETTINGS)) { selection ->
+            val result = selection.result
             BackupPreferenceChanges(local, result, sourceName)
         }
         if (BackupSection.PROGRESS in selected || BackupSection.SCHEDULE in selected) {
@@ -285,14 +279,13 @@ private fun BackupChoice(
     sourceName: String,
     title: String,
     summary: ((BackupReviewSummary) -> String)? = null,
-    detail: @Composable (BackupPayload) -> Unit,
+    detail: @Composable (BackupRestoreSelection) -> Unit,
 ) {
     if (section !in review.differing) return
     var expanded by remember(section) { mutableStateOf(false) }
     val checked = section in selected
     val prospective = if (!checked && expanded) prepareSelection(review, selected + section) else null
     val preview = if (checked) ready else prospective?.getOrNull()
-    val result = preview?.result
     SectionCard(Modifier.testTag("backup-section-${section.name}")) {
         Row(Modifier.fillMaxWidth().testTag("backup-choice-${section.name}").clickable { onToggle(section) }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = checked, onCheckedChange = null)
@@ -317,7 +310,7 @@ private fun BackupChoice(
         }
         AnimatedVisibility(expanded) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (result != null) detail(result)
+                if (preview != null) detail(preview)
                 prospective?.exceptionOrNull()?.let {
                     Text(t(it.message ?: UiKey.TEXT_COULD_NOT_APPLY_SELECTED_DATA), color = MaterialTheme.colorScheme.error)
                 }

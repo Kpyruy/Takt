@@ -36,9 +36,10 @@ object BackupMerger {
                     settings = result.settings.toModel().toBackup().copy(wallpaper = result.settings.wallpaper),
                     teaching = result.teaching?.forCourses(result.courses.map { it.code }),
                 ),
+                compareCatalog = false,
             )
 
-    private fun sameReviewData(a: BackupPayload, b: BackupPayload): Boolean {
+    private fun sameReviewData(a: BackupPayload, b: BackupPayload, compareCatalog: Boolean = true): Boolean {
         fun <T> sameItems(left: List<T>, right: List<T>) =
             left.size == right.size && left.groupingBy { it }.eachCount() == right.groupingBy { it }.eachCount()
         fun normalizedSettings(value: BackupSettings) = value.copy(
@@ -48,7 +49,10 @@ object BackupMerger {
             wallpaperRecorded = true,
             wallpaper = value.wallpaper?.copy(name = "", jpegBase64 = ""),
         )
-        return a.courseDocuments.orEmpty().sortedBy { it.ownerKey + it.courseCode } == b.courseDocuments.orEmpty().sortedBy { it.ownerKey + it.courseCode } && a.studentHub == b.studentHub && (a.teaching ?: BackupTeaching()) == (b.teaching ?: BackupTeaching()) && sameItems(a.courses, b.courses) &&
+        return (!compareCatalog || sameItems(a.courseDocuments.orEmpty(), b.courseDocuments.orEmpty())) &&
+            a.studentHub == b.studentHub &&
+            (a.teaching ?: BackupTeaching()) == (b.teaching ?: BackupTeaching()) &&
+            sameItems(a.courses, b.courses) &&
             sameItems(a.scheduleRules, b.scheduleRules) &&
             sameItems(a.oneOffEvents, b.oneOffEvents) &&
             sameItems(a.lessonAbsences, b.lessonAbsences) &&

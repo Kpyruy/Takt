@@ -13,6 +13,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.kpyruy.takt.core.data.BackupMerger
 import com.kpyruy.takt.core.data.BackupCourse
+import com.kpyruy.takt.core.data.BackupExamInfo
+import com.kpyruy.takt.core.data.BackupGradeItem
+import com.kpyruy.takt.core.data.BackupGradeOverride
+import com.kpyruy.takt.core.data.BackupGradeScale
 import com.kpyruy.takt.core.data.BackupPayload
 import com.kpyruy.takt.core.data.BackupPayloadCodec
 import com.kpyruy.takt.core.data.BackupRestoreSelection
@@ -133,6 +137,35 @@ class BackupStudiesReviewUiTest {
         assertEquals(setOf(BackupSection.SCHEDULE), selection.sections)
         assertEquals("phone-mat", selection.result.scheduleRules.single { it.id == "rule-mat" }.courseId)
         assertNull(selection.result.scheduleRules.single { it.id == "rule-unknown" }.courseId)
+    }
+
+    @Test fun progressReviewShowsManualGradeScaleExamAndExcludedAssessment() {
+        val course = BackupCourse("phone-mat", "MAT", "Mathematics", 5, 1, "enrolled", "COMPULSORY")
+        val assessment = BackupGradeItem("test", course.id, "Quiz", "TEST", 8.0, 10.0, 0)
+        val local = BackupPayload(courses = listOf(course), gradeItems = listOf(assessment))
+        val file = local.copy(
+            courses = listOf(course.copy(officialGrade = "B", fulfilledOnEpochDay = 20_800)),
+            gradeItems = listOf(assessment.copy(contributesToGrade = false)),
+            gradeOverrides = listOf(BackupGradeOverride(course.id, "A")),
+            gradeScales = listOf(BackupGradeScale(course.id, 95.0, 85.0, 75.0, 65.0, 55.0)),
+            examInfo = listOf(BackupExamInfo(course.id, startMinute = 780, room = "B42")),
+        )
+        var applied: BackupRestoreSelection? = null
+        show(local, file) { applied = it }
+        compose.onNodeWithTag("backup-expand-PROGRESS").performScrollTo().performClick()
+        waitForText("MAT · Manual grade")
+        compose.onNodeWithText("— → A").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("A 95.0%", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("13:00 · B42", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Excluded from the final grade", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("backup-choice-PROGRESS").performScrollTo().performClick()
+        applySelection()
+        val result = checkNotNull(applied).result
+        assertEquals(file.gradeOverrides, result.gradeOverrides)
+        assertEquals(file.gradeScales, result.gradeScales)
+        assertEquals(file.examInfo, result.examInfo)
+        assertEquals(file.gradeItems, result.gradeItems)
+        assertEquals("B", result.courses.single().officialGrade)
     }
 
     private fun show(phone: BackupStudentHub, file: BackupStudentHub, onApply: (BackupRestoreSelection) -> Unit = {}) {

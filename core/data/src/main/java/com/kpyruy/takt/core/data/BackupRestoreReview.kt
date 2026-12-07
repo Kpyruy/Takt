@@ -36,6 +36,7 @@ class BackupRestoreSelection internal constructor(
 ) {
     val canApply: Boolean get() = sections.isNotEmpty() &&
         (unavailableCourseLinks.isEmpty() || result.copy(version = review.local.version) != review.local)
+    val progressChanges = if (BackupSection.PROGRESS in sections) BackupProgressChanges(review.local, result) else null
 }
 
 class BackupReviewSummary(payload: BackupPayload) {
