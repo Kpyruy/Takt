@@ -161,6 +161,9 @@ class LiquidGlassCaptureTest {
             }
         }
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Твій день").fetchSemanticsNodes().isNotEmpty() }
+        if (withStudies) compose.waitUntil(5_000) {
+            data.universityAccountRepository.studentHubRepository.state.value.snapshot?.viewedStudyId == "101"
+        }
     }
 
     @Test fun captureMainAndSubjectScreens() {
@@ -171,6 +174,7 @@ class LiquidGlassCaptureTest {
             "home-dark", "subject-tasks-dark")
         for (name in names) {
             switch(name)
+            if (name == "studies") compose.onNodeWithText("86").assertExists()
             capture(name)
         }
     }
@@ -317,8 +321,10 @@ class LiquidGlassCaptureTest {
                 compose.onNodeWithTag("studies-selector-done").performClick()
                 compose.onNodeWithTag("studies-tab-1").performClick()
                 compose.waitUntil(5_000) {
-                    compose.onAllNodesWithText("Архівна інформатика").fetchSemanticsNodes().isNotEmpty()
+                    data.universityAccountRepository.studentHubRepository.state.value.snapshot?.viewedStudyId == "202"
                 }
+                compose.onNodeWithTag("studies-screen").performScrollToNode(hasText("Архівна інформатика"))
+                compose.onNodeWithText("Архівна інформатика").assertExists()
             }
         }
     }
