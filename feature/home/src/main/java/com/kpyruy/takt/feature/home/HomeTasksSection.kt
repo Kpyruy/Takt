@@ -6,6 +6,7 @@ import com.kpyruy.takt.core.ui.i18n.t
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +42,7 @@ import com.kpyruy.takt.core.ui.components.TaktDatePickerField
 import com.kpyruy.takt.core.ui.components.SectionCard
 import com.kpyruy.takt.core.ui.components.TaktFullSheet
 import com.kpyruy.takt.core.ui.components.CourseIcons
+import com.kpyruy.takt.core.ui.components.WorkActionsMenu
 import java.time.LocalDate
 
 private val homeWorkFilterSaver = Saver<HomeWorkFilter, List<String>>(
@@ -78,6 +80,8 @@ internal fun HomeTasksSection(
     onFilterChange: (HomeWorkFilter) -> Unit,
     onTaskCompleted: (StudyTask, Boolean) -> Unit,
     onOpenAssessment: (GradeItem) -> Unit,
+    onEditTask: (StudyTask) -> Unit,
+    onDeleteWork: (HomeWorkEntry) -> Unit,
 ) {
     var filter by rememberSaveable(stateSaver = homeWorkFilterSaver) {
         mutableStateOf(savedFilter)
@@ -93,6 +97,7 @@ internal fun HomeTasksSection(
         HomeWorkPlanner.overdue(tasks, assessments, today, filter)
     }
     val upcoming = remember(entries, overdue) { entries.filterNot { it in overdue } }
+    val awaiting = remember(assessments, filter) { HomeWorkPlanner.awaitingResults(assessments, filter) }
     val courseCodes = remember(courses) { courses.associate { it.id to it.code.ifBlank { it.id } } }
     val filterCourses = remember(courses, tasks, assessments) {
         val ids = tasks.mapTo(mutableSetOf()) { it.courseId }
@@ -103,7 +108,7 @@ internal fun HomeTasksSection(
     Column(Modifier.fillMaxWidth().testTag("home-tasks-section")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(t(UiKey.TEXT_UPCOMING_WORK), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            Text((overdue.size + upcoming.size).toString(), Modifier.testTag("home-tasks-count"),
+            Text((overdue.size + upcoming.size + awaiting.size).toString(), Modifier.testTag("home-tasks-count"),
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
             IconButton(onClick = { showFilters = true }, modifier = Modifier.testTag("home-tasks-filter")) {
@@ -113,27 +118,33 @@ internal fun HomeTasksSection(
         if (filter.period != HomeWorkPeriod.FOURTEEN_DAYS || filter.selectedCourseIds.isNotEmpty()) Text(periodSummary(filter), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
-        if (overdue.isEmpty() && upcoming.isEmpty()) {
+        if (overdue.isEmpty() && upcoming.isEmpty() && awaiting.isEmpty()) {
             Text(t(UiKey.TEXT_THERE_ARE_NO_TASKS_FOR_THIS_FILTER), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            val renderEntry: @Composable (HomeWorkEntry) -> Unit = { entry ->
-                when (entry) {
-                    is HomeWorkEntry.Task -> HomeTaskRow(entry.value, courseCodes[entry.courseId] ?: entry.courseId) {
-                        onTaskCompleted(entry.value, it)
-                    }
-                    is HomeWorkEntry.Graded -> HomeAssessmentRow(entry.value, courseCodes[entry.courseId] ?: entry.courseId) {
-                        onOpenAssessment(entry.value)
-                    }
-                }
+        }
+        val renderEntry: @Composable (HomeWorkEntry) -> Unit = { entry ->
+            val id = when (entry) {
+                is HomeWorkEntry.Task -> "task-${entry.value.id}"
+                is HomeWorkEntry.Graded -> "grade-${entry.value.id}"
+            }
+            key(id) {
+                HomeWorkRow(entry, courseCodes[entry.courseId] ?: entry.courseId,
+                    onTaskCompleted, onEditTask, onOpenAssessment, onDeleteWork)
                 Spacer(Modifier.height(8.dp))
             }
-            upcoming.forEach { renderEntry(it) }
-            if (overdue.isNotEmpty()) {
-                Text(t(uiMessage(UiKey.FORMAT_OVERDUE_VALUE, overdue.size)), style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home-overdue-heading").padding(vertical = 6.dp))
-                overdue.forEach { renderEntry(it) }
-            }
+        }
+        upcoming.forEach { renderEntry(it) }
+        if (overdue.isNotEmpty()) {
+            Text(t(uiMessage(UiKey.FORMAT_OVERDUE_VALUE, overdue.size)), style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home-overdue-heading").padding(vertical = 6.dp))
+            overdue.forEach { renderEntry(it) }
+        }
+        if (awaiting.isNotEmpty()) {
+            HorizontalDivider()
+            Text(t(UiKey.TEXT_AWAITING_GRADE), style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("home-awaiting-heading").padding(vertical = 8.dp))
+            awaiting.forEach { renderEntry(it) }
         }
     }
 
@@ -142,6 +153,38 @@ internal fun HomeTasksSection(
             filter = next
             onFilterChange(next)
         }, onDismiss = { showFilters = false })
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun HomeWorkRow(
+    entry: HomeWorkEntry,
+    courseCode: String,
+    onTaskCompleted: (StudyTask, Boolean) -> Unit,
+    onEditTask: (StudyTask) -> Unit,
+    onEditAssessment: (GradeItem) -> Unit,
+    onDelete: (HomeWorkEntry) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val edit = {
+        when (entry) {
+            is HomeWorkEntry.Task -> onEditTask(entry.value)
+            is HomeWorkEntry.Graded -> onEditAssessment(entry.value)
+        }
+    }
+    val interaction = Modifier.combinedClickable(
+        onClickLabel = t(UiKey.TEXT_EDIT),
+        onLongClickLabel = t(if (entry is HomeWorkEntry.Task) UiKey.TEXT_TASK_ACTIONS else UiKey.TEXT_ASSESSMENT_ACTIONS),
+        onClick = edit,
+        onLongClick = { menuOpen = true },
+    )
+    Box {
+        when (entry) {
+            is HomeWorkEntry.Task -> HomeTaskRow(entry.value, courseCode, interaction) { onTaskCompleted(entry.value, it) }
+            is HomeWorkEntry.Graded -> HomeAssessmentRow(entry.value, courseCode, interaction)
+        }
+        WorkActionsMenu(menuOpen, { menuOpen = false }, edit, { onDelete(entry) })
     }
 }
 

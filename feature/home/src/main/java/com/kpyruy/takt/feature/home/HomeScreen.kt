@@ -84,6 +84,8 @@ fun HomeScreen(
     onOpenCourse: (String) -> Unit,
     onOpenAssessment: (GradeItem) -> Unit,
     onEventLongClick: (ResolvedScheduleEvent) -> Unit,
+    onEditTask: (StudyTask) -> Unit = {},
+    onDeleteWork: (HomeWorkEntry) -> Unit = {},
 ) {
     val current by planningSnapshot.collectAsStateWithLifecycle()
     val planning = current ?: return
@@ -244,7 +246,7 @@ fun HomeScreen(
             savedFilter = settings.homeWorkFilter,
             onFilterChange = { filter -> scope.launch { settingsRepository.setHomeWorkFilter(filter) } },
             onTaskCompleted = { task, completed -> scope.launch { studyContentRepository.setTaskCompleted(task.id, completed) } },
-            onOpenAssessment = onOpenAssessment)
+            onOpenAssessment = onOpenAssessment, onEditTask = onEditTask, onDeleteWork = onDeleteWork)
         Spacer(Modifier.height(76.dp))
     }
 }

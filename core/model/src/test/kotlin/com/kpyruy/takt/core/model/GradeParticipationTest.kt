@@ -41,8 +41,11 @@ class GradeParticipationTest {
         assertTrue(CourseWork.allSubmitted(emptyList(), listOf(waiting)))
         assertTrue(HomeWorkPlanner.overdue(emptyList(), listOf(waiting), today, HomeWorkFilter()).isEmpty())
         assertTrue(HomeWorkPlanner.visible(emptyList(), listOf(waiting), today, HomeWorkFilter(period = HomeWorkPeriod.ALL)).isEmpty())
-        assertEquals(1, HomeWorkPlanner.visible(emptyList(), listOf(waiting), today,
-            HomeWorkFilter(period = HomeWorkPeriod.ALL, includeCompleted = true)).size)
+        assertTrue(HomeWorkPlanner.visible(emptyList(), listOf(waiting), today,
+            HomeWorkFilter(period = HomeWorkPeriod.ALL, includeCompleted = true)).isEmpty())
+        assertEquals(listOf(waiting), HomeWorkPlanner.awaitingResults(listOf(waiting),
+            HomeWorkFilter(fromDate = today.plusDays(2), includeUndated = false)).map { it.value })
+        assertTrue(HomeWorkPlanner.awaitingResults(listOf(waiting), HomeWorkFilter(courseId = "other")).isEmpty())
     }
     @Test fun writtenWorkWithoutPointMinimumMeetsItsSubmissionRequirement() {
         assertTrue(test(completed = false, points = 0.0, minimum = null).copy(awaitingResult = true).meetsAdmissionRequirement)

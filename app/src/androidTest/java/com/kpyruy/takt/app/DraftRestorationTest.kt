@@ -234,6 +234,36 @@ class DraftRestorationTest {
         assertEquals(6.0, saved.minimumPointsForExam!!, 0.0)
     }
 
+    @Test fun homeWorkLongPressOpensTheEditorAndWaitingWorkStaysWithinReach() {
+        val task = StudyTask("home-edit-task", courseId, "Home plain task", null, date, false)
+        val test = GradeItem("home-edit-test", courseId, "Home waiting test",
+            GradeItemType.TEST, 0.0, 20.0, completed = false, dueDate = date.minusDays(20), awaitingResult = true)
+        runBlocking {
+            data.studyContentRepository.upsertTask(task)
+            data.gradeRepository.upsertItem(test)
+        }
+        fun editFromHome(tag: String) {
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(tag).performScrollTo().performTouchInput { longClick() }
+            compose.onNodeWithText("Редагувати").performClick()
+        }
+        editFromHome("home-task-${task.id}")
+        fill("Назва", "Home edited task")
+        save()
+        compose.waitUntil(5_000) { tasks().any { it.id == task.id && it.title == "Home edited task" } }
+
+        compose.onNodeWithTag("home-awaiting-heading").performScrollTo().assertIsDisplayed()
+        editFromHome("home-assessment-${test.id}")
+        openGradeDetails()
+        gradeTab("RESULT")
+        compose.onNodeWithTag("grade-result-KNOWN").performClick()
+        compose.onNodeWithTag("grade-earned").performScrollTo().performTextReplacement("9")
+        doneGradeDetails()
+        saveGrade()
+        compose.waitUntil(5_000) { grades().any { it.id == test.id && it.completed && it.earnedPoints == 9.0 } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("home-assessment-${test.id}").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test fun returningFromDocumentPickerAndShortBackgroundKeepsUnsavedNote() {
         openGlobal("Нотатка")
         fillNote()

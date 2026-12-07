@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import com.kpyruy.takt.core.ui.motion.TaktMotion
 import com.kpyruy.takt.core.model.ResolvedScheduleEvent
+import com.kpyruy.takt.core.model.HomeWorkEntry
 import com.kpyruy.takt.feature.calendar.ScheduleEventEditor
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -79,6 +80,9 @@ import com.kpyruy.takt.core.ui.components.TaktAddFab
 import com.kpyruy.takt.core.ui.components.TaktBottomNavigation
 import com.kpyruy.takt.core.ui.components.TaktNavItem
 import com.kpyruy.takt.core.ui.components.TaktIcons
+import com.kpyruy.takt.core.ui.components.SaveErrorDialog
+import com.kpyruy.takt.core.ui.components.rememberSaveAction
+import com.kpyruy.takt.core.ui.motion.rememberTaktHaptics
 import com.kpyruy.takt.feature.calendar.CalendarScreen
 import com.kpyruy.takt.feature.home.HomeScreen
 import com.kpyruy.takt.feature.settings.SettingsScreen
@@ -86,6 +90,8 @@ import com.kpyruy.takt.feature.studyplan.StudiesScreen
 import androidx.compose.ui.platform.LocalContext
 import com.kpyruy.takt.feature.subjects.SubjectDetailScreen
 import com.kpyruy.takt.feature.subjects.SubjectsScreen
+import com.kpyruy.takt.feature.subjects.AddGradeItemSheet
+import com.kpyruy.takt.feature.subjects.AddTaskSheet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -317,6 +323,10 @@ fun TaktApp(
                 .consumeWindowInsets(padding).captureTaktContentBackdrop(enabled = showRootNavigation).testTag("root-content"),
         ) {
             composable(Destination.HOME.route) {
+                var editingTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+                var editingAssessmentId by rememberSaveable { mutableStateOf<String?>(null) }
+                val saves = rememberSaveAction()
+                val haptics = rememberTaktHaptics()
                 HomeScreen(
                     planningSnapshot = planningSnapshot,
                     studyContentRepository = studyContentRepository,
@@ -325,11 +335,50 @@ fun TaktApp(
                     onAddCourse = { startCreate(CreateItemType.COURSE) },
                     allowCourseCreation = !uisAccount,
                     onOpenCourse = ::openCourse,
-                    onOpenAssessment = { item ->
-                        navController.navigate("subject/${Uri.encode(item.courseId)}?tab=tasks")
-                    },
+                    onOpenAssessment = { editingAssessmentId = it.id },
                     onEventLongClick = { actionEvent = it },
+                    onEditTask = { editingTaskId = it.id },
+                    onDeleteWork = { entry -> saves.queue {
+                        when (entry) {
+                            is HomeWorkEntry.Task -> studyContentRepository.deleteTask(entry.value.id)
+                            is HomeWorkEntry.Graded -> gradeRepository.deleteItem(entry.value.id)
+                        }
+                    } },
                 )
+                SaveErrorDialog(saves)
+                if (editingTaskId != null) {
+                    snapshotState.value?.tasks?.firstOrNull { it.id == editingTaskId }?.let { task ->
+                        AddTaskSheet(task.courseId, task,
+                            onDismiss = { editingTaskId = null },
+                            onSave = { updated -> saves.launch {
+                                studyContentRepository.upsertTask(updated)
+                                haptics.confirm()
+                                editingTaskId = null
+                            } },
+                        )
+                    }
+                }
+                if (editingAssessmentId != null) {
+                    val planning = snapshotState.value
+                    val assessment = planning?.assessments?.firstOrNull { it.id == editingAssessmentId }
+                    val course = assessment?.let { item -> courses.firstOrNull { it.id == item.courseId } }
+                    if (assessment != null && course != null) {
+                        val settings = planning.settings
+                        AddGradeItemSheet(
+                            courseId = course.id,
+                            academicSemester = settings.academicSemester(course, settings.effectiveCurrentSemester(courses)),
+                            scheduleRepository = scheduleRepository,
+                            settingsRepository = settingsRepository,
+                            initialItem = assessment,
+                            onDismiss = { editingAssessmentId = null },
+                            onSave = { updated -> saves.launch {
+                                gradeRepository.upsertItem(updated)
+                                haptics.confirm()
+                                editingAssessmentId = null
+                            } },
+                        )
+                    }
+                }
             }
             composable(Destination.CALENDAR.route) {
                 val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()

@@ -2,8 +2,7 @@ package com.kpyruy.takt.feature.subjects
 
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.model.UiKey
-import com.kpyruy.takt.core.ui.components.TaktChoiceMenu
-import com.kpyruy.takt.core.ui.components.TaktChoiceMenuItem
+import com.kpyruy.takt.core.ui.components.WorkActionsMenu
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -55,10 +54,7 @@ fun StudyTaskRow(
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, t(UiKey.TEXT_TASK_ACTIONS)) }
-                        TaktChoiceMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
-                            TaktChoiceMenuItem(text = { Text(t(UiKey.TEXT_EDIT)) }, onClick = { menuOpen = false; onEdit() })
-                            TaktChoiceMenuItem(text = { Text(t(UiKey.TEXT_DELETE)) }, onClick = { menuOpen = false; onDelete() })
-                        }
+                        WorkActionsMenu(menuOpen, { menuOpen = false }, onEdit, onDelete)
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
