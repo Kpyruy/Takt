@@ -27,8 +27,9 @@ class CachedStudentHubRepository(
     private var retryJob: Job? = null
     private fun accepted(value:StudentHubSnapshot?)=value?.takeIf { !hasAccount() || ownerKey()!=null && it.ownerKey==ownerKey() }
     internal suspend fun readCachedSnapshot(): StudentHubSnapshot? = accepted(store.read())
+    internal fun observeCachedSnapshot(): Flow<StudentHubSnapshot?> = store.snapshots.map(::accepted)
     init { scope.launch {
-        try { store.snapshots.collect { current -> mutable.value=mutable.value.copy(snapshot=accepted(current)) } }
+        try { observeCachedSnapshot().collect { current -> mutable.value=mutable.value.copy(snapshot=current) } }
         catch(cancelled:CancellationException){throw cancelled}
         catch(_:Exception){ mutable.value=mutable.value.copy(problem=StudentHubProblem.UNAVAILABLE) }
     } }

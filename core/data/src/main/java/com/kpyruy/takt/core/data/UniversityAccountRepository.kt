@@ -17,6 +17,9 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.data.uis.UisStudyPlan
 import com.kpyruy.takt.core.data.uis.UisStudyResult
@@ -90,6 +93,7 @@ class UniversityAccountRepository(
     private val backupCoordinator: RoomBackupRepository? = null,
     studentHubStore: StudentHubStore = InMemoryStudentHubStore(),
     documentsStore: CourseDocumentsStore = InMemoryCourseDocumentsStore(),
+    private val studentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     val session = com.kpyruy.takt.core.data.uis.UisSession()
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -224,7 +228,6 @@ class UniversityAccountRepository(
         if (session.state.value != UisResult.CONNECTED) throw TeachingSessionUnavailable()
     }
 
-    private val studentScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     val studentHubRepository = CachedStudentHubRepository(studentHubStore,studentScope,
         loadOverview = { session.readStudentHubOverview() }, loadStudy = { session.readStudentStudy(it) },
         hasAccount = { hasAccount.value }, ownerKey = { preferences.getString("student_owner_key",null) },

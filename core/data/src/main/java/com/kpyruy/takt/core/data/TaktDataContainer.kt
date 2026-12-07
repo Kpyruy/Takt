@@ -6,18 +6,22 @@ import com.kpyruy.takt.core.database.TaktDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-class TaktDataContainer(context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+class TaktDataContainer(
+    context: Context,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) {
     val database: TaktDatabase = Room.databaseBuilder(
         context.applicationContext,
         TaktDatabase::class.java,
@@ -60,31 +64,34 @@ class TaktDataContainer(context: Context) {
     val teachingStore = TeachingStore(java.io.File(context.filesDir, "teaching.json"))
     val backupRepository = RoomBackupRepository(database, settingsRepository, WallpaperStore(context.applicationContext), teachingStore)
     val universityAccountRepository = UniversityAccountRepository(context, studyPlanRepository,
-        scheduleRepository, settingsRepository, teachingStore, backupRepository, RoomStudentHubStore(database), RoomCourseDocumentsStore(database))
+        scheduleRepository, settingsRepository, teachingStore, backupRepository, RoomStudentHubStore(database),
+        RoomCourseDocumentsStore(database), studentScope = scope)
+    // Room emits the restored cache before planning can publish a frame after READY.
+    private val planningSettings = combine(
+        settingsRepository.settings, universityAccountRepository.studentHubRepository.observeCachedSnapshot(),
+    ) { settings, cached -> settings.withCachedStudySemester(cached) }.distinctUntilChanged()
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val planningSnapshot: StateFlow<PlanningSnapshot?> = backupRepository.restoreStatus.flatMapLatest { status ->
         if (status == BackupRestoreStatus.READY) observePlanningSnapshot(
-            studyPlanRepository, scheduleRepository, studyContentRepository, gradeRepository, settingsRepository, examRepository,
-        ).map<PlanningSnapshot, PlanningSnapshot?> { it }
+            studyPlanRepository, scheduleRepository, studyContentRepository, gradeRepository,
+            planningSettings, examRepository,
+        )
         else emptyFlow() // Retain the last good frame; do not dispose the importing Settings screen.
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     val reminderCoordinator = ReminderCoordinator(context.applicationContext, planningSnapshot, ::readPlanningSnapshot)
 
     /** Fresh source read for cold-process reminder validation; caller runs on IO. */
-    suspend fun readPlanningSnapshot(): PlanningSnapshot = backupRepository.withStableData { PlanningSnapshot(
-        courses = studyPlanRepository.observeCourses().first(),
-        absences = scheduleRepository.observeAbsences().first(),
-        rules = scheduleRepository.observeRules().first(),
-        oneOffEvents = scheduleRepository.observeOneOffEvents().first(),
-        exceptions = scheduleRepository.observeExceptions().first(),
-        tasks = studyContentRepository.observeAllTasks().first(),
-        assessments = gradeRepository.observeAllItems().first(),
-        settings = savedSettings.settings.value.withCachedStudySemester(
+    suspend fun readPlanningSnapshot(): PlanningSnapshot = backupRepository.withStableData {
+        val settings = settingsRepository.settings.value.withCachedStudySemester(
             universityAccountRepository.studentHubRepository.readCachedSnapshot(),
-        ),
-        examInfos = examRepository.observeAllExamInfo().first(),
-    ) }
+        )
+        observePlanningSnapshot(
+            studyPlanRepository, scheduleRepository, studyContentRepository, gradeRepository,
+            flowOf(settings), examRepository,
+        ).first()
+    }
 
     /** Wait for the shared first frame to catch up after an onboarding restore. */
     suspend fun awaitRestoredPlanning() {

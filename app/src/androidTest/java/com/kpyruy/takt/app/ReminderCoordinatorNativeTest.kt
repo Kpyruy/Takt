@@ -379,7 +379,7 @@ class ReminderCoordinatorNativeTest {
             val updates = Channel<PlanningSnapshot>(Channel.UNLIMITED)
             collector = launch(Dispatchers.IO) {
                 observePlanningSnapshot(RoomStudyPlanRepository(db), RoomScheduleRepository(db),
-                    RoomStudyContentRepository(db), grades, settings, exams).collect {
+                    RoomStudyContentRepository(db), grades, settings.settings, exams).collect {
                     state.value = it; updates.send(it)
                 }
             }
