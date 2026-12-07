@@ -1532,4 +1532,6 @@ object UiKey {
     const val WORK_ADMISSION_WARNING_DESCRIPTION = "work.admission_warning.description"
     const val WORK_MINIMUM_FOR_EXAM = "work.minimum_for_exam"
     const val DOCUMENTS_FOLDER = "documents.folder"
+    const val TEXT_BACKUP_APPLIED_MIRROR_PENDING = "documents.backup_applied_mirror_pending"
+    const val TEXT_RETRY_BACKUP_MIRROR = "documents.retry_backup_mirror"
 }

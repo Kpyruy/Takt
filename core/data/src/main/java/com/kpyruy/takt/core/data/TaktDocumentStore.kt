@@ -9,9 +9,12 @@ import androidx.documentfile.provider.DocumentFile
 import com.kpyruy.takt.core.database.TaktDatabase
 import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
@@ -22,7 +25,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-enum class DocumentSyncStatus { DISCONNECTED, READY, CONFLICT, ERROR }
+enum class DocumentSyncStatus { DISCONNECTED, READY, CONFLICT, ERROR, MIRROR_PENDING }
+
+private const val PENDING_MIRROR_SOURCE = "pending_mirror_source"
+private const val PENDING_MIRROR_LOCAL = "pending_mirror_local"
 
 /** A user-granted Documents tree containing Takt/data.json and lazy subject folders. */
 class TaktDocumentStore(
@@ -30,6 +36,9 @@ class TaktDocumentStore(
     private val database: TaktDatabase,
     private val backupRepository: BackupRepository,
     private val settingsRepository: AppSettingsRepository,
+    private val hasPersistedGrant: (Uri) -> Boolean = { uri ->
+        context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
+    },
 ) {
     private val preferences = context.getSharedPreferences("takt_documents", Context.MODE_PRIVATE)
     private val mutex = Mutex()
@@ -40,10 +49,7 @@ class TaktDocumentStore(
     private val resolver get() = context.contentResolver
 
     val isConnected: Boolean
-        get() = preferences.getString("tree_uri", null)?.let { raw ->
-            val uri = Uri.parse(raw)
-            resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
-        } ?: false
+        get() = preferences.getString("tree_uri", null)?.let { hasPersistedGrant(Uri.parse(it)) } ?: false
 
     suspend fun connect(treeUri: Uri): DocumentSyncStatus = mutex.withLock {
         withContext(Dispatchers.IO) {
@@ -59,30 +65,37 @@ class TaktDocumentStore(
                 else selected.findFile("Takt") ?: selected.createDirectory("Takt")
             requireNotNull(root) { UiKey.TEXT_COULD_NOT_CREATE_DOCUMENTS_TAKT }
             require(root.isDirectory) { UiKey.TEXT_TAKT_MUST_BE_A_FOLDER }
-            preferences.edit().putString("tree_uri", treeUri.toString()).apply()
-            val remote = readBestBackup(root)
-            val local = backupRepository.exportJson()
+            val uri = treeUri.toString()
+            if (preferences.getString("tree_uri", null) != uri) {
+                preferences.edit().putString("tree_uri", uri)
+                    .remove("last_hash").remove(PENDING_MIRROR_SOURCE).remove(PENDING_MIRROR_LOCAL).apply()
+            }
+            if (hasPendingMirror()) return@withContext recoverMirror(root, allowWrite = false)
+            val backups = readBackups(root)
+            val remote = backups.best
+            val local = exportBackup()
             when {
                 remote == null -> {
-                    require(!hasBackupFile(root)) { UiKey.TEXT_THE_DATA_COPY_IS_DAMAGED_THE_FILE_WAS_NOT_OVERWRITTEN }
-                    writeBackup(root, local)
+                    require(!backups.exists) { UiKey.TEXT_THE_DATA_COPY_IS_DAMAGED_THE_FILE_WAS_NOT_OVERWRITTEN }
+                    writeBackup(root, local, backups)
                 }
-                sameData(remote, local) -> {
-                    if (BackupPayloadCodec.decode(remote).version < BackupPayload.CURRENT_VERSION || !mainIsValid(root)) writeBackup(root, local)
-                    else rememberHash(remote)
+                sameDocumentBackupData(remote.payload, local.payload) -> {
+                    if (remote.payload.version < BackupPayload.CURRENT_VERSION || backups.main?.copy == null) {
+                        writeBackup(root, local, backups)
+                    } else rememberHash(remote.raw)
                 }
-                isPristine(local) -> {
-                    backupRepository.importJson(remote)
-                    if (BackupPayloadCodec.decode(remote).version < BackupPayload.CURRENT_VERSION || !mainIsValid(root)) {
-                        writeBackup(root, backupRepository.exportJson())
-                    } else rememberHash(remote)
+                local.payload.hasNoUserContent() -> {
+                    backupRepository.importJson(remote.raw)
+                    if (remote.payload.version < BackupPayload.CURRENT_VERSION || backups.main?.copy == null) {
+                        writeBackup(root, exportBackup(), backups)
+                    } else rememberHash(remote.raw)
                 }
                 else -> {
                     _status.value = DocumentSyncStatus.CONFLICT
                     return@withContext DocumentSyncStatus.CONFLICT
                 }
             }
-            if (migrateLegacyMaterials()) writeBackup(root, backupRepository.exportJson())
+            if (migrateLegacyMaterials()) writeBackup(root, exportBackup())
             _status.value = DocumentSyncStatus.READY
             DocumentSyncStatus.READY
         }
@@ -95,80 +108,138 @@ class TaktDocumentStore(
                 _status.value = DocumentSyncStatus.DISCONNECTED
                 return@withContext
             }
-            val remote = readBestBackup(root)
-            if (remote == null && hasBackupFile(root)) {
+            if (hasPendingMirror()) {
+                recoverMirror(root, allowWrite = false)
+                return@withContext
+            }
+            val backups = readBackups(root)
+            val remote = backups.best
+            if (remote == null && backups.exists) {
                 _status.value = DocumentSyncStatus.ERROR
-            } else if (remote != null && preferences.getString("last_hash", null) != hash(remote)) {
-                if (sameData(remote, backupRepository.exportJson())) {
-                    rememberHash(remote)
+            } else if (remote != null && preferences.getString("last_hash", null) != hash(remote.raw)) {
+                if (sameDocumentBackupData(remote.payload, exportBackup().payload)) {
+                    rememberHash(remote.raw)
                     _status.value = DocumentSyncStatus.READY
                 } else _status.value = DocumentSyncStatus.CONFLICT
             } else {
                 _status.value = DocumentSyncStatus.READY
             }
             if (_status.value == DocumentSyncStatus.READY && migrateLegacyMaterials()) {
-                writeBackup(root, backupRepository.exportJson())
+                writeBackup(root, exportBackup())
             }
         }
     }
 
     suspend fun restoreFromDocuments() = mutex.withLock {
         withContext(Dispatchers.IO) {
-            val remote = readBestBackup(requireRoot()) ?: error(UiKey.TEXT_THERE_IS_NO_DATA_IN_DOCUMENTS_TAKT)
-            backupRepository.importJson(remote)
-            rememberHash(remote)
-            if (migrateLegacyMaterials()) writeBackup(requireRoot(), backupRepository.exportJson())
+            val root = requireRoot()
+            val remote = readBackups(root).best ?: error(UiKey.TEXT_THERE_IS_NO_DATA_IN_DOCUMENTS_TAKT)
+            backupRepository.importJson(remote.raw)
+            rememberHash(remote.raw)
+            if (migrateLegacyMaterials()) writeBackup(root, exportBackup())
             _status.value = DocumentSyncStatus.READY
         }
     }
 
     /** Read a stable candidate without changing local data or acknowledging a conflict. */
-    suspend fun readBackupForReview(): String = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            readBestBackup(requireRoot()) ?: error(UiKey.TEXT_THERE_IS_NO_DATA_IN_DOCUMENTS_TAKT)
+    suspend fun readBackupForReview(): BackupRestoreReview {
+        val (local, source) = mutex.withLock {
+            withContext(Dispatchers.IO) {
+                val source = readBackups(requireRoot()).best ?: error(UiKey.TEXT_THERE_IS_NO_DATA_IN_DOCUMENTS_TAKT)
+                exportBackup().payload to source.payload
+            }
         }
+        return withContext(Dispatchers.Default) { BackupRestoreReview(local, source) }
     }
 
-    suspend fun importSelectedFromDocuments(selection: BackupRestoreSelection) = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            restoreReviewedDocuments(requireRoot(), selection)
-        }
-    }
-
-    private suspend fun restoreReviewedDocuments(root: DocumentFile, selection: BackupRestoreSelection) {
-        val current = readBestBackup(root) ?: error(UiKey.TEXT_THERE_IS_NO_DATA_IN_DOCUMENTS_TAKT)
-        check(BackupPayloadCodec.decode(current) == selection.review.incoming) {
-            UiKey.TEXT_THE_COPY_IN_DOCUMENTS_TAKT_HAS_CHANGED_REVIEW_THE_DIFFERENCES_AGAIN
-        }
-        backupRepository.importSelection(selection)
-        val merged = backupRepository.exportJson()
-        if (sameData(current, merged) && mainIsValid(root)) rememberHash(current)
-        else mirrorSelection(root) { merged }
-        _status.value = DocumentSyncStatus.READY
-    }
-
-    suspend fun importSelectedFromFile(selection: BackupRestoreSelection) = mutex.withLock {
+    suspend fun importSelectedFromDocuments(selection: BackupRestoreSelection): DocumentSyncStatus = mutex.withLock {
         withContext(Dispatchers.IO) {
             val root = requireRoot()
-            backupRepository.importSelection(selection)
-            mirrorSelection(root, backupRepository::exportJson)
-            _status.value = DocumentSyncStatus.READY
+            val current = readBackups(root)
+            val source = current.best ?: error(UiKey.TEXT_THERE_IS_NO_DATA_IN_DOCUMENTS_TAKT)
+            check(source.payload == selection.review.incoming) {
+                UiKey.TEXT_THE_COPY_IN_DOCUMENTS_TAKT_HAS_CHANGED_REVIEW_THE_DIFFERENCES_AGAIN
+            }
+            applyAndMirror(root, current, selection)
         }
     }
 
-    private suspend fun mirrorSelection(root: DocumentFile, export: suspend () -> String) {
-        try {
-            writeBackup(root, export())
-        } catch (failure: Exception) {
-            _status.value = DocumentSyncStatus.ERROR
-            throw failure
+    suspend fun importSelectedFromFile(selection: BackupRestoreSelection): DocumentSyncStatus = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val root = requireRoot()
+            applyAndMirror(root, readBackups(root), selection)
+        }
+    }
+
+    private suspend fun applyAndMirror(
+        root: DocumentFile,
+        before: DocumentBackups,
+        selection: BackupRestoreSelection,
+    ): DocumentSyncStatus {
+        val baseline = before.fingerprint(root)
+        backupRepository.importSelection(selection)
+        return mirrorAttempt {
+            check(preferences.edit().putString(PENDING_MIRROR_SOURCE, baseline)
+                .putString(PENDING_MIRROR_LOCAL, "").commit())
+            val local = exportBackup()
+            if (!BackupMerger.sameRestoreResult(local.payload, selection.result)) return@mirrorAttempt DocumentSyncStatus.CONFLICT
+            val localHash = hash(local.raw)
+            check(preferences.edit().putString(PENDING_MIRROR_LOCAL, localHash).commit())
+            val remote = readBackups(root, before)
+            completeMirror(root, remote, local, baseline, allowWrite = true)
+        }
+    }
+
+    suspend fun retryBackupMirror(): DocumentSyncStatus = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (!hasPendingMirror()) return@withContext _status.value
+            val root = rootOrNull() ?: return@withContext DocumentSyncStatus.DISCONNECTED.also { _status.value = it }
+            recoverMirror(root, allowWrite = true)
+        }
+    }
+
+    private fun hasPendingMirror() = preferences.contains(PENDING_MIRROR_LOCAL)
+
+    private suspend fun recoverMirror(root: DocumentFile, allowWrite: Boolean): DocumentSyncStatus = mirrorAttempt {
+        val local = exportBackup()
+        if (hash(local.raw) != preferences.getString(PENDING_MIRROR_LOCAL, null)) {
+            DocumentSyncStatus.CONFLICT
+        } else {
+            completeMirror(root, readBackups(root), local, preferences.getString(PENDING_MIRROR_SOURCE, null), allowWrite)
+        }
+    }
+
+    private suspend fun completeMirror(
+        root: DocumentFile, remote: DocumentBackups, local: BackupCopy, baseline: String?, allowWrite: Boolean,
+    ): DocumentSyncStatus {
+        if (baseline != null && !baseline.startsWith("${root.uri}\n")) return DocumentSyncStatus.CONFLICT
+        val main = remote.main?.copy
+        if (main != null && sameDocumentBackupData(main.payload, local.payload)) {
+            rememberHash(main.raw)
+            return DocumentSyncStatus.READY
+        }
+        val current = remote.fingerprint(root) ?: return DocumentSyncStatus.MIRROR_PENDING
+        if (current != baseline) return DocumentSyncStatus.CONFLICT
+        if (!allowWrite) return DocumentSyncStatus.MIRROR_PENDING
+        writeBackup(root, local, remote)
+        return DocumentSyncStatus.READY
+    }
+
+    private suspend fun mirrorAttempt(action: suspend () -> DocumentSyncStatus): DocumentSyncStatus {
+        return try {
+            action().also { _status.value = it }
+        } catch (cancelled: CancellationException) {
+            _status.value = DocumentSyncStatus.MIRROR_PENDING
+            throw cancelled
+        } catch (_: Exception) {
+            DocumentSyncStatus.MIRROR_PENDING.also { _status.value = it }
         }
     }
 
     suspend fun saveCurrentToDocuments() = mutex.withLock {
         withContext(Dispatchers.IO) {
             migrateLegacyMaterials()
-            writeBackup(requireRoot(), backupRepository.exportJson())
+            writeBackup(requireRoot(), exportBackup())
             _status.value = DocumentSyncStatus.READY
         }
     }
@@ -176,7 +247,10 @@ class TaktDocumentStore(
     @OptIn(FlowPreview::class)
     fun startAutoSync(scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) {
-            runCatching { resume() }.onFailure { _status.value = DocumentSyncStatus.ERROR }
+            runCatching { resume() }.onFailure {
+                if (it is CancellationException) throw it
+                _status.value = DocumentSyncStatus.ERROR
+            }
             val tables = arrayOf(
                 "courses", "schedule_rules", "schedule_one_off", "schedule_exceptions",
                 "lesson_absences", "grade_items", "grade_scales", "grade_overrides",
@@ -187,7 +261,10 @@ class TaktDocumentStore(
                 settingsRepository.settings.map { Unit },
                 backupRepository.changes,
             ).debounce(350).collect {
-                runCatching { syncIfChanged() }.onFailure { _status.value = DocumentSyncStatus.ERROR }
+                runCatching { syncIfChanged() }.onFailure {
+                    if (it is CancellationException) throw it
+                    _status.value = DocumentSyncStatus.ERROR
+                }
             }
         }
     }
@@ -199,22 +276,25 @@ class TaktDocumentStore(
                 _status.value = DocumentSyncStatus.DISCONNECTED
                 return@withContext
             }
-            val localBeforeMigration = backupRepository.exportJson()
-            val remote = readBestBackup(root)
+            val localBeforeMigration = exportBackup()
+            val backups = readBackups(root)
+            val remote = backups.best
             val known = preferences.getString("last_hash", null)
-            if (remote == null && hasBackupFile(root)) {
+            if (remote == null && backups.exists) {
                 _status.value = DocumentSyncStatus.ERROR
                 return@withContext
             }
-            if (remote != null && hash(remote) != known) {
-                if (sameData(remote, localBeforeMigration)) rememberHash(remote)
+            if (remote != null && hash(remote.raw) != known) {
+                if (sameDocumentBackupData(remote.payload, localBeforeMigration.payload)) rememberHash(remote.raw)
                 else {
                     _status.value = DocumentSyncStatus.CONFLICT
                     return@withContext
                 }
             }
-            val local = if (migrateLegacyMaterials()) backupRepository.exportJson() else localBeforeMigration
-            if (remote == null || !sameData(remote, local) || !mainIsValid(root)) writeBackup(root, local)
+            val local = if (migrateLegacyMaterials()) exportBackup() else localBeforeMigration
+            if (backups.main?.copy == null || !sameDocumentBackupData(backups.main.copy.payload, local.payload)) {
+                writeBackup(root, local, backups)
+            }
         }
     }
 
@@ -365,54 +445,81 @@ class TaktDocumentStore(
 
     private fun requireRoot() = rootOrNull() ?: error(UiKey.TEXT_CONNECT_DOCUMENTS_TAKT_IN_SETTINGS_FIRST)
 
-    private fun readBestBackup(root: DocumentFile): String? {
-        for (name in listOf("data.json", "data.previous.json")) {
-            val file = root.findFile(name) ?: continue
-            val raw = runCatching { resolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
-            if (raw != null && runCatching { BackupPayloadCodec.decode(raw) }.isSuccess) return raw
-        }
-        return null
+    private data class BackupCopy(val raw: String, val payload: BackupPayload)
+    private data class BackupFile(val file: DocumentFile, val raw: String?, val copy: BackupCopy?)
+    private data class DocumentBackups(val main: BackupFile?, val fallback: BackupFile?) {
+        val best get() = main?.copy ?: fallback?.copy
+        val exists get() = main != null || fallback != null
     }
 
-    private fun hasBackupFile(root: DocumentFile) =
-        root.findFile("data.json") != null || root.findFile("data.previous.json") != null
+    private suspend fun exportBackup(): BackupCopy {
+        val raw = backupRepository.exportJson()
+        return BackupCopy(raw, BackupPayloadCodec.decode(raw))
+    }
 
-    private fun mainIsValid(root: DocumentFile): Boolean = root.findFile("data.json")?.let { main ->
-        runCatching {
-            resolver.openInputStream(main.uri)?.bufferedReader()?.use { BackupPayloadCodec.decode(it.readText()) }
-                ?: error(UiKey.TEXT_COULD_NOT_READ_DATA_JSON)
-        }.isSuccess
-    } ?: false
+    private fun readBackups(root: DocumentFile, reuse: DocumentBackups? = null): DocumentBackups {
+        val children = root.listFiles()
+        fun read(name: String, loaded: BackupFile?): BackupFile? {
+            val file = children.firstOrNull { it.name == name } ?: return null
+            val raw = try {
+                readRaw(file)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            val copy = if (raw == loaded?.raw) loaded?.copy
+                else raw?.let { runCatching { BackupCopy(it, BackupPayloadCodec.decode(it)) }.getOrNull() }
+            return BackupFile(file, raw, copy)
+        }
+        val main = read("data.json", reuse?.main)
+        return DocumentBackups(main, if (main?.copy == null) read("data.previous.json", reuse?.fallback) else null)
+    }
 
-    private fun writeBackup(root: DocumentFile, raw: String) {
-        BackupPayloadCodec.decode(raw)
-        val main = root.findFile("data.json")
-        if (main != null && mainIsValid(root)) {
+    private fun DocumentBackups.fingerprint(root: DocumentFile): String? {
+        if (main != null && main.raw == null) return null
+        val bestHash = best?.let { hash(it.raw) } ?: if (exists) return null else ""
+        return "${root.uri}\n$bestHash"
+    }
+
+    private suspend fun writeBackup(root: DocumentFile, copy: BackupCopy, current: DocumentBackups = readBackups(root)) {
+        check(current.main == null || current.main.raw != null) { UiKey.TEXT_COULD_NOT_READ_DATA_JSON }
+        currentCoroutineContext().ensureActive()
+        val oldMain = current.main?.copy
+        if (oldMain != null) {
             val previous = root.findFile("data.previous.json") ?: root.createFile("application/json", "data.previous.json")
                 ?: error(UiKey.TEXT_COULD_NOT_CREATE_A_PREVIOUS_COPY)
-            resolver.openInputStream(main.uri).use { input ->
-                resolver.openOutputStream(previous.uri, "wt").use { output ->
-                    requireNotNull(input); requireNotNull(output)
-                    input.copyTo(output)
-                }
+            resolver.openOutputStream(previous.uri, "wt")?.bufferedWriter()?.use { it.write(oldMain.raw) }
+                ?: error(UiKey.TEXT_COULD_NOT_CREATE_A_PREVIOUS_COPY)
+            require(readRaw(previous) == oldMain.raw) {
+                UiKey.TEXT_COULD_NOT_VERIFY_DATA_JSON_AFTER_WRITING
             }
         }
-        val target = main ?: root.createFile("application/json", "data.json") ?: error(UiKey.TEXT_COULD_NOT_CREATE_DATA_JSON)
-        resolver.openOutputStream(target.uri, "wt")?.bufferedWriter()?.use { it.write(raw) }
+        currentCoroutineContext().ensureActive()
+        val target = current.main?.let {
+            check(readRaw(it.file) == it.raw) { UiKey.TEXT_THE_COPY_IN_DOCUMENTS_TAKT_HAS_CHANGED_REVIEW_THE_DIFFERENCES_AGAIN }
+            it.file
+        } ?: run {
+            check(root.findFile("data.json") == null) { UiKey.TEXT_THE_COPY_IN_DOCUMENTS_TAKT_HAS_CHANGED_REVIEW_THE_DIFFERENCES_AGAIN }
+            root.createFile("application/json", "data.json") ?: error(UiKey.TEXT_COULD_NOT_CREATE_DATA_JSON)
+        }
+        resolver.openOutputStream(target.uri, "wt")?.bufferedWriter()?.use { it.write(copy.raw) }
             ?: error(UiKey.TEXT_COULD_NOT_WRITE_DATA_JSON)
-        require(resolver.openInputStream(target.uri)?.bufferedReader()?.use { it.readText() } == raw) {
+        require(readRaw(target) == copy.raw) {
             UiKey.TEXT_COULD_NOT_VERIFY_DATA_JSON_AFTER_WRITING
         }
-        rememberHash(raw)
+        rememberHash(copy.raw)
     }
 
-    private fun rememberHash(raw: String) { preferences.edit().putString("last_hash", hash(raw)).apply() }
+    private fun readRaw(file: DocumentFile): String? =
+        resolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+
+    private fun rememberHash(raw: String) {
+        preferences.edit().putString("last_hash", hash(raw))
+            .remove(PENDING_MIRROR_SOURCE).remove(PENDING_MIRROR_LOCAL).apply()
+    }
     private fun hash(raw: String) = MessageDigest.getInstance("SHA-256")
         .digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
-    private fun sameData(a: String, b: String) =
-        sameDocumentBackupData(a, b)
-
-    private fun isPristine(raw: String): Boolean = BackupPayloadCodec.decode(raw).hasNoUserContent()
 
     /** Convert older persisted document URIs while their original grant still exists. */
     private suspend fun migrateLegacyMaterials(): Boolean {

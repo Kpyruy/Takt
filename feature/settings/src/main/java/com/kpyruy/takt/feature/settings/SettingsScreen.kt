@@ -120,12 +120,8 @@ fun SettingsScreen(
     fun reviewDocuments(initialSelection: Set<BackupSection> = emptySet()) {
         scope.launch {
             runCatching {
-                val sourceRaw = documentStore.readBackupForReview()
-                val localRaw = backupRepository.exportJson()
-                backupReview = withContext(Dispatchers.Default) {
-                    BackupReviewState(prepareBackupRestoreReview(localRaw, sourceRaw),
-                        BackupReviewSource.DOCUMENTS, initialSelection)
-                }
+                backupReview = BackupReviewState(documentStore.readBackupForReview(),
+                    BackupReviewSource.DOCUMENTS, initialSelection)
             }.onFailure {
                 if (it is CancellationException) throw it
                 backupMessage = uiMessage(UiKey.FORMAT_RECOVERY_ERROR_VALUE, uiArg(it.message.orEmpty()))
@@ -188,6 +184,7 @@ fun SettingsScreen(
             backupMessage = when (result.getOrNull()) {
                 DocumentSyncStatus.READY -> uiMessage(UiKey.TEXT_DOCUMENTS_TAKT_IS_CONNECTED_DATA_IS_SYNCHRONIZED_AUTOMATICALLY)
                 DocumentSyncStatus.CONFLICT -> uiMessage(UiKey.TEXT_DIFFERENT_DATA_FOUND_CHOOSE_WHICH_VERSION_TO_KEEP)
+                DocumentSyncStatus.MIRROR_PENDING -> null
                 else -> uiMessage(UiKey.FORMAT_CONNECTION_ERROR_VALUE, uiArg(result.exceptionOrNull()?.message ?: UiKey.TEXT_UNKNOWN_ERROR))
             }
         }
@@ -212,15 +209,23 @@ fun SettingsScreen(
     }
     backupReview?.let { review ->
         BackupReviewPage(review = review, onBack = { backupReview = null }, onApply = { selection ->
-            if (review.source == BackupReviewSource.DOCUMENTS) {
-                documentStore.importSelectedFromDocuments(selection)
-            } else if (documentStore.isConnected) {
-                documentStore.importSelectedFromFile(selection)
-            } else {
-                backupRepository.importSelection(selection)
+            val mirror = when {
+                review.source == BackupReviewSource.DOCUMENTS -> documentStore.importSelectedFromDocuments(selection)
+                documentStore.isConnected -> documentStore.importSelectedFromFile(selection)
+                else -> {
+                    backupRepository.importSelection(selection)
+                    null
+                }
             }
-            backupMessage = if (documentStore.isConnected) uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED_AND_SAVED)
-                else uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED)
+            backupMessage = when (mirror) {
+                DocumentSyncStatus.READY -> uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED_AND_SAVED)
+                DocumentSyncStatus.MIRROR_PENDING -> null
+                else -> uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED)
+            }
+            if (mirror == DocumentSyncStatus.MIRROR_PENDING || mirror == DocumentSyncStatus.CONFLICT) {
+                showPeriods = false
+                showDocuments = true
+            }
         })
         return
     }
@@ -308,6 +313,7 @@ fun SettingsScreen(
                     DocumentSyncStatus.READY -> t(UiKey.TEXT_CONNECTED_SYNCHRONIZATION_IS_ACTIVE)
                     DocumentSyncStatus.CONFLICT -> t(UiKey.TEXT_THE_LOCAL_DATA_AND_THE_COPY_IN_DOCUMENTS_TAKT_ARE_DIFFERENT)
                     DocumentSyncStatus.ERROR -> t(UiKey.TEXT_SYNCHRONIZATION_ERROR_CHECK_FOLDER_ACCESS)
+                    DocumentSyncStatus.MIRROR_PENDING -> t(UiKey.TEXT_BACKUP_APPLIED_MIRROR_PENDING)
                     DocumentSyncStatus.DISCONNECTED -> t(UiKey.TEXT_NOT_CONNECTED)
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -320,6 +326,28 @@ fun SettingsScreen(
             }
             OutlinedButton(onClick = { folderLauncher.launch(android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")) }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (documentStatus == DocumentSyncStatus.DISCONNECTED) t(UiKey.TEXT_CONNECT_DOCUMENTS) else t(UiKey.TEXT_CHANGE_FOLDER))
+            }
+            if (documentStatus == DocumentSyncStatus.MIRROR_PENDING) {
+                Button(onClick = {
+                    retryingMirror = true
+                    scope.launch {
+                        try {
+                            when (documentStore.retryBackupMirror()) {
+                                DocumentSyncStatus.READY -> backupMessage = uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED_AND_SAVED)
+                                DocumentSyncStatus.CONFLICT -> backupMessage = uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED)
+                                else -> Unit
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            backupMessage = uiMessage(UiKey.FORMAT_SAVE_ERROR_VALUE, uiArg(failure.message.orEmpty()))
+                        } finally {
+                            retryingMirror = false
+                        }
+                    }
+                }, enabled = !retryingMirror, modifier = Modifier.fillMaxWidth()) {
+                    Text(t(UiKey.TEXT_RETRY_BACKUP_MIRROR))
+                }
             }
             if (documentStatus == DocumentSyncStatus.CONFLICT) {
                 Button(onClick = { reviewDocuments() }, modifier = Modifier.fillMaxWidth()) {

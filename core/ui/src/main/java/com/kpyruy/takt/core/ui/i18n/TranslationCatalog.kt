@@ -1534,4 +1534,12 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.WORK_ADMISSION_WARNING_DESCRIPTION to LocalizedText("The minimum score for exam admission has not been reached.", "Мінімального бала для допуску до іспиту ще не досягнуто.", "Minimálny počet bodov na pripustenie ku skúške ešte nebol dosiahnutý."),
     UiKey.WORK_MINIMUM_FOR_EXAM to LocalizedText("Minimum score for exam admission: __ARG0__ pts", "Мінімальний бал для допуску до іспиту: __ARG0__ б.", "Minimálny počet bodov na pripustenie ku skúške: __ARG0__"),
     UiKey.DOCUMENTS_FOLDER to LocalizedText("Documents/Takt", "Documents/Takt", "Documents/Takt"),
+    UiKey.TEXT_BACKUP_APPLIED_MIRROR_PENDING to LocalizedText(
+        "Data was restored on this device. The copy in Documents/Takt could not be verified.",
+        "Дані відновлено на цьому пристрої. Копію в Documents/Takt не вдалося підтвердити.",
+        "Údaje boli obnovené v tomto zariadení. Kópiu v priečinku Documents/Takt sa nepodarilo overiť.",
+    ),
+    UiKey.TEXT_RETRY_BACKUP_MIRROR to LocalizedText(
+        "Retry saving the copy", "Повторити збереження копії", "Zopakovať uloženie kópie",
+    ),
 )
