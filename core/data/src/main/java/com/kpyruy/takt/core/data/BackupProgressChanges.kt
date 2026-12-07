@@ -1,6 +1,6 @@
 package com.kpyruy.takt.core.data
 
-data class BackupValueChange<T> internal constructor(val before: T?, val after: T?)
+data class BackupValueChange<T>(val before: T?, val after: T?)
 
 class BackupProgressChanges internal constructor(before: BackupPayload, after: BackupPayload) {
     val courses = changes(before.courses, after.courses, BackupCourse::id).filter { change ->
