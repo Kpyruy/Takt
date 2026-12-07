@@ -39,7 +39,6 @@ internal class GuidedTourData(appearance: AppSettings, today: LocalDate = LocalD
     val planning = MutableStateFlow<PlanningSnapshot?>(snapshot)
 
     override fun observeCourses() = flowOf(courses)
-    override fun observeSemester(semester: Int) = flowOf(courses.filter { it.semester == semester })
     override fun observeCourse(courseId: String) = flowOf(courses.find { it.id == courseId })
     override fun observeItems(courseId: String) = flowOf(emptyList<GradeItem>())
     override fun observeAllItems() = flowOf(emptyList<GradeItem>())
@@ -60,7 +59,14 @@ internal class GuidedTourData(appearance: AppSettings, today: LocalDate = LocalD
     // Defensive no-ops: even an accessibility action cannot write through a demo repository.
     override suspend fun upsertImportedCourses(courses: List<Course>, selectedLocalIds: Map<String, String>) = 0
     override suspend fun importedCourseChoices() = emptySet<String>()
-    override suspend fun addCourse(title: String, code: String, credits: Int, semester: Int) = "tour-only"
+    override suspend fun addCourse(
+        title: String,
+        code: String,
+        credits: Int,
+        semester: Int,
+        gradingType: CourseGradingType,
+        iconKey: String?,
+    ) = "tour-only"
     override suspend fun setIcon(courseId: String, iconKey: String?) = Unit
     override suspend fun setColor(courseId: String, colorKey: String?) = Unit
     override suspend fun updateStatus(courseId: String, status: CourseStatus) = Unit

@@ -133,26 +133,11 @@ class CourseDocumentDownloads(context: Context, private val documents: TaktDocum
             preferences.getString("mime:$key", null) ?: document.mimeType)
     }
 
-    suspend fun refreshAvailable(course: Course, document: CourseDocumentFile, repository: CourseDocumentsRepository): Boolean {
-        if (saved(course, document) != null) return refreshSaved(course, document, repository)
-        val local = available(course, document) ?: return false
-        suspend fun digest(uri: Uri) = withContext(Dispatchers.IO) {
-            resolver.openInputStream(uri)?.use { input ->
-                val hash = MessageDigest.getInstance("SHA-256"); val buffer = ByteArray(32 * 1024)
-                while (true) { currentCoroutineContext().ensureActive(); val n = input.read(buffer); if (n < 0) break; hash.update(buffer, 0, n) }
-                hash.digest().toList()
-            }
-        }
-        val before = digest(local.uri)
-        val fresh = cached(course, document, repository, refresh = true)
-        return before != digest(fresh.uri)
-    }
-
     suspend fun refreshSaved(course: Course, document: CourseDocumentFile, repository: CourseDocumentsRepository): Boolean {
         val old = saved(course, document) ?: return false
-        val before = withContext(Dispatchers.IO) { resolver.openInputStream(old)!!.use(::contentHash) }
+        val before = withContext(Dispatchers.IO) { resolver.openInputStream(old)!!.use { contentHash(it) } }
         val source = cached(course, document, repository, refresh = true)
-        val after = withContext(Dispatchers.IO) { source.file.inputStream().use(::contentHash) }
+        val after = withContext(Dispatchers.IO) { source.file.inputStream().use { contentHash(it) } }
         save(course, document, source)
         return before != after
     }
@@ -162,29 +147,24 @@ class CourseDocumentDownloads(context: Context, private val documents: TaktDocum
             check(documents.isConnected) { "Connect Documents/Takt before downloading" }
             val previous = saved(course, document)
             val savedKey = savedKey(course, document)
-            val digest = source.file.inputStream().use { input ->
-                val hash = MessageDigest.getInstance("SHA-256")
-                val buffer = ByteArray(32 * 1024)
-                while (true) { currentCoroutineContext().ensureActive(); val count = input.read(buffer); if (count < 0) break; hash.update(buffer, 0, count) }
-                hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-            }
+            val digest = source.file.inputStream().use { contentHash(it) }
             val existingHash = previous?.let { uri ->
-                try { resolver.openInputStream(uri)?.use { input ->
-                    val hash = MessageDigest.getInstance("SHA-256"); val buffer = ByteArray(32 * 1024)
-                    while (true) { currentCoroutineContext().ensureActive(); val count = input.read(buffer); if (count < 0) break; hash.update(buffer, 0, count) }
-                    hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-                } } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { null }
+                try {
+                    resolver.openInputStream(uri)?.use { contentHash(it) }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
             }
             if (previous != null && existingHash == digest &&
                 documents.sourceDisplayName(previous) == CourseDocumentPaths.fileName(source.fileName)) {
-                preferences.edit().putString("saved-hash:$savedKey", digest).apply()
                 return@withContext previous
             }
             val uri = documents.saveDownloadedDocument(course.code, source.file, source.fileName, source.mimeType)
             currentCoroutineContext().ensureActive()
             check(preferences.edit().putString("saved:$savedKey", uri.toString())
                 .remove("retired:$uri")
-                .putString("saved-hash:$savedKey", digest)
                 .putString("saved-name:$savedKey", documents.sourceDisplayName(uri))
                 .putString("saved-mime:$savedKey", source.mimeType).commit()) { "Could not index saved document" }
             if (previous != null && previous != uri) {
@@ -195,9 +175,15 @@ class CourseDocumentDownloads(context: Context, private val documents: TaktDocum
         }
     }
 
-    private fun contentHash(input: InputStream): String {
-        val hash = MessageDigest.getInstance("SHA-256"); val buffer = ByteArray(32 * 1024)
-        while (true) { val count = input.read(buffer); if (count < 0) break; hash.update(buffer, 0, count) }
+    private suspend fun contentHash(input: InputStream): String {
+        val hash = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(32 * 1024)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val count = input.read(buffer)
+            if (count < 0) break
+            hash.update(buffer, 0, count)
+        }
         return hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 

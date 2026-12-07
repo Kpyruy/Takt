@@ -115,7 +115,8 @@ class EveningGlassReviewTest {
         val before = runBlocking { data.settingsRepository.settings.first() }
         runBlocking {
             data.settingsRepository.setThemeFamily(ThemeFamily.BLUE)
-            data.backupRepository.importSelectedJson(backup, data.backupRepository.exportJson(), setOf(BackupSection.APPEARANCE))
+            val review = prepareBackupRestoreReview(data.backupRepository.exportJson(), backup)
+            data.backupRepository.importSelection(review.select(setOf(BackupSection.APPEARANCE)))
         }
         assertEquals(saved, runBlocking { data.settingsRepository.settings.first() }.selectedCustomTheme)
         assertEquals(before.language, runBlocking { data.settingsRepository.settings.first() }.language)

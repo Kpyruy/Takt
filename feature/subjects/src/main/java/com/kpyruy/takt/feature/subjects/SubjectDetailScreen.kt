@@ -57,6 +57,7 @@ import com.kpyruy.takt.core.ui.components.CourseAvatar
 import com.kpyruy.takt.core.ui.components.taktPressFeedback
 import com.kpyruy.takt.core.data.ExamRepository
 import com.kpyruy.takt.core.data.GradeRepository
+import com.kpyruy.takt.core.data.PlanningSnapshot
 import com.kpyruy.takt.core.data.ScheduleRepository
 import com.kpyruy.takt.core.data.AppSettingsRepository
 import com.kpyruy.takt.core.data.StudyContentRepository
@@ -105,20 +106,22 @@ fun SubjectDetailScreen(
     onOpenDocumentSettings: () -> Unit = onOpenUisSettings,
     registeredExams: List<UisExamTerm> = emptyList(),
     onOpenExamTerms: (() -> Unit)? = null,
+    planning: PlanningSnapshot? = null,
 ) {
     val documentFolderState by documentStore.status.collectAsStateWithLifecycle()
     val documentAccountGeneration by (courseDocumentsRepository?.accountGeneration ?: remember { kotlinx.coroutines.flow.MutableStateFlow(0L) }).collectAsStateWithLifecycle()
     val documentsContext = androidx.compose.ui.platform.LocalContext.current
     val downloads = remember(documentStore, documentAccountGeneration) { com.kpyruy.takt.core.data.CourseDocumentDownloads(documentsContext, documentStore, documentAccountGeneration, courseDocumentsRepository?.cacheOwnerKey) }
     val course by remember(repository, courseId) { repository.observeCourse(courseId) }.collectAsStateWithLifecycle(initialValue = null)
-    val allCourses by remember(repository) { repository.observeCourses() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allCourses = planning?.courses ?: remember(repository) { repository.observeCourses() }
+        .collectAsStateWithLifecycle(initialValue = emptyList()).value
     val gradeItems by remember(gradeRepository, courseId) { gradeRepository.observeItems(courseId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val gradeScale by remember(gradeRepository, courseId) { gradeRepository.observeScale(courseId) }.collectAsStateWithLifecycle(initialValue = GradeScale.default())
     val manualGrade by remember(gradeRepository, courseId) { gradeRepository.observeManualGrade(courseId) }.collectAsStateWithLifecycle(initialValue = null)
     val tasks by remember(studyContentRepository, courseId) { studyContentRepository.observeTasks(courseId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val notes by remember(studyContentRepository, courseId) { studyContentRepository.observeNotes(courseId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val examInfo by remember(examRepository, courseId) { examRepository.observeExamInfo(courseId) }.collectAsStateWithLifecycle(initialValue = null)
-    val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val settings = planning?.settings ?: settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings()).value
     val lifecycleOwner = LocalLifecycleOwner.current
     val clock by androidx.compose.runtime.produceState(java.time.LocalDateTime.now(), lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -126,7 +129,7 @@ fun SubjectDetailScreen(
         }
     }
     val today = clock.toLocalDate()
-    val nextLesson = rememberNextCourseLesson(scheduleRepository, settings, allCourses, courseId, clock)
+    val nextLesson = rememberNextCourseLesson(scheduleRepository, settings, allCourses, courseId, clock, planning)
     val eligibility = remember(tasks, gradeItems) {
         ExamEligibilityCalculator.calculate(tasks, gradeItems)
     }

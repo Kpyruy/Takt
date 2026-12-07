@@ -63,6 +63,7 @@ import com.kpyruy.takt.core.data.AppReleaseRepository
 import com.kpyruy.takt.core.data.AppSettingsRepository
 import com.kpyruy.takt.core.data.BackupRepository
 import com.kpyruy.takt.core.data.BackupSection
+import com.kpyruy.takt.core.data.prepareBackupRestoreReview
 import com.kpyruy.takt.core.data.DocumentSyncStatus
 import com.kpyruy.takt.core.data.TaktDocumentStore
 import com.kpyruy.takt.core.data.StudyPlanRepository
@@ -71,9 +72,23 @@ import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.ui.components.ScreenHeader
 import com.kpyruy.takt.core.ui.components.SectionCard
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private enum class SettingsRoute {
+    ROOT, APPEARANCE, LANGUAGE, CALENDAR, TASKS, NOTIFICATIONS, PERIODS,
+    UNIVERSITY_ACCOUNT, UIS_AUTO_SYNC, DOCUMENTS, APP_UPDATES,
+    REVIEW_DOCUMENTS, REVIEW_PERIODS;
+
+    val reviewOrigin: SettingsRoute?
+        get() = when (this) {
+            REVIEW_DOCUMENTS -> DOCUMENTS
+            REVIEW_PERIODS -> PERIODS
+            else -> null
+        }
+}
 
 @Composable
 fun SettingsScreen(
@@ -95,16 +110,28 @@ fun SettingsScreen(
     val context = LocalContext.current
     var backupMessage by remember { mutableStateOf<String?>(null) }
     var backupReview by remember { mutableStateOf<BackupReviewState?>(null) }
-    var showAppearance by rememberSaveable { mutableStateOf(guidedPage == "appearance") }
-    var showLanguage by rememberSaveable { mutableStateOf(false) }
-    var showCalendar by rememberSaveable { mutableStateOf(false) }
-    var showTasks by rememberSaveable { mutableStateOf(guidedPage == "filters") }
-    var showNotifications by rememberSaveable { mutableStateOf(guidedPage == "reminders") }
-    var showPeriods by rememberSaveable { mutableStateOf(guidedPage == "periods") }
-    var showUniversityAccount by rememberSaveable { mutableStateOf(false) }
-    var showUisAutoSync by rememberSaveable { mutableStateOf(false) }
-    var showDocuments by rememberSaveable { mutableStateOf(guidedPage == "documents") }
-    var showAppUpdates by rememberSaveable { mutableStateOf(false) }
+    var retryingMirror by remember { mutableStateOf(false) }
+    var route by rememberSaveable {
+        mutableStateOf(when (guidedPage) {
+            "appearance" -> SettingsRoute.APPEARANCE
+            "filters" -> SettingsRoute.TASKS
+            "reminders" -> SettingsRoute.NOTIFICATIONS
+            "periods" -> SettingsRoute.PERIODS
+            "documents" -> SettingsRoute.DOCUMENTS
+            else -> SettingsRoute.ROOT
+        })
+    }
+    val page = if (backupReview == null) route.reviewOrigin ?: route else route
+    var routeChanges by remember { mutableStateOf(0) }
+    var periodDrafts by remember(settings.semesterPeriods) { mutableStateOf(settings.semesterPeriods) }
+    fun navigate(next: SettingsRoute) {
+        routeChanges++
+        route = next
+    }
+    fun openReview(review: BackupReviewState, origin: SettingsRoute) {
+        backupReview = review
+        navigate(if (origin == SettingsRoute.PERIODS) SettingsRoute.REVIEW_PERIODS else SettingsRoute.REVIEW_DOCUMENTS)
+    }
     val releaseState by appReleaseRepository.state.collectAsStateWithLifecycle()
     val hasUniversityAccount by universityAccountRepository.hasAccount.collectAsStateWithLifecycle()
     val uisPreview by universityAccountRepository.syncPreview.collectAsStateWithLifecycle()
@@ -116,16 +143,19 @@ fun SettingsScreen(
     val unmigratedMaterials by documentStore.unmigratedMaterials.collectAsStateWithLifecycle()
 
     fun reviewDocuments(initialSelection: Set<BackupSection> = emptySet()) {
+        val origin = page
+        val requestRoute = routeChanges
         scope.launch {
-            runCatching {
-                val sourceRaw = documentStore.readBackupForReview()
-                val localRaw = backupRepository.exportJson()
-                backupReview = withContext(Dispatchers.Default) {
-                    BackupReviewState(localRaw, sourceRaw, BackupReviewSource.DOCUMENTS, initialSelection)
+            try {
+                val review = BackupReviewState(documentStore.readBackupForReview(),
+                    BackupReviewSource.DOCUMENTS, initialSelection)
+                if (requestRoute == routeChanges) openReview(review, origin)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (requestRoute == routeChanges) {
+                    backupMessage = uiMessage(UiKey.FORMAT_RECOVERY_ERROR_VALUE, uiArg(failure.message.orEmpty()))
                 }
-            }.onFailure {
-                backupMessage = uiMessage(UiKey.FORMAT_RECOVERY_ERROR_VALUE, uiArg(it.message.orEmpty()))
-                showPeriods = false
             }
         }
     }
@@ -156,6 +186,7 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
+            val requestRoute = routeChanges
             scope.launch {
                 val result = runCatching {
                     val raw = withContext(Dispatchers.IO) {
@@ -164,10 +195,13 @@ fun SettingsScreen(
                         stream.bufferedReader().use { it.readText() }
                     }
                     val localRaw = backupRepository.exportJson()
-                    backupReview = withContext(Dispatchers.Default) {
-                        BackupReviewState(localRaw, raw, BackupReviewSource.JSON_FILE)
+                    withContext(Dispatchers.Default) {
+                        BackupReviewState(prepareBackupRestoreReview(localRaw, raw), BackupReviewSource.JSON_FILE)
                     }
                 }
+                result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                if (requestRoute != routeChanges) return@launch
+                result.getOrNull()?.let { openReview(it, SettingsRoute.DOCUMENTS) }
                 backupMessage = if (result.isSuccess) {
                     null
                 } else {
@@ -183,60 +217,73 @@ fun SettingsScreen(
             backupMessage = when (result.getOrNull()) {
                 DocumentSyncStatus.READY -> uiMessage(UiKey.TEXT_DOCUMENTS_TAKT_IS_CONNECTED_DATA_IS_SYNCHRONIZED_AUTOMATICALLY)
                 DocumentSyncStatus.CONFLICT -> uiMessage(UiKey.TEXT_DIFFERENT_DATA_FOUND_CHOOSE_WHICH_VERSION_TO_KEEP)
+                DocumentSyncStatus.MIRROR_PENDING -> null
                 else -> uiMessage(UiKey.FORMAT_CONNECTION_ERROR_VALUE, uiArg(result.exceptionOrNull()?.message ?: UiKey.TEXT_UNKNOWN_ERROR))
             }
         }
     }
 
-    if (showAppUpdates) {
-        AppUpdatesPage(appReleaseRepository, onBack = { showAppUpdates = false })
+    if (page == SettingsRoute.APP_UPDATES) {
+        AppUpdatesPage(appReleaseRepository, onBack = { navigate(SettingsRoute.ROOT) })
         return
     }
-    if (showAppearance) {
+    if (page == SettingsRoute.APPEARANCE) {
         AppearanceSettingsPage(
             settings = settings,
-            onBack = { showAppearance = false },
+            onBack = { navigate(SettingsRoute.ROOT) },
             onApply = { preview ->
                 saves.launch {
                     settingsRepository.setAppearance(preview)
-                    showAppearance = false
+                    navigate(SettingsRoute.ROOT)
                 }
             },
         )
         return
     }
-    backupReview?.let { review ->
-        BackupReviewPage(review = review, onBack = { backupReview = null }, onApply = { selected ->
-            if (review.source == BackupReviewSource.DOCUMENTS) {
-                documentStore.importSelectedFromDocuments(review.sourceRaw, review.localRaw, selected)
-            } else if (documentStore.isConnected) {
-                documentStore.importSelectedFromFile(review.sourceRaw, review.localRaw, selected)
-            } else {
-                backupRepository.importSelectedJson(review.sourceRaw, review.localRaw, selected)
+    val reviewOrigin = page.reviewOrigin
+    val review = backupReview
+    if (reviewOrigin != null && review != null) {
+        BackupReviewPage(review = review, onBack = {
+            backupReview = null
+            if (route.reviewOrigin != null) navigate(reviewOrigin)
+        }, onApply = { selection ->
+            val mirror = when {
+                review.source == BackupReviewSource.DOCUMENTS -> documentStore.importSelectedFromDocuments(selection)
+                documentStore.isConnected -> documentStore.importSelectedFromFile(selection)
+                else -> {
+                    backupRepository.importSelection(selection)
+                    null
+                }
             }
-            backupMessage = if (documentStore.isConnected) uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED_AND_SAVED)
-                else uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED)
+            backupMessage = when (mirror) {
+                DocumentSyncStatus.READY -> uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED_AND_SAVED)
+                DocumentSyncStatus.MIRROR_PENDING -> null
+                else -> uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED)
+            }
+            if (mirror == DocumentSyncStatus.MIRROR_PENDING || mirror == DocumentSyncStatus.CONFLICT) {
+                navigate(SettingsRoute.DOCUMENTS)
+            }
         })
         return
     }
-    if (showLanguage) {
+    if (page == SettingsRoute.LANGUAGE) {
         LanguageSettingsPage(
             selected = settings.language,
             courseNameLanguage = settings.courseNameLanguage,
             ukrainianFallback = settings.ukrainianCourseNameFallback,
-            onBack = { showLanguage = false },
+            onBack = { navigate(SettingsRoute.ROOT) },
             onSelected = { language ->
-                saves.queue { settingsRepository.setLanguage(language); showLanguage = false }
+                saves.queue { settingsRepository.setLanguage(language); navigate(SettingsRoute.ROOT) }
             },
             onCourseNameSelected = { saves.queue { settingsRepository.setCourseNameLanguage(it) } },
             onUkrainianFallbackSelected = { saves.queue { settingsRepository.setUkrainianCourseNameFallback(it) } },
         )
         return
     }
-    if (showCalendar) {
+    if (page == SettingsRoute.CALENDAR) {
         CalendarSettingsPage(
             settings = settings,
-            onBack = { showCalendar = false },
+            onBack = { navigate(SettingsRoute.ROOT) },
             onCancellationStyle = { saves.queue { settingsRepository.setCancellationStyle(it) } },
             onShowHiddenLessons = { saves.queue { settingsRepository.setShowHiddenLessons(it) } },
             onParityOverride = { saves.queue { settingsRepository.setParityOverride(it) } },
@@ -246,27 +293,33 @@ fun SettingsScreen(
         return
     }
 
-    if (showNotifications) {
+    if (page == SettingsRoute.NOTIFICATIONS) {
         NotificationsSettingsPage(settings.reminders,
             onChange = { saves.queue { settingsRepository.updateReminders(it) } },
-            onBack = { showNotifications = false })
+            onBack = { navigate(SettingsRoute.ROOT) })
         return
     }
-    if (showTasks) {
+    if (page == SettingsRoute.TASKS) {
         TaskSettingsPage(
             filter = settings.homeWorkFilter,
-            onBack = { showTasks = false },
+            onBack = { navigate(SettingsRoute.ROOT) },
             onChange = { saves.queue { settingsRepository.setHomeWorkFilter(it) } },
         )
         return
     }
-    if (showPeriods) {
+    if (page == SettingsRoute.PERIODS) {
         val currentSemester = settings.effectiveCurrentSemester(courses)
         SemesterPeriodsPage(
             semesters = (courses.map { it.semester } + settings.semesterPeriods.keys + listOfNotNull(currentSemester)).distinct().sorted(),
             currentSemester = currentSemester,
             settings = settings,
-            onBack = { showPeriods = false },
+            drafts = periodDrafts,
+            onDraftChange = { periodDrafts = it },
+            onBack = {
+                periodDrafts = settings.semesterPeriods
+                navigate(SettingsRoute.ROOT)
+            },
+            message = backupMessage,
             onSave = { periods -> settingsRepository.setSemesterPeriods(periods) },
             onReviewDocuments = if (documentStore.isConnected) {
                 { reviewDocuments(setOf(BackupSection.PERIODS)) }
@@ -274,23 +327,23 @@ fun SettingsScreen(
         )
         return
     }
-    if (showUniversityAccount) {
+    if (page == SettingsRoute.UNIVERSITY_ACCOUNT) {
         UniversityAccountPage(
             repository = universityAccountRepository,
             authenticate = authenticateDevice,
-            onBack = { showUniversityAccount = false },
+            onBack = { navigate(SettingsRoute.ROOT) },
         )
         return
     }
-    if (showUisAutoSync) {
+    if (page == SettingsRoute.UIS_AUTO_SYNC) {
         UisAutoSyncSettingsPage(settings.uisAutoSync,
             onChange = { saves.queue { settingsRepository.setUisAutoSync(it) } },
-            onBack = { showUisAutoSync = false })
+            onBack = { navigate(SettingsRoute.ROOT) })
         return
     }
 
-    if (showDocuments) {
-        DocumentsSettingsPage(onBack = { showDocuments = false }) {
+    if (page == SettingsRoute.DOCUMENTS) {
+        DocumentsSettingsPage(onBack = { navigate(SettingsRoute.ROOT) }) {
         SectionCard(modifier = Modifier.tourTarget("settings-documents")) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(9.dp).background(
@@ -303,6 +356,7 @@ fun SettingsScreen(
                     DocumentSyncStatus.READY -> t(UiKey.TEXT_CONNECTED_SYNCHRONIZATION_IS_ACTIVE)
                     DocumentSyncStatus.CONFLICT -> t(UiKey.TEXT_THE_LOCAL_DATA_AND_THE_COPY_IN_DOCUMENTS_TAKT_ARE_DIFFERENT)
                     DocumentSyncStatus.ERROR -> t(UiKey.TEXT_SYNCHRONIZATION_ERROR_CHECK_FOLDER_ACCESS)
+                    DocumentSyncStatus.MIRROR_PENDING -> t(UiKey.TEXT_BACKUP_APPLIED_MIRROR_PENDING)
                     DocumentSyncStatus.DISCONNECTED -> t(UiKey.TEXT_NOT_CONNECTED)
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -315,6 +369,28 @@ fun SettingsScreen(
             }
             OutlinedButton(onClick = { folderLauncher.launch(android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")) }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (documentStatus == DocumentSyncStatus.DISCONNECTED) t(UiKey.TEXT_CONNECT_DOCUMENTS) else t(UiKey.TEXT_CHANGE_FOLDER))
+            }
+            if (documentStatus == DocumentSyncStatus.MIRROR_PENDING) {
+                Button(onClick = {
+                    retryingMirror = true
+                    scope.launch {
+                        try {
+                            when (documentStore.retryBackupMirror()) {
+                                DocumentSyncStatus.READY -> backupMessage = uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED_AND_SAVED)
+                                DocumentSyncStatus.CONFLICT -> backupMessage = uiMessage(UiKey.TEXT_SELECTED_DATA_APPLIED)
+                                else -> Unit
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            backupMessage = uiMessage(UiKey.FORMAT_SAVE_ERROR_VALUE, uiArg(failure.message.orEmpty()))
+                        } finally {
+                            retryingMirror = false
+                        }
+                    }
+                }, enabled = !retryingMirror, modifier = Modifier.fillMaxWidth()) {
+                    Text(t(UiKey.TEXT_RETRY_BACKUP_MIRROR))
+                }
             }
             if (documentStatus == DocumentSyncStatus.CONFLICT) {
                 Button(onClick = { reviewDocuments() }, modifier = Modifier.fillMaxWidth()) {
@@ -394,33 +470,33 @@ fun SettingsScreen(
         SettingsNavigationTile(
             title = t(UiKey.TEXT_NOTIFICATIONS),
             icon = Icons.Outlined.Notifications,
-            onClick = { showNotifications = true },
+            onClick = { navigate(SettingsRoute.NOTIFICATIONS) },
         )
         SettingsNavigationTile(
             title = t(UiKey.TEXT_APPEARANCE),
             icon = Icons.Outlined.Palette,
-            onClick = { showAppearance = true },
+            onClick = { navigate(SettingsRoute.APPEARANCE) },
         )
         SettingsNavigationTile(
             title = t(UiKey.TEXT_LANGUAGE),
             icon = Icons.Outlined.Language,
-            onClick = { showLanguage = true },
+            onClick = { navigate(SettingsRoute.LANGUAGE) },
         )
         SettingsNavigationTile(
             title = t(UiKey.TEXT_CALENDAR_AND_SCHEDULE),
             icon = Icons.Outlined.CalendarMonth,
-            onClick = { showCalendar = true },
+            onClick = { navigate(SettingsRoute.CALENDAR) },
         )
         SettingsNavigationTile(
             title = t(UiKey.TEXT_STUDY_PERIODS),
             icon = Icons.Outlined.DateRange,
-            onClick = { showPeriods = true },
+            onClick = { backupMessage = null; navigate(SettingsRoute.PERIODS) },
         )
 
         SettingsNavigationTile(
             title = t(UiKey.TEXT_TASKS),
             icon = Icons.Outlined.Checklist,
-            onClick = { showTasks = true },
+            onClick = { navigate(SettingsRoute.TASKS) },
         )
 
         }
@@ -438,14 +514,14 @@ fun SettingsScreen(
                 else -> t(UiKey.TEXT_LOCAL_MODE)
             },
             icon = Icons.Outlined.AccountCircle,
-            onClick = { showUniversityAccount = true },
+            onClick = { navigate(SettingsRoute.UNIVERSITY_ACCOUNT) },
         )
         SettingsNavigationTile(
             title = t(UiKey.TEXT_AUTOMATIC_UIS_UPDATES),
             subtitle = t(UiKey.TEXT_PROGRESS) + ": " + t(settings.uisAutoSync.progress.label()) + " · " +
                 t(UiKey.TEXT_TIMETABLE) + ": " + t(settings.uisAutoSync.timetable.label()),
             icon = Icons.Outlined.DateRange,
-            onClick = { showUisAutoSync = true },
+            onClick = { navigate(SettingsRoute.UIS_AUTO_SYNC) },
         )
 
         }
@@ -470,14 +546,18 @@ fun SettingsScreen(
             title = t(UiKey.TEXT_APP_UPDATES),
             subtitle = if (releaseState.availableUpdate != null) t(UiKey.TEXT_UPDATE_AVAILABLE) else "Takt " + releaseState.installedVersion,
             icon = Icons.Outlined.SystemUpdate,
-            onClick = { showAppUpdates = true },
+            onClick = { navigate(SettingsRoute.APP_UPDATES) },
         )
 
         }
         SettingsGroup(t(UiKey.TEXT_DATA)) {
             SettingsNavigationTile("Documents/Takt", Icons.Outlined.Folder,
-                onClick = { backupMessage = null; showDocuments = true },
-                subtitle = t(if (documentStatus == DocumentSyncStatus.READY) UiKey.TEXT_CONNECTED else UiKey.TEXT_NOT_CONNECTED))
+                onClick = { backupMessage = null; navigate(SettingsRoute.DOCUMENTS) },
+                subtitle = t(when (documentStatus) {
+                    DocumentSyncStatus.READY -> UiKey.TEXT_CONNECTED
+                    DocumentSyncStatus.MIRROR_PENDING -> UiKey.TEXT_RETRY_BACKUP_MIRROR
+                    else -> UiKey.TEXT_NOT_CONNECTED
+                }))
         }
     }
 }

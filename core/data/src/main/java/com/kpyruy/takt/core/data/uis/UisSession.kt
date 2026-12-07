@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.Trace
 import com.kpyruy.takt.core.data.UniversityCredentials
 import com.kpyruy.takt.core.data.UisExamTerm
+import com.kpyruy.takt.core.data.UisExamUpdate
 import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
 import com.kpyruy.takt.core.data.TeachingSessionUnavailable
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +54,7 @@ class UisSession {
 
     internal suspend fun readExamDuration(term: UisExamTerm) = examOperation("readExamDuration") { readExamDuration(term) }
 
-    internal suspend fun setExamRegistration(term: UisExamTerm, register: Boolean) =
+    internal suspend fun setExamRegistration(term: UisExamTerm, register: Boolean): UisExamUpdate =
         examOperation("setExamRegistration") { setExamRegistration(term, register) }
 
     private suspend fun <T> examOperation(name: String, action: UisClient.() -> T): T = withOperation(name) {

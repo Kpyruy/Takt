@@ -33,7 +33,7 @@ class ReminderCoordinatorNativeTest {
         val cancelled = mutableSetOf<String>()
         var maintenance: Instant? = null
         var schedules = 0
-        var permissionReads = 0
+        @Volatile var permissionReads = 0
         var maintenanceSchedules = 0
         var maintenanceCancels = 0
         override fun permissions(): ReminderPermissionStatus { permissionReads++; return ReminderPermissionStatus(allowed, exact) }
@@ -237,20 +237,27 @@ class ReminderCoordinatorNativeTest {
 
     @Test fun ordinaryObservedThemeAndLanguageChangesDoNotRearm450UnchangedAlarms() = runBlocking {
         withCoordinator { coordinator, snapshots, _, backend, sink ->
+            suspend fun awaitReconciliation(reads: Int) {
+                withTimeout(5_000) {
+                    while (backend.permissionReads < reads) delay(25)
+                    coordinator.readPlannedAlarms()
+                }
+            }
+
             val base = snapshots.value!!
             val event = base.oneOffEvents.single()
             snapshots.value = base.copy(oneOffEvents = (1..225).map { event.copy(id = "bulk-$it") })
             coordinator.refreshNow()
-            delay(700) // Let the initial debounced emission settle before counting ordinary updates.
+            awaitReconciliation(2) // Explicit refresh and the first observer emission.
             val scheduled = backend.schedules
             val maintenance = backend.maintenanceSchedules
             assertEquals(450, backend.armed.size)
             val reads = backend.permissionReads
             snapshots.value = snapshots.value!!.let { it.copy(settings = it.settings.copy(themeFamily = ThemeFamily.PURPLE)) }
-            delay(700)
+            awaitReconciliation(reads + 1)
             assertEquals(scheduled, backend.schedules)
             snapshots.value = snapshots.value!!.let { it.copy(settings = it.settings.copy(language = AppLanguage.SLOVAK)) }
-            delay(700)
+            awaitReconciliation(reads + 2)
             assertEquals(scheduled, backend.schedules)
             assertEquals(maintenance, backend.maintenanceSchedules)
             assertEquals(reads + 2, backend.permissionReads)
@@ -372,7 +379,7 @@ class ReminderCoordinatorNativeTest {
             val updates = Channel<PlanningSnapshot>(Channel.UNLIMITED)
             collector = launch(Dispatchers.IO) {
                 observePlanningSnapshot(RoomStudyPlanRepository(db), RoomScheduleRepository(db),
-                    RoomStudyContentRepository(db), grades, settings, exams).collect {
+                    RoomStudyContentRepository(db), grades, settings.settings, exams).collect {
                     state.value = it; updates.send(it)
                 }
             }

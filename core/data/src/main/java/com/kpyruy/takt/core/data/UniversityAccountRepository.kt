@@ -1,9 +1,6 @@
 package com.kpyruy.takt.core.data
 
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.model.UiKey
 import android.content.Context
@@ -20,6 +17,12 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.data.uis.UisStudyPlan
 import com.kpyruy.takt.core.data.uis.UisStudyResult
@@ -29,13 +32,9 @@ import com.kpyruy.takt.core.model.CourseStatus
 import com.kpyruy.takt.core.model.CourseNameLanguage
 import com.kpyruy.takt.core.model.ScheduleRule
 import com.kpyruy.takt.core.model.OneOffScheduleEvent
-import com.kpyruy.takt.core.model.OneOffScheduleEventType
-import com.kpyruy.takt.core.model.ScheduleRecurrence
 import com.kpyruy.takt.core.model.SemesterPeriod
 import com.kpyruy.takt.core.model.PassFailResult
 import java.io.IOException
-import java.nio.charset.StandardCharsets.UTF_8
-import java.util.UUID
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -73,9 +72,18 @@ data class UisSyncPreview(
     val localRequiredCredits: Int?,
     val availableSections: Set<UisSyncSection> = UisSyncSection.entries.toSet(),
     val associatedCourseIds: Set<String> = emptySet(),
+    internal val subjectByEventId: Map<String, String> = emptyMap(),
 )
 
 enum class UisAutoSyncOutcome { NOT_DUE, NEEDS_DEVICE_AUTH, SECOND_FACTOR, REVIEW_READY, APPLIED, FAILED }
+
+private data class DownloadedUisPlan(
+    val plan: UisStudyPlan,
+    val courses: List<Course>,
+    val sections: Set<UisSyncSection>,
+    val period: SemesterPeriod?,
+    val timetable: List<UisTimetableItem>,
+)
 
 private data class UisProgressBaseline(
     val statuses: Map<String, String> = emptyMap(),
@@ -93,71 +101,35 @@ class UniversityAccountRepository(
     private val backupCoordinator: RoomBackupRepository? = null,
     studentHubStore: StudentHubStore = InMemoryStudentHubStore(),
     documentsStore: CourseDocumentsStore = InMemoryCourseDocumentsStore(),
+    private val studentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     val session = com.kpyruy.takt.core.data.uis.UisSession()
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private val activeState = MutableStateFlow(preferences.contains(CIPHERTEXT))
     val hasAccount = activeState.asStateFlow()
-    private val examRegistrationsKey = "exam_registrations"
-    private val examTermsKey = "exam_terms"
-    private fun readCachedExams(key: String): List<UisExamTerm> = if (activeState.value) runCatching {
-        Json.decodeFromString<List<UisExamTerm>>(preferences.getString(key, null) ?: "[]")
-    }.getOrDefault(emptyList()) else emptyList()
-    private val mutableExamRegistrations = MutableStateFlow(readCachedExams(examRegistrationsKey))
-    val examRegistrations = mutableExamRegistrations.asStateFlow()
-    @Volatile private var examTermsCache: List<UisExamTerm>? = null
-
-    private suspend fun readExamTermsCache(): List<UisExamTerm> =
-        examTermsCache ?: withContext(Dispatchers.IO) { examTermsCache ?: readCachedExams(examTermsKey) }
+    private val exams = UisExamRepository(preferences, session) { hasAccount.value }
+    val examRegistrations = exams.examRegistrations
+    val examAccountGeneration = exams.accountGeneration
 
     suspend fun cachedExamTerms(course: Course, courses: List<Course>): List<UisExamTerm> =
-        readExamTermsCache().filter { it.findCourse(courses)?.id == course.id }
+        accountOperations.run { exams.cachedExamTerms(course, courses) }
 
-    suspend fun loadExamTerms(course: Course, refreshDurations: Boolean = false): List<UisExamTerm> = withAccountSession {
+    suspend fun loadExamTerms(course: Course, refreshDurations: Boolean = false): UisExamTerms = withAccountSession {
         require(course.supportsUisExams())
         ensureExamSession()
-        val terms = completeExamTimes(session.readExamTerms(), course, refreshDurations)
-        saveExamTerms(terms)
-        terms.forCourse(course)
+        exams.loadExamTerms(course, examCourses(course), refreshDurations)
     }
 
     suspend fun setExamRegistration(course: Course, term: UisExamTerm, register: Boolean): UisExamUpdate = withAccountSession {
-        require(course.supportsUisExams() && listOf(term).forCourse(course).isNotEmpty())
+        val courses = examCourses(course)
+        require(course.supportsUisExams() && term.findCourse(courses)?.id == course.id)
         ensureExamSession()
-        val (terms, confirmed) = session.setExamRegistration(term, register)
-        saveExamTerms(terms)
-        val complete = completeExamTimes(terms, course)
-        saveExamTerms(complete)
-        UisExamUpdate(complete.forCourse(course), confirmed)
+        exams.setExamRegistration(course, courses, term, register)
     }
 
-    private suspend fun completeExamTimes(
-        terms: List<UisExamTerm>,
-        course: Course,
-        refreshDurations: Boolean = false,
-    ): List<UisExamTerm> {
-        val courseTerms = terms.forCourse(course).toSet()
-        val cached = (mutableExamRegistrations.value + readExamTermsCache()).associateBy { it.id }
-        return terms.map { term ->
-            val previous = term.withCachedDuration(cached[term.id])
-            if (term !in courseTerms || term.durationMinutes != null ||
-                (!refreshDurations && previous.durationMinutes != null)) return@map previous
-            val minutes = try {
-                session.readExamDuration(term)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            if (minutes == null) previous else term.copy(durationMinutes = minutes)
-        }
-    }
-
-    private suspend fun List<UisExamTerm>.forCourse(course: Course): List<UisExamTerm> {
-        val courses = studyPlanRepository?.observeCourses()?.first() ?: listOf(course)
-        return filter { it.findCourse(courses)?.id == course.id }
-    }
+    private suspend fun examCourses(course: Course): List<Course> =
+        studyPlanRepository?.observeCourses()?.first() ?: listOf(course)
 
     private suspend fun ensureExamSession() {
         if (!hasAccount.value) throw TeachingAuthenticationRequired()
@@ -166,23 +138,6 @@ class UniversityAccountRepository(
             session.login(readAfterAuthentication() ?: throw TeachingAuthenticationRequired())
         }
         if (session.state.value != UisResult.CONNECTED) throw TeachingSessionUnavailable()
-    }
-
-    private suspend fun saveExamTerms(terms: List<UisExamTerm>) {
-        val previous = readExamTermsCache()
-        val cached = (mutableExamRegistrations.value + previous).associateBy { it.id }
-        val updated = terms.map { it.withCachedDuration(cached[it.id]) }
-        val registered = updated.filter { it.registered }
-        if (updated == previous && registered == mutableExamRegistrations.value) {
-            examTermsCache = previous
-            return
-        }
-        withContext(Dispatchers.IO) {
-            check(preferences.edit().putString(examTermsKey, Json.encodeToString(updated))
-                .putString(examRegistrationsKey, Json.encodeToString(registered)).commit())
-            examTermsCache = updated
-            mutableExamRegistrations.value = registered
-        }
     }
 
     private val mutableInitialImportComplete = MutableStateFlow(preferences.getBoolean(INITIAL_IMPORT_DONE, false))
@@ -281,7 +236,6 @@ class UniversityAccountRepository(
         if (session.state.value != UisResult.CONNECTED) throw TeachingSessionUnavailable()
     }
 
-    private val studentScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     val studentHubRepository = CachedStudentHubRepository(studentHubStore,studentScope,
         loadOverview = { session.readStudentHubOverview() }, loadStudy = { session.readStudentStudy(it) },
         hasAccount = { hasAccount.value }, ownerKey = { preferences.getString("student_owner_key",null) },
@@ -306,7 +260,7 @@ class UniversityAccountRepository(
             try {
                 withAccountSession {
                     ensureExamSession()
-                    saveExamTerms(session.readExamTerms())
+                    exams.loadExamTerms()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -319,7 +273,6 @@ class UniversityAccountRepository(
     private fun studentOwnerKey(login:String)=java.security.MessageDigest.getInstance("SHA-256")
         .digest(login.trim().lowercase(java.util.Locale.ROOT).toByteArray()).joinToString(""){"%02x".format(it.toInt() and 255)}
 
-    private var pendingSubjectByEventId: Map<String, String> = emptyMap()
     private var pendingAutoSections: Set<UisSyncSection>? = null
     private val autoMutex = Mutex()
 
@@ -329,14 +282,14 @@ class UniversityAccountRepository(
         settingsRepository?.setCourseNameLanguage(language)
     }
 
-    suspend fun signIn(credentials: UniversityCredentials) = accountOperations.run {
+    suspend fun signIn(credentials: UniversityCredentials) = withAccountSession {
         pendingAutoSections = null
         session.login(credentials)
         if (session.state.value == UisResult.CONNECTED) preferences.edit().remove(AUTO_INVALID_DAY).apply()
         importAfterLogin()
     }
 
-    suspend fun submitCode(code: String) = accountOperations.run {
+    suspend fun submitCode(code: String) = withAccountSession {
         session.submitCode(code)
         if (session.state.value == UisResult.CONNECTED && pendingAutoSections != null) {
             val sections = pendingAutoSections.orEmpty()
@@ -346,9 +299,9 @@ class UniversityAccountRepository(
         if (session.state.value == UisResult.CONNECTED) refreshStudentHubInBackground()
     }
 
-    suspend fun retryImport() = accountOperations.run { importAfterLogin(manual = true) }
+    suspend fun retryImport() = withAccountSession { importAfterLogin(manual = true) }
 
-    suspend fun checkAndImport() = accountOperations.run {
+    suspend fun checkAndImport() = withAccountSession {
         session.check()
         importAfterLogin(manual = true)
     }
@@ -359,10 +312,10 @@ class UniversityAccountRepository(
     suspend fun checkTimetableNow(): UisAutoSyncOutcome =
         fetchSelectedManually(setOf(UisSyncSection.TIMETABLE))
 
-    private suspend fun fetchSelectedManually(sections: Set<UisSyncSection>): UisAutoSyncOutcome = accountOperations.run {
-        if (mutablePreview.value != null) return@run UisAutoSyncOutcome.REVIEW_READY
+    private suspend fun fetchSelectedManually(sections: Set<UisSyncSection>): UisAutoSyncOutcome = withAccountSession {
+        if (mutablePreview.value != null) return@withAccountSession UisAutoSyncOutcome.REVIEW_READY
         session.check()
-        if (session.state.value != UisResult.CONNECTED) return@run UisAutoSyncOutcome.FAILED
+        if (session.state.value != UisResult.CONNECTED) return@withAccountSession UisAutoSyncOutcome.FAILED
         fetchAutomatic(sections, LocalDate.now(), applyAllowed = false)
     }
 
@@ -415,132 +368,29 @@ class UniversityAccountRepository(
     private suspend fun <T> coordinated(action: suspend () -> T): T =
         if (backupCoordinator == null) action() else backupCoordinator.withStableData(action)
 
-    private suspend fun fetchAutomatic(sections: Set<UisSyncSection>, today: LocalDate,
-        applyAllowed: Boolean = true): UisAutoSyncOutcome = coordinated {
-        fetchAutomaticStable(sections, today, applyAllowed)
+    private suspend fun <T> applyUisImport(owner: String?, action: suspend () -> T): T = coordinated {
+        // Account operations cancel and join old import jobs before replacing credentials.
+        currentCoroutineContext().ensureActive()
+        check(preferences.getString("student_owner_key", null) == owner && session.state.value == UisResult.CONNECTED)
+        action()
     }
 
-    private suspend fun fetchAutomaticStable(sections: Set<UisSyncSection>, today: LocalDate,
-        applyAllowed: Boolean): UisAutoSyncOutcome {
+    private suspend fun fetchAutomatic(
+        sections: Set<UisSyncSection>,
+        today: LocalDate,
+        applyAllowed: Boolean = true,
+    ): UisAutoSyncOutcome {
         val study = studyPlanRepository ?: return UisAutoSyncOutcome.FAILED
         val settingsRepo = settingsRepository ?: return UisAutoSyncOutcome.FAILED
+        val owner = preferences.getString("student_owner_key", null)
         val previous = mutableImportProgress.value
         mutableImportProgress.value = previous.copy(running = true, error = null)
         return try {
             val plan = session.readStudyPlan()
-            plan.currentSemester?.let(settingsRepo::setUisCurrentSemester)
-            val results = if (UisSyncSection.PROGRESS in sections) session.readStudyResults(plan.studyId, plan.periodId)
-                else emptyMap()
-            val courses = plan.toCourses(results)
-            if (applyAllowed && (UisSyncSection.SUBJECTS in sections ||
-                UisSyncSection.PROGRESS in sections && settingsRepo.settings.value.uisAutoSync.applyProgressAutomatically)) {
-                val localForImport = study.observeCourses().first()
-                val prepared = prepareAutomaticCourseImports(courses, localForImport, UisSyncSection.SUBJECTS in sections)
-                try { study.upsertImportedCourses(prepared) }
-                catch (_: AmbiguousUisCourse) { /* Keep all local records and offer explicit selection in review. */ }
-            }
-            val localBefore = study.observeCourses().first()
             val semester = plan.currentSemester
-            val availableSections = if (semester == null) sections - UisSyncSection.PERIODS else sections
-            val (period, timetable) = session.readSelectedContext(plan.studyId, plan.periodId,
-                calendar = UisSyncSection.PERIODS in availableSections,
-                timetable = UisSyncSection.TIMETABLE in sections)
-            val localPeriod = semester?.let { settingsRepo.settings.value.semesterPeriods[it] }
-            val ids = courses.mapNotNull { course ->
-                localBefore.matchingUisCourse(course)?.id?.let { course.code to it }
-            }.toMap()
-            val bySubject = plan.courses.mapNotNull { source ->
-                ids[source.code]?.let { source.subjectId to it }
-            }.toMap()
-            pendingSubjectByEventId = timetable.orEmpty().mapNotNull { item ->
-                item.subjectId?.let { subject ->
-                    ("uis:" + UUID.nameUUIDFromBytes(item.key.toByteArray(UTF_8))) to subject
-                }
-            }.toMap()
-            val rules = timetable.orEmpty().filter { it.date == null }.map { item ->
-                ScheduleRule("uis:" + UUID.nameUUIDFromBytes(item.key.toByteArray(UTF_8)),
-                    item.subjectId?.let(bySubject::get), item.title, item.day, item.start, item.end,
-                    ScheduleRecurrence.WEEKLY, item.room, item.lessonType)
-            }
-            val oneOffs = timetable.orEmpty().filter { it.date != null }.map { item ->
-                OneOffScheduleEvent("uis:" + UUID.nameUUIDFromBytes(item.key.toByteArray(UTF_8)),
-                    item.subjectId?.let(bySubject::get), item.title, item.date!!, item.start, item.end,
-                    item.room, OneOffScheduleEventType.BLOCK_ACTION, item.lessonType)
-            }
-            val baseline = readProgressBaseline()
-            val nextStatuses = baseline.statuses.toMutableMap()
-            val nextResults = baseline.passFailResults.toMutableMap()
-            if (applyAllowed && UisSyncSection.PROGRESS in sections &&
-                settingsRepo.settings.value.uisAutoSync.applyProgressAutomatically) {
-                courses.forEach { remote ->
-                    localBefore.matchingUisCourse(remote)?.let { local ->
-                        val localResult = local.passFailResult?.name ?: "none"
-                        study.setOfficialResult(local.id, remote.officialGrade, remote.fulfilledOn)
-                        if (UisProgressAutoMerge.shouldApply(local.status.storageValue,
-                                remote.status.storageValue, baseline.statuses[remote.code],
-                                localResult.takeIf { remote.gradingType == com.kpyruy.takt.core.model.CourseGradingType.PASS_FAIL },
-                                (remote.passFailResult?.name ?: "none").takeIf {
-                                    remote.gradingType == com.kpyruy.takt.core.model.CourseGradingType.PASS_FAIL
-                                },
-                                baseline.passFailResults[remote.code])) {
-                            study.updateStatus(local.id, remote.status)
-                            if (remote.gradingType == com.kpyruy.takt.core.model.CourseGradingType.PASS_FAIL) {
-                                study.setPassFailResult(local.id, remote.passFailResult)
-                                nextResults[remote.code] = remote.passFailResult?.name ?: "none"
-                            }
-                            nextStatuses[remote.code] = remote.status.storageValue
-                        } else if (UisProgressAutoMerge.canRemember(local.status.storageValue,
-                                remote.status.storageValue)) {
-                            nextStatuses[remote.code] = remote.status.storageValue
-                            if (local.passFailResult == remote.passFailResult) {
-                                nextResults[remote.code] = localResult
-                            }
-                        }
-                    }
-                }
-                val localEarned = preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 }
-                val localRequired = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 }
-                if (baseline.earnedCredits != null && baseline.requiredCredits != null &&
-                    localEarned == baseline.earnedCredits && localRequired == baseline.requiredCredits) {
-                    saveCredits(plan.earnedCredits, plan.requiredCredits)
-                    writeProgressBaseline(baseline.copy(statuses = nextStatuses, passFailResults = nextResults,
-                        earnedCredits = plan.earnedCredits, requiredCredits = plan.requiredCredits))
-                } else {
-                    writeProgressBaseline(baseline.copy(statuses = nextStatuses, passFailResults = nextResults,
-                        earnedCredits = if (localEarned == plan.earnedCredits) plan.earnedCredits else baseline.earnedCredits,
-                        requiredCredits = if (localRequired == plan.requiredCredits) plan.requiredCredits else baseline.requiredCredits))
-                }
-            } else if (UisSyncSection.PROGRESS in sections) {
-                courses.forEach { remote ->
-                    localBefore.matchingUisCourse(remote)?.takeIf { it.status == remote.status }
-                        ?.let {
-                            nextStatuses[remote.code] = remote.status.storageValue
-                            if (it.passFailResult == remote.passFailResult) {
-                                nextResults[remote.code] = it.passFailResult?.name ?: "none"
-                            }
-                        }
-                }
-                writeProgressBaseline(baseline.copy(statuses = nextStatuses, passFailResults = nextResults))
-            }
-            val localAfter = study.observeCourses().first()
-            val localRules = if (UisSyncSection.TIMETABLE in sections) scheduleRepository?.observeRules()?.first().orEmpty()
-                else emptyList()
-            val localEvents = if (UisSyncSection.TIMETABLE in sections) scheduleRepository?.observeOneOffEvents()?.first().orEmpty()
-                else emptyList()
-            val review = UisSyncPreview(courses, localAfter, semester, period, localPeriod,
-                rules, oneOffs, localRules, localEvents, plan.earnedCredits, plan.requiredCredits,
-                preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
-                preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 }, availableSections)
-            markChecked(availableSections, today)
-            mutableImportProgress.value = UisImportProgress(
-                earnedCredits = preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
-                requiredCredits = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 })
-            mutablePreview.value = review
-            refreshLocalPreview()
-            val changed = mutablePreview.value?.hasRelevantDifferences() == true
-            if (!changed) mutablePreview.value = null
-            (if (changed) UisAutoSyncOutcome.REVIEW_READY else UisAutoSyncOutcome.APPLIED)
-                .also { mutableLastCheckOutcome.value = it }
+            if (semester != null) applyUisImport(owner) { settingsRepo.setUisCurrentSemester(semester) }
+            val incoming = downloadUisPlan(plan, sections)
+            applyUisImport(owner) { applyAutomaticImport(study, settingsRepo, incoming, today, applyAllowed) }
         } catch (cancelled: CancellationException) {
             mutableImportProgress.value = previous
             throw cancelled
@@ -551,6 +401,111 @@ class UniversityAccountRepository(
         }
     }
 
+    private suspend fun downloadUisPlan(plan: UisStudyPlan, requested: Set<UisSyncSection>): DownloadedUisPlan {
+        val sections = if (plan.currentSemester == null) requested - UisSyncSection.PERIODS else requested
+        val results = if (UisSyncSection.PROGRESS in sections) session.readStudyResults(plan.studyId, plan.periodId)
+            else emptyMap()
+        val (period, timetable) = session.readSelectedContext(plan.studyId, plan.periodId,
+            calendar = UisSyncSection.PERIODS in sections, timetable = UisSyncSection.TIMETABLE in sections)
+        return DownloadedUisPlan(plan, plan.toCourses(results), sections, period, timetable.orEmpty())
+    }
+
+    private suspend fun applyAutomaticImport(
+        study: StudyPlanRepository,
+        settingsRepo: AppSettingsRepository,
+        incoming: DownloadedUisPlan,
+        today: LocalDate,
+        applyAllowed: Boolean,
+    ): UisAutoSyncOutcome {
+        val (plan, courses, sections, period, timetable) = incoming
+        val semester = plan.currentSemester
+        val applyProgress = applyAllowed && UisSyncSection.PROGRESS in sections &&
+            settingsRepo.settings.value.uisAutoSync.applyProgressAutomatically
+        val applySubjects = applyAllowed && UisSyncSection.SUBJECTS in sections
+        if (applySubjects || applyProgress) {
+            val localForImport = study.observeCourses().first()
+            val prepared = prepareAutomaticCourseImports(courses, localForImport, applySubjects)
+            try { study.upsertImportedCourses(prepared) }
+            catch (_: AmbiguousUisCourse) { /* Keep all local records and offer explicit selection in review. */ }
+        }
+        val localBefore = study.observeCourses().first()
+        val localPeriod = semester?.let { settingsRepo.settings.value.semesterPeriods[it] }
+        val lessons = prepareUisTimetable(plan.studyId, timetable, courses, localBefore)
+        val baseline = readProgressBaseline()
+        val nextStatuses = baseline.statuses.toMutableMap()
+        val nextResults = baseline.passFailResults.toMutableMap()
+        if (applyProgress) {
+            courses.forEach { remote ->
+                localBefore.matchingUisCourse(remote)?.let { local ->
+                    val localResult = local.passFailResult?.name ?: "none"
+                    study.setOfficialResult(local.id, remote.officialGrade, remote.fulfilledOn)
+                    if (UisProgressAutoMerge.shouldApply(local.status.storageValue,
+                            remote.status.storageValue, baseline.statuses[remote.code],
+                            localResult.takeIf { remote.gradingType == com.kpyruy.takt.core.model.CourseGradingType.PASS_FAIL },
+                            (remote.passFailResult?.name ?: "none").takeIf {
+                                remote.gradingType == com.kpyruy.takt.core.model.CourseGradingType.PASS_FAIL
+                            },
+                            baseline.passFailResults[remote.code])) {
+                        study.updateStatus(local.id, remote.status)
+                        if (remote.gradingType == com.kpyruy.takt.core.model.CourseGradingType.PASS_FAIL) {
+                            study.setPassFailResult(local.id, remote.passFailResult)
+                            nextResults[remote.code] = remote.passFailResult?.name ?: "none"
+                        }
+                        nextStatuses[remote.code] = remote.status.storageValue
+                    } else if (UisProgressAutoMerge.canRemember(local.status.storageValue,
+                            remote.status.storageValue)) {
+                        nextStatuses[remote.code] = remote.status.storageValue
+                        if (local.passFailResult == remote.passFailResult) {
+                            nextResults[remote.code] = localResult
+                        }
+                    }
+                }
+            }
+            val localEarned = preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 }
+            val localRequired = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 }
+            if (baseline.earnedCredits != null && baseline.requiredCredits != null &&
+                localEarned == baseline.earnedCredits && localRequired == baseline.requiredCredits) {
+                saveCredits(plan.earnedCredits, plan.requiredCredits)
+                writeProgressBaseline(baseline.copy(statuses = nextStatuses, passFailResults = nextResults,
+                    earnedCredits = plan.earnedCredits, requiredCredits = plan.requiredCredits))
+            } else {
+                writeProgressBaseline(baseline.copy(statuses = nextStatuses, passFailResults = nextResults,
+                    earnedCredits = if (localEarned == plan.earnedCredits) plan.earnedCredits else baseline.earnedCredits,
+                    requiredCredits = if (localRequired == plan.requiredCredits) plan.requiredCredits else baseline.requiredCredits))
+            }
+        } else if (UisSyncSection.PROGRESS in sections) {
+            courses.forEach { remote ->
+                localBefore.matchingUisCourse(remote)?.takeIf { it.status == remote.status }
+                    ?.let {
+                        nextStatuses[remote.code] = remote.status.storageValue
+                        if (it.passFailResult == remote.passFailResult) {
+                            nextResults[remote.code] = it.passFailResult?.name ?: "none"
+                        }
+                    }
+            }
+            writeProgressBaseline(baseline.copy(statuses = nextStatuses, passFailResults = nextResults))
+        }
+        val localAfter = study.observeCourses().first()
+        val localRules = if (UisSyncSection.TIMETABLE in sections) scheduleRepository?.observeRules()?.first().orEmpty()
+            else emptyList()
+        val localEvents = if (UisSyncSection.TIMETABLE in sections) scheduleRepository?.observeOneOffEvents()?.first().orEmpty()
+            else emptyList()
+        val review = UisSyncPreview(courses, localAfter, semester, period, localPeriod,
+            lessons.rules, lessons.oneOffEvents, localRules, localEvents, plan.earnedCredits, plan.requiredCredits,
+            preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
+            preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 }, sections,
+            subjectByEventId = lessons.subjectByEventId)
+        markChecked(sections, today)
+        mutableImportProgress.value = UisImportProgress(
+            earnedCredits = preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
+            requiredCredits = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 })
+        val refreshed = refreshPreview(review)
+        val changed = refreshed.hasRelevantDifferences()
+        mutablePreview.value = refreshed.takeIf { changed }
+        return (if (changed) UisAutoSyncOutcome.REVIEW_READY else UisAutoSyncOutcome.APPLIED)
+            .also { mutableLastCheckOutcome.value = it }
+    }
+
     private fun markChecked(sections: Set<UisSyncSection>, date: LocalDate) {
         val edit = preferences.edit()
         sections.forEach { edit.putLong("uis_auto_last_${it.name}", date.toEpochDay()) }
@@ -558,107 +513,27 @@ class UniversityAccountRepository(
     }
 
     private suspend fun importAfterLogin(manual: Boolean = false) {
-        coordinated {
-            if (session.state.value == UisResult.CONNECTED) settingsRepository?.setCurrentSemester(null)
-            importAfterLoginStable(manual)
-        }
-        if (session.state.value == UisResult.CONNECTED) refreshStudentHubInBackground()
-    }
-
-    private suspend fun importAfterLoginStable(manual: Boolean) {
-        if (session.state.value != UisResult.CONNECTED || studyPlanRepository == null) return
+        if (session.state.value != UisResult.CONNECTED) return
+        val owner = preferences.getString("student_owner_key", null)
+        val study = studyPlanRepository
         val alreadyImported = preferences.getBoolean(INITIAL_IMPORT_DONE, false)
         val previous = mutableImportProgress.value
-        mutableImportProgress.value = UisImportProgress(running = true)
+        if (study != null) mutableImportProgress.value = UisImportProgress(running = true)
         try {
+            applyUisImport(owner) { settingsRepository?.setCurrentSemester(null) }
+            if (study == null) return
             val plan = session.readStudyPlan()
             // The authenticated plan is sufficient to determine the semester, even when
             // results fail or reconnecting does not need to repeat the initial import.
-            plan.currentSemester?.let { settingsRepository?.setUisCurrentSemester(it) }
+            plan.currentSemester?.let { semester ->
+                applyUisImport(owner) { settingsRepository?.setUisCurrentSemester(semester) }
+            }
             if (!manual && alreadyImported) {
                 mutableImportProgress.value = previous
                 return
             }
-            val courses = plan.toCourses(session.readStudyResults(plan.studyId, plan.periodId))
-            val semester = plan.currentSemester
-            val sections = UisSyncSection.entries.filterTo(mutableSetOf()) { it != UisSyncSection.PERIODS || semester != null }
-            val (period, lessonItems) = session.readSelectedContext(plan.studyId, plan.periodId,
-                calendar = semester != null, timetable = true)
-            val timetable = lessonItems.orEmpty()
-            val localCourses = studyPlanRepository.observeCourses().first()
-            val localRules = scheduleRepository?.observeRules()?.first().orEmpty()
-            val localOneOffs = scheduleRepository?.observeOneOffEvents()?.first().orEmpty()
-            val localPeriod = semester?.let { settingsRepository?.settings?.value?.semesterPeriods?.get(it) }
-            val first = !preferences.getBoolean(INITIAL_IMPORT_DONE, false)
-            val importCourses = first
-            val ids = courses.mapNotNull { course ->
-                (course.id.takeIf { importCourses }
-                    ?: localCourses.matchingUisCourse(course)?.id)?.let { course.code to it }
-            }.toMap()
-            val bySubject = plan.courses.mapNotNull { source ->
-                ids[source.code]?.let { source.subjectId to it }
-            }.toMap()
-            pendingSubjectByEventId = timetable.mapNotNull { item ->
-                item.subjectId?.let { subject ->
-                    ("uis:" + UUID.nameUUIDFromBytes(item.key.toByteArray(UTF_8))) to subject
-                }
-            }.toMap()
-            val rules = timetable.filter { it.date == null }.map { item ->
-                ScheduleRule("uis:" + UUID.nameUUIDFromBytes(item.key.toByteArray(UTF_8)),
-                    item.subjectId?.let(bySubject::get), item.title, item.day, item.start, item.end,
-                    ScheduleRecurrence.WEEKLY, item.room, item.lessonType)
-            }
-            val oneOffs = timetable.filter { it.date != null }.map { item ->
-                OneOffScheduleEvent("uis:" + UUID.nameUUIDFromBytes(item.key.toByteArray(UTF_8)),
-                    item.subjectId?.let(bySubject::get), item.title, item.date!!, item.start, item.end,
-                    item.room, OneOffScheduleEventType.BLOCK_ACTION, item.lessonType)
-            }
-            val count = if (importCourses) {
-                try { studyPlanRepository.upsertImportedCourses(courses) }
-                catch (_: AmbiguousUisCourse) { 0 }
-            } else 0
-            val importedIds = studyPlanRepository.observeCourses().first().map { it.id }.toSet()
-            val preparedRules = rules.map { it.copy(courseId = it.courseId?.takeIf(importedIds::contains)) }
-            val preparedOneOffs = oneOffs.map { it.copy(courseId = it.courseId?.takeIf(importedIds::contains)) }
-            scheduleRepository?.let { schedule ->
-                importInitialUisTimetable(first, localRules, localOneOffs, preparedRules, preparedOneOffs,
-                    schedule::replaceSchedule)
-            }
-            if (first && semester != null && period != null && (localPeriod == null || localPeriod.isEmpty)) {
-                val current = settingsRepository?.settings?.value?.semesterPeriods.orEmpty()
-                settingsRepository?.setSemesterPeriods(current + (semester to period))
-            }
-            if (count > 0) saveCredits(plan.earnedCredits, plan.requiredCredits)
-            val baseline = readProgressBaseline()
-            val known = baseline.statuses.toMutableMap()
-            val knownResults = baseline.passFailResults.toMutableMap()
-            courses.forEach { remote ->
-                val local = if (count > 0) remote else localCourses.matchingUisCourse(remote)
-                if (local?.status == remote.status) known[remote.code] = remote.status.storageValue
-                if (local?.passFailResult == remote.passFailResult) {
-                    knownResults[remote.code] = remote.passFailResult?.name ?: "none"
-                }
-            }
-            writeProgressBaseline(baseline.copy(statuses = known, passFailResults = knownResults,
-                earnedCredits = if (count > 0) plan.earnedCredits else baseline.earnedCredits,
-                requiredCredits = if (count > 0) plan.requiredCredits else baseline.requiredCredits))
-            mutablePreview.value = UisSyncPreview(courses, localCourses, semester, period, localPeriod,
-                rules, oneOffs, localRules, localOneOffs, plan.earnedCredits, plan.requiredCredits,
-                preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
-                preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 }, sections)
-            refreshLocalPreview()
-            val hasChanges = mutablePreview.value?.hasRelevantDifferences() == true
-            if (!hasChanges) mutablePreview.value = null
-            mutableLastCheckOutcome.value = if (hasChanges) UisAutoSyncOutcome.REVIEW_READY
-                else UisAutoSyncOutcome.APPLIED
-            mutableImportProgress.value = UisImportProgress(
-                importedCourses = count.takeIf { it > 0 },
-                earnedCredits = preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
-                requiredCredits = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 },
-            )
-            preferences.edit().putBoolean(INITIAL_IMPORT_DONE, true).apply()
-            markChecked(sections, LocalDate.now())
-            mutableInitialImportComplete.value = true
+            val incoming = downloadUisPlan(plan, UisSyncSection.entries.toSet())
+            applyUisImport(owner) { applyInitialImport(study, incoming) }
         } catch (cancelled: CancellationException) {
             mutableImportProgress.value = previous
             throw cancelled
@@ -669,7 +544,68 @@ class UniversityAccountRepository(
                 is IllegalStateException, is IllegalArgumentException -> UiKey.TEXT_COULD_NOT_READ_THE_UIS_STUDY_PLAN_CALENDAR_OR_TIMETABLE
                 else -> UiKey.TEXT_COULD_NOT_IMPORT_UIS_DATA
             })
+        } finally {
+            if (currentCoroutineContext().isActive && session.state.value == UisResult.CONNECTED) refreshStudentHubInBackground()
         }
+    }
+
+    private suspend fun applyInitialImport(study: StudyPlanRepository, incoming: DownloadedUisPlan) {
+        val (plan, courses, sections, period, timetable) = incoming
+        val semester = plan.currentSemester
+        val localCourses = study.observeCourses().first()
+        val localRules = scheduleRepository?.observeRules()?.first().orEmpty()
+        val localOneOffs = scheduleRepository?.observeOneOffEvents()?.first().orEmpty()
+        val localPeriod = semester?.let { settingsRepository?.settings?.value?.semesterPeriods?.get(it) }
+        val first = !preferences.getBoolean(INITIAL_IMPORT_DONE, false)
+        val count = if (first) {
+            try { study.upsertImportedCourses(courses) }
+            catch (_: AmbiguousUisCourse) { 0 }
+        } else 0
+        val importedCourses = study.observeCourses().first()
+        val lessons = prepareUisTimetable(plan.studyId, timetable, courses, importedCourses)
+        val canonicalIds = courses.mapTo(mutableSetOf()) { it.id }
+        scheduleRepository?.let { schedule ->
+            importInitialUisTimetable(first, localRules, localOneOffs,
+                lessons.rules.map { it.copy(courseId = it.courseId?.takeIf(canonicalIds::contains)) },
+                lessons.oneOffEvents.map { it.copy(courseId = it.courseId?.takeIf(canonicalIds::contains)) },
+                schedule::replaceSchedule)
+        }
+        if (first && semester != null && period != null && (localPeriod == null || localPeriod.isEmpty)) {
+            val current = settingsRepository?.settings?.value?.semesterPeriods.orEmpty()
+            settingsRepository?.setSemesterPeriods(current + (semester to period))
+        }
+        if (count > 0) saveCredits(plan.earnedCredits, plan.requiredCredits)
+        val baseline = readProgressBaseline()
+        val known = baseline.statuses.toMutableMap()
+        val knownResults = baseline.passFailResults.toMutableMap()
+        courses.forEach { remote ->
+            val local = if (count > 0) remote else localCourses.matchingUisCourse(remote)
+            if (local?.status == remote.status) known[remote.code] = remote.status.storageValue
+            if (local?.passFailResult == remote.passFailResult) {
+                knownResults[remote.code] = remote.passFailResult?.name ?: "none"
+            }
+        }
+        writeProgressBaseline(baseline.copy(statuses = known, passFailResults = knownResults,
+            earnedCredits = if (count > 0) plan.earnedCredits else baseline.earnedCredits,
+            requiredCredits = if (count > 0) plan.requiredCredits else baseline.requiredCredits))
+        val review = UisSyncPreview(courses, importedCourses, semester, period, localPeriod,
+            lessons.rules, lessons.oneOffEvents, localRules, localOneOffs, plan.earnedCredits, plan.requiredCredits,
+            preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
+            preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 }, sections,
+            subjectByEventId = lessons.subjectByEventId)
+        val refreshed = refreshPreview(review)
+        val hasChanges = refreshed.hasRelevantDifferences()
+        mutablePreview.value = refreshed.takeIf { hasChanges }
+        mutableLastCheckOutcome.value = if (hasChanges) UisAutoSyncOutcome.REVIEW_READY
+            else UisAutoSyncOutcome.APPLIED
+        mutableImportProgress.value = UisImportProgress(
+            importedCourses = count.takeIf { it > 0 },
+            earnedCredits = preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
+            requiredCredits = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 },
+        )
+        preferences.edit().putBoolean(INITIAL_IMPORT_DONE, true).apply()
+        markChecked(sections, LocalDate.now())
+        mutableInitialImportComplete.value = true
     }
 
     suspend fun applyCourse(courseId: String, selectedLocalId: String? = null) = performPreviewAction(UiKey.TEXT_COURSE_UPDATED) {
@@ -721,43 +657,54 @@ class UniversityAccountRepository(
     }
 
     suspend fun addRule(id: String) = performPreviewAction(UiKey.TEXT_LESSON_ADDED) {
-        if (UisSyncSection.TIMETABLE !in mutablePreview.value?.availableSections.orEmpty()) return@performPreviewAction
+        val shown = mutablePreview.value ?: return@performPreviewAction
+        if (UisSyncSection.TIMETABLE !in shown.availableSections) return@performPreviewAction
+        val expected = shown.rules.firstOrNull { it.id == id } ?: return@performPreviewAction
         refreshLocalPreview()
-        mutablePreview.value?.rules?.firstOrNull { it.id == id }?.let {
-            validateTimetableLinks(listOf(it.id to it.courseId))
-            scheduleRepository?.upsertRule(it)
-        }
+        val current = mutablePreview.value ?: return@performPreviewAction
+        val rule = current.rules.firstOrNull { it.id == id } ?: return@performPreviewAction
+        check(rule.courseId == expected.courseId) { UiKey.TEXT_COULD_NOT_SAVE_UIS_CHANGES_CHECK_AGAIN }
+        validateTimetableLinks(current, listOf(rule.id to rule.courseId))
+        scheduleRepository?.upsertRule(rule)
         refreshLocalPreview()
     }
 
     suspend fun addOneOff(id: String) = performPreviewAction(UiKey.TEXT_LESSON_ADDED) {
-        if (UisSyncSection.TIMETABLE !in mutablePreview.value?.availableSections.orEmpty()) return@performPreviewAction
+        val shown = mutablePreview.value ?: return@performPreviewAction
+        if (UisSyncSection.TIMETABLE !in shown.availableSections) return@performPreviewAction
+        val expected = shown.oneOffEvents.firstOrNull { it.id == id } ?: return@performPreviewAction
         refreshLocalPreview()
-        mutablePreview.value?.oneOffEvents?.firstOrNull { it.id == id }?.let {
-            validateTimetableLinks(listOf(it.id to it.courseId))
-            scheduleRepository?.upsertOneOffEvent(it)
-        }
+        val current = mutablePreview.value ?: return@performPreviewAction
+        val event = current.oneOffEvents.firstOrNull { it.id == id } ?: return@performPreviewAction
+        check(event.courseId == expected.courseId) { UiKey.TEXT_COULD_NOT_SAVE_UIS_CHANGES_CHECK_AGAIN }
+        validateTimetableLinks(current, listOf(event.id to event.courseId))
+        scheduleRepository?.upsertOneOffEvent(event)
         refreshLocalPreview()
     }
 
     suspend fun replaceSchedule() = performPreviewAction(UiKey.TEXT_UIS_TIMETABLE_SAVED) {
+        val shown = mutablePreview.value ?: return@performPreviewAction
         refreshLocalPreview()
         val preview = mutablePreview.value ?: return@performPreviewAction
         if (UisSyncSection.TIMETABLE !in preview.availableSections) return@performPreviewAction
         val schedule = scheduleRepository ?: return@performPreviewAction
-        validateTimetableLinks(preview.rules.map { it.id to it.courseId } + preview.oneOffEvents.map { it.id to it.courseId })
+        check(shown.rules == preview.rules && shown.oneOffEvents == preview.oneOffEvents) {
+            UiKey.TEXT_COULD_NOT_SAVE_UIS_CHANGES_CHECK_AGAIN
+        }
+        validateTimetableLinks(preview, preview.rules.map { it.id to it.courseId } + preview.oneOffEvents.map { it.id to it.courseId })
         schedule.replaceSchedule(preview.rules, preview.oneOffEvents)
         refreshLocalPreview()
     }
 
-    private suspend fun validateTimetableLinks(events: List<Pair<String, String?>>) {
-        val ids = studyPlanRepository?.observeCourses()?.first().orEmpty().map { it.id }.toSet()
+    private fun validateTimetableLinks(preview: UisSyncPreview, events: List<Pair<String, String?>>) {
+        val ids = preview.localCourses.mapTo(mutableSetOf()) { it.id }
+        val courseBySubject = preview.courses.associateBy { it.id.substringAfterLast(':') }
         events.forEach { (id, courseId) ->
-            val subjectId = pendingSubjectByEventId[id]
-            val remote = mutablePreview.value?.courses?.firstOrNull { it.id.substringAfterLast(':') == subjectId }
-            val code = remote?.code
+            val subjectId = preview.subjectByEventId[id]
+            val remote = subjectId?.let(courseBySubject::get)
             require((subjectId == null || remote != null && courseId == remote.id) && (courseId == null || courseId in ids)) {
-                uiMessage(UiKey.FORMAT_IMPORT_COURSE_VALUE_FROM_UIS_FIRST_THEN_TRY_ADDING_THE_TIMETABLE_AGAIN, code ?: subjectId.orEmpty())
+                uiMessage(UiKey.FORMAT_IMPORT_COURSE_VALUE_FROM_UIS_FIRST_THEN_TRY_ADDING_THE_TIMETABLE_AGAIN,
+                    remote?.code ?: subjectId.orEmpty())
             }
         }
     }
@@ -766,16 +713,19 @@ class UniversityAccountRepository(
         if (mutableSyncAction.value.running) return
         mutablePreview.value = null
         mutableSyncAction.value = UisSyncActionState()
-        pendingSubjectByEventId = emptyMap()
         mutableLastCheckOutcome.value = null
     }
 
     private suspend fun refreshLocalPreview() {
         val current = mutablePreview.value ?: return
+        mutablePreview.compareAndSet(current, refreshPreview(current))
+    }
+
+    private suspend fun refreshPreview(current: UisSyncPreview): UisSyncPreview {
         val local = studyPlanRepository?.observeCourses()?.first().orEmpty()
         val canonicalBySubject = current.courses.associateBy { it.id.substringAfterLast(':') }
         suspend fun resolve(eventId: String, previousId: String?): String? {
-            pendingSubjectByEventId[eventId]?.let { subject ->
+            current.subjectByEventId[eventId]?.let { subject ->
                 canonicalBySubject[subject]?.let { remote ->
                     return local.matchingUisCourse(remote)?.id
                 }
@@ -783,7 +733,7 @@ class UniversityAccountRepository(
             }
             return previousId?.let { studyPlanRepository?.observeCourse(it)?.first()?.id }
         }
-        mutablePreview.value = current.copy(
+        return current.copy(
             localCourses = local,
             associatedCourseIds = studyPlanRepository?.importedCourseChoices().orEmpty(),
             courses = current.courses.map { remote ->
@@ -840,7 +790,6 @@ class UniversityAccountRepository(
         retryAction = null
         mutablePreview.value = null
         mutableSyncAction.value = UisSyncActionState()
-        pendingSubjectByEventId = emptyMap()
         mutableLastCheckOutcome.value = null
         val cleanLogin = login.trim()
         require(cleanLogin.isNotEmpty() && cleanLogin.length <= 254)
@@ -859,16 +808,13 @@ class UniversityAccountRepository(
                 studentHubRepository.clear()
                 teachingCache.clear()
                 documentsCache.clear()
-                edit.remove(examTermsKey).remove(examRegistrationsKey).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
+                exams.clearFrom(edit).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
                     .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY)
                 UisSyncSection.entries.forEach { edit.remove("uis_auto_last_${it.name}") }
             }
             edit.putString("student_owner_key",studentOwnerKey(cleanLogin))
             check(edit.commit()) { "Could not save UIS credentials" }
-            if (!sameAccount) {
-                examTermsCache = emptyList()
-                mutableExamRegistrations.value = emptyList()
-            }
+            if (!sameAccount) exams.clearMemory()
             if (!sameAccount) documentsCache.clear() // Publish the new owner after its durable preference commit.
             if (!sameAccount) settingsRepository?.setUisCurrentSemester(null)
             activeState.value = true
@@ -906,15 +852,13 @@ class UniversityAccountRepository(
         retryAction = null
         mutablePreview.value = null
         mutableSyncAction.value = UisSyncActionState()
-        pendingSubjectByEventId = emptyMap()
         mutableLastCheckOutcome.value = null
-        check(preferences.edit().remove(CIPHERTEXT).remove(IV).remove("student_owner_key").remove(examTermsKey).remove(examRegistrationsKey)
+        check(exams.clearFrom(preferences.edit()).remove(CIPHERTEXT).remove(IV).remove("student_owner_key")
             .remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
             .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).apply {
                 UisSyncSection.entries.forEach { remove("uis_auto_last_${it.name}") }
             }.commit()) { UiKey.TEXT_COULD_NOT_REMOVE_UIS_CREDENTIALS }
-        examTermsCache = emptyList()
-        mutableExamRegistrations.value = emptyList()
+        exams.clearMemory()
         keyStore.deleteEntry(KEY_ALIAS)
         settingsRepository?.setUisCurrentSemester(null)
         activeState.value = false

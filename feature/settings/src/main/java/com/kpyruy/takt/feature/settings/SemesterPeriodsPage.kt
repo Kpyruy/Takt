@@ -64,6 +64,9 @@ internal fun SemesterPeriodsPage(
     semesters: List<Int>,
     currentSemester: Int?,
     settings: AppSettings,
+    drafts: Map<Int, SemesterPeriod>,
+    onDraftChange: (Map<Int, SemesterPeriod>) -> Unit,
+    message: String?,
     onBack: () -> Unit,
     onSave: suspend (Map<Int, SemesterPeriod>) -> Unit,
     onReviewDocuments: (() -> Unit)? = null,
@@ -78,7 +81,6 @@ internal fun SemesterPeriodsPage(
         val index = available.indexOf(currentSemester)
         if (index >= 0) semesterListState.scrollToItem(index)
     }
-    var drafts by remember(settings.semesterPeriods) { mutableStateOf(settings.semesterPeriods) }
     val draft = drafts[selectedSemester] ?: SemesterPeriod()
     val changed = drafts != settings.semesterPeriods
     val valid = drafts.values.all(SemesterPeriod::hasValidDates)
@@ -86,7 +88,7 @@ internal fun SemesterPeriodsPage(
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     fun updateDraft(next: SemesterPeriod) {
-        drafts = if (next.isEmpty) drafts - selectedSemester else drafts + (selectedSemester to next)
+        onDraftChange(if (next.isEmpty) drafts - selectedSemester else drafts + (selectedSemester to next))
     }
     val now = LocalDate.now()
 
@@ -125,6 +127,7 @@ internal fun SemesterPeriodsPage(
                     Text(t(UiKey.TEXT_REVIEW_DIFFERENCES_WITH_DOCUMENTS_TAKT))
                 }
             }
+            message?.let { Text(t(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             LazyRow(Modifier.fillMaxWidth(), state = semesterListState,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(available) { semester ->

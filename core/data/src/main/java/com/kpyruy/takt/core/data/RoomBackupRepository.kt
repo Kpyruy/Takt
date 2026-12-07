@@ -5,7 +5,6 @@ import com.kpyruy.takt.core.database.TaktDatabase
 import com.kpyruy.takt.core.database.BackupRestoreDecision
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.security.MessageDigest
@@ -26,12 +25,17 @@ class RoomBackupRepository(
         BackupRestoreJournal(File(store.restoreJournalDirectory, "$key.undo.json"))
     }
     private val runtime = synchronized(runtimes) {
-        runtimes.getOrPut(database) { RestoreRuntime(Mutex(), MutableStateFlow(if (this.journal?.exists() == true)
-            BackupRestoreStatus.RECOVERY_REQUIRED else BackupRestoreStatus.READY)) }
+        runtimes.getOrPut(database) {
+            BackupRestoreRuntime(if (this.journal?.exists() == true) BackupRestoreStatus.RECOVERY_REQUIRED
+                else BackupRestoreStatus.READY)
+        }
     }
     private val mutex get() = runtime.mutex
-    private val mutableRestoreStatus get() = runtime.status
-    val restoreStatus: StateFlow<BackupRestoreStatus> = mutableRestoreStatus.asStateFlow()
+    val restoreStatus: StateFlow<BackupRestoreStatus> = runtime.status
+
+    internal fun planningSnapshots(scope: CoroutineScope, observe: () -> Flow<PlanningSnapshot>) =
+        runtime.planningSnapshots(scope, observe)
+
     override val changes: Flow<Unit> get() = merge(teachingStore?.snapshot?.map { Unit } ?: emptyFlow(), database.studentHubDao().observe().map { Unit }, database.courseDocumentsDao().observe().map { Unit })
 
     suspend fun <T> withStableData(read: suspend () -> T): T = withContext(Dispatchers.IO) { mutex.withLock {
@@ -81,24 +85,22 @@ class RoomBackupRepository(
         mutex.withLock { recoverPendingLocked(); importLocked(payload) }
     }
 
-    override suspend fun importSelectedJson(raw: String, expectedLocalRaw: String, fromBackup: Set<BackupSection>) = withContext(Dispatchers.IO) {
-        require(fromBackup.isNotEmpty()) { "Select at least one backup section" }
-        val expected = BackupPayloadCodec.decode(expectedLocalRaw).copy(version = 0)
-        val incoming = BackupPayloadCodec.decode(raw)
-        val merged = BackupMerger.merge(expected, incoming, fromBackup).validated()
+    override suspend fun importSelection(selection: BackupRestoreSelection) = withContext(Dispatchers.IO) {
+        require(selection.canApply) { "Select at least one backup section that can be applied" }
+        val expected = selection.review.local.copy(version = 0)
         mutex.withLock {
             recoverPendingLocked()
-            val current = exportPayload().copy(version = 0)
-            if (current == merged.copy(version = 0)) return@withLock
-            check(current == expected) { "Local data changed; review the backup again" }
-            importLocked(merged, expected)
+            val current = exportPayload()
+            if (BackupMerger.sameRestoreResult(current, selection.result)) return@withLock
+            check(current.copy(version = 0) == expected) { "Local data changed; review the backup again" }
+            importLocked(selection.result, expected)
         }
     }
 
     private suspend fun importLocked(payload: BackupPayload, expected: BackupPayload? = null) {
         val log = requireNotNull(journal) { "Restore journal is unavailable" }
         check(!log.exists()) { "Previous restore cleanup must finish before another import" }
-        mutableRestoreStatus.value = BackupRestoreStatus.RESTORING
+        runtime.setStatus(BackupRestoreStatus.RESTORING)
         var settings: BackupSettingsLease? = null
         var teaching: TeachingStore.TeachingRestoreLease? = null
         var stagedPhoto: String? = null
@@ -130,7 +132,7 @@ class RoomBackupRepository(
             } // Imported rows and the authoritative decision become durable together.
             withContext(NonCancellable) {
                 settings.publishAndRelease(); teaching?.publishAndRelease()
-                mutableRestoreStatus.value = BackupRestoreStatus.READY
+                runtime.setStatus(BackupRestoreStatus.READY)
                 cleanupResolved(record)
             }
             completed = true
@@ -157,7 +159,7 @@ class RoomBackupRepository(
                         settings?.publishAndRelease(); teaching?.publishAndRelease()
                         wallpaperStore?.discardPrepared(stagedPhoto)
                     }
-                    mutableRestoreStatus.value = BackupRestoreStatus.READY
+                    runtime.setStatus(BackupRestoreStatus.READY)
                     if (record != null) cleanupResolved(record)
                     completed = true
                 } catch (recovery: Throwable) {
@@ -169,7 +171,7 @@ class RoomBackupRepository(
         } finally {
             if (!completed) {
                 settings?.releaseWithoutPublishing(); teaching?.releaseWithoutPublishing()
-                mutableRestoreStatus.value = BackupRestoreStatus.RECOVERY_REQUIRED
+                runtime.setStatus(BackupRestoreStatus.RECOVERY_REQUIRED)
             }
         }
     }
@@ -177,16 +179,16 @@ class RoomBackupRepository(
     private suspend fun recoverPendingLocked() {
         val log = journal ?: return
         val record = try { log.read() } catch (failure: Exception) {
-            mutableRestoreStatus.value = BackupRestoreStatus.RECOVERY_REQUIRED
+            runtime.setStatus(BackupRestoreStatus.RECOVERY_REQUIRED)
             throw BackupRecoveryRequired(failure)
         }
         if (record == null) {
-            if (mutableRestoreStatus.value == BackupRestoreStatus.RECOVERY_REQUIRED) {
+            if (restoreStatus.value == BackupRestoreStatus.RECOVERY_REQUIRED) {
                 val settings = participant.beginBackupRestore()
                 val teaching = teachingStore?.beginBackupRestore()
                 try {
                     teaching?.reloadPersisted(); settings.publishAndRelease(); teaching?.publishAndRelease()
-                    mutableRestoreStatus.value = BackupRestoreStatus.READY
+                    runtime.setStatus(BackupRestoreStatus.READY)
                 } catch (failure: Throwable) {
                     settings.releaseWithoutPublishing(); teaching?.releaseWithoutPublishing()
                     throw BackupRecoveryRequired(failure)
@@ -194,7 +196,7 @@ class RoomBackupRepository(
             }
             return
         }
-        mutableRestoreStatus.value = BackupRestoreStatus.RESTORING
+        runtime.setStatus(BackupRestoreStatus.RESTORING)
         var settings: BackupSettingsLease? = null
         var teaching: TeachingStore.TeachingRestoreLease? = null
         var completed = false
@@ -211,13 +213,13 @@ class RoomBackupRepository(
                 wallpaperStore?.discardPrepared(record.preparedWallpaper)
             } else teaching?.reloadPersisted() // Resolved journal: retain any later user edits.
             settings.publishAndRelease(); teaching?.publishAndRelease()
-            mutableRestoreStatus.value = BackupRestoreStatus.READY
+            runtime.setStatus(BackupRestoreStatus.READY)
             completed = true
             cleanupResolved(record)
         } catch (failure: Throwable) { throw BackupRecoveryRequired(failure) }
         finally { if (!completed) {
             settings?.releaseWithoutPublishing(); teaching?.releaseWithoutPublishing()
-            mutableRestoreStatus.value = BackupRestoreStatus.RECOVERY_REQUIRED
+            runtime.setStatus(BackupRestoreStatus.RECOVERY_REQUIRED)
         } }
     }
 
@@ -234,8 +236,7 @@ class RoomBackupRepository(
         }
     }
 
-    private data class RestoreRuntime(val mutex: Mutex, val status: MutableStateFlow<BackupRestoreStatus>)
-    private companion object { val runtimes = java.util.WeakHashMap<TaktDatabase, RestoreRuntime>() }
+    private companion object { val runtimes = java.util.WeakHashMap<TaktDatabase, BackupRestoreRuntime>() }
 
     private suspend fun replaceDatabase(payload: BackupPayload) {
         val courseDao = database.courseDao()

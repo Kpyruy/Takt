@@ -420,6 +420,7 @@ fun TaktApp(
                     uisManaged = uisAccount,
                     courseId = resolvedId,
                     registeredExams = subjectExams,
+                    planning = snapshotState.value,
                     onOpenExamTerms = if (uisAccount && resolvedCourse?.supportsUisExams() == true) {
                         { startCreate(CreateItemType.EXAM, resolvedId) }
                     } else null,

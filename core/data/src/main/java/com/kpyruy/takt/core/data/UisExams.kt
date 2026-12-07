@@ -30,16 +30,25 @@ data class UisExamTerm internal constructor(
     val registrationOpens: LocalDateTime? get() = opensAt?.let(LocalDateTime::parse)
     val displayRoom: String? get() = room?.trim()?.replace(roomCodeSuffix, "")?.ifBlank { null }
 
+    internal fun sameSittingAs(other: UisExamTerm): Boolean =
+        id == other.id && sourceCourseId == other.sourceCourseId && periodId == other.periodId &&
+            startsAt == other.startsAt && room == other.room && kind == other.kind
+
     internal fun withCachedDuration(cached: UisExamTerm?): UisExamTerm {
         if (durationMinutes != null || cached?.durationMinutes == null) return this
-        return if (id == cached.id && sourceCourseId == cached.sourceCourseId && periodId == cached.periodId &&
-            startsAt == cached.startsAt && room == cached.room && kind == cached.kind && form == cached.form) {
-            copy(durationMinutes = cached.durationMinutes)
-        } else this
+        return if (sameSittingAs(cached) && form == cached.form) copy(durationMinutes = cached.durationMinutes) else this
     }
 }
 
-data class UisExamUpdate(val terms: List<UisExamTerm>, val confirmed: Boolean)
+enum class UisExamRegistrationOutcome { CONFIRMED, TERM_CHANGED, ACTION_UNAVAILABLE, NOT_CONFIRMED }
+
+data class UisExamTerms(val terms: List<UisExamTerm>, val requiresSignIn: Boolean)
+
+data class UisExamUpdate(
+    val terms: List<UisExamTerm>,
+    val outcome: UisExamRegistrationOutcome,
+    val requiresSignIn: Boolean = false,
+)
 
 fun Course.supportsUisExams(): Boolean = isCanonicalUisCourseId(id)
 

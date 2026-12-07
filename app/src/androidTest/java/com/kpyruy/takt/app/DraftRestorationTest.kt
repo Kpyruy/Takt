@@ -10,7 +10,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.UiDevice
 import com.kpyruy.takt.core.model.AppLanguage
 import com.kpyruy.takt.core.model.CourseNote
 import com.kpyruy.takt.core.model.GradeItem
@@ -265,7 +264,7 @@ class DraftRestorationTest {
                 .performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             // A fresh device opens the tree picker; an already-connected one opens the file picker.
             // Accessibility root package can remain cached/null while the system picker owns focus.
-            compose.waitUntil(5_000) { monitors.any { it.hits > 0 } && !activity.hasWindowFocus() }
+            compose.waitUntil(5_000) { monitors.any { it.hits > 0 } && !foreground(activity) }
             returnToApp(activity)
         } finally { monitors.forEach(instrumentation::removeMonitor) }
         waitForNoteForm()
@@ -273,7 +272,7 @@ class DraftRestorationTest {
         compose.onNodeWithText("Lecture reference").assertExists()
         assertTrue(application.deviceUnlocked)
         assertTrue(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
-        compose.waitUntil(5_000) { !activity.hasWindowFocus() }
+        compose.waitUntil(5_000) { !foreground(activity) }
         instrumentation.targetContext.startActivity(Intent(instrumentation.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         compose.waitUntil(5_000) { foreground(activity) }
@@ -284,14 +283,15 @@ class DraftRestorationTest {
         assertNoNoteSaved()
     }
 
+    // The note sheet can own window focus even after its Activity has resumed.
     private fun foreground(activity: MainActivity) =
-        activity.hasWindowFocus() && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
     private fun returnToApp(activity: MainActivity) {
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         repeat(10) {
             if (foreground(activity)) return
-            assertTrue(device.pressBack())
+            automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             val until = android.os.SystemClock.elapsedRealtime() + 1_000
             while (!foreground(activity) && android.os.SystemClock.elapsedRealtime() < until) android.os.SystemClock.sleep(50)
         }
@@ -309,7 +309,7 @@ class DraftRestorationTest {
                 if (!foreground(activity)) {
                     instrumentation.targetContext.startActivity(Intent(instrumentation.targetContext, MainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-                    UiDevice.getInstance(instrumentation).waitForIdle()
+                    instrumentation.waitForIdleSync()
                 }
             }
         } finally { restoreDocumentsTree?.invoke() }

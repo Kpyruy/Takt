@@ -31,12 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
 import com.kpyruy.takt.core.data.TeachingSessionUnavailable
+import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.*
 import com.kpyruy.takt.core.data.UisExamTerm
 import com.kpyruy.takt.core.data.UniversityAccountRepository
-import com.kpyruy.takt.core.data.findCourse
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.DeviceAuthenticationResult
 import com.kpyruy.takt.core.model.ExamLayout
@@ -73,10 +72,10 @@ internal fun UisExamTermsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val haptics = rememberTaktHaptics()
-    val cached by account.examRegistrations.collectAsStateWithLifecycle()
-    var terms by remember(course.id) { mutableStateOf<List<UisExamTerm>?>(null) }
-    var savedTerms by remember(course.id, account) { mutableStateOf(emptyList<UisExamTerm>()) }
+    var terms by remember(course.id, account) { mutableStateOf(emptyList<UisExamTerm>()) }
+    var fresh by remember(course.id, account) { mutableStateOf(false) }
     var error by remember(course.id) { mutableStateOf<String?>(null) }
+    var requiresSignIn by remember(course.id, account) { mutableStateOf(false) }
     var busy by remember(course.id) { mutableStateOf(false) }
     var applying by remember(course.id) { mutableStateOf(false) }
     var confirm by remember(course.id) { mutableStateOf<UisExamTerm?>(null) }
@@ -95,21 +94,22 @@ internal fun UisExamTermsScreen(
     suspend fun load(refreshDurations: Boolean = false) {
         if (busy) return
         busy = true
+        fresh = false
         error = null
+        requiresSignIn = false
         try {
-            savedTerms = account.cachedExamTerms(course, courses)
-            terms = withDeviceAuthentication { account.loadExamTerms(course, refreshDurations) }
-            savedTerms = terms.orEmpty()
+            terms = account.cachedExamTerms(course, courses)
+            val result = withDeviceAuthentication { account.loadExamTerms(course, refreshDurations) }
+            terms = result.terms
+            requiresSignIn = result.requiresSignIn
+            fresh = !requiresSignIn
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: TeachingAuthenticationRequired) {
-            terms = null
-            error = UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS
+            requiresSignIn = true
         } catch (_: TeachingSessionUnavailable) {
-            terms = null
-            error = UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS
+            requiresSignIn = true
         } catch (_: Exception) {
-            terms = null
             error = UiKey.UIS_EXAM_LOAD_FAILED
         } finally {
             busy = false
@@ -117,20 +117,26 @@ internal fun UisExamTermsScreen(
     }
 
     fun changeRegistration(term: UisExamTerm) {
-        if (busy) return
+        if (busy || !fresh) return
         busy = true
         applying = true
+        fresh = false
         error = null
         scope.launch {
             try {
                 val result = withDeviceAuthentication { account.setExamRegistration(course, term, !term.registered) }
                 terms = result.terms
-                savedTerms = result.terms
-                if (result.confirmed) haptics.confirm() else error = UiKey.UIS_EXAM_NOT_CONFIRMED
+                requiresSignIn = result.requiresSignIn
+                fresh = !requiresSignIn
+                when (result.outcome) {
+                    CONFIRMED -> haptics.confirm()
+                    TERM_CHANGED, ACTION_UNAVAILABLE, NOT_CONFIRMED -> error = UiKey.UIS_EXAM_NOT_CONFIRMED
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                terms = null
+            } catch (failure: Exception) {
+                terms = account.cachedExamTerms(course, courses)
+                requiresSignIn = failure is TeachingAuthenticationRequired || failure is TeachingSessionUnavailable
                 error = UiKey.UIS_EXAM_NOT_CONFIRMED
             } finally {
                 applying = false
@@ -148,28 +154,24 @@ internal fun UisExamTermsScreen(
             action = { TaktIconButton(Icons.Outlined.Refresh, t(UiKey.UIS_EXAM_REFRESH),
                 onClick = { scope.launch { load(refreshDurations = true) } }, enabled = !busy) })
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { key ->
+        if (error != null || requiresSignIn) {
             SectionCard {
-                Text(t(key), color = MaterialTheme.colorScheme.error)
-                if (key == UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS) {
+                error?.let { Text(t(it), color = MaterialTheme.colorScheme.error) }
+                if (requiresSignIn) {
+                    Text(t(UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = onOpenUisSettings) { Text(t(UiKey.TEXT_SIGN_IN_TO_UIS)) }
                 } else {
                     TextButton(onClick = { scope.launch { load(refreshDurations = true) } }) { Text(t(UiKey.UIS_EXAM_REFRESH)) }
                 }
             }
         }
-        val visible = terms ?: when {
-            savedTerms.isNotEmpty() && (error != null || savedTerms.all { it.end != null }) -> savedTerms
-            error != null -> cached.filter { it.findCourse(courses)?.id == course.id }
-            else -> emptyList()
-        }
-        val ordered = remember(visible) { visible.sortedBy { it.start } }
-        val enabled = terms != null && !busy
+        val ordered = remember(terms) { terms.sortedBy { it.start } }
+        val enabled = fresh && !busy
         val termContent: @Composable (UisExamTerm) -> Unit = { term ->
             ExamTermCard(term, layout, enabled, onAction = { confirm = term })
         }
         LazyColumn(Modifier.weight(1f).testTag("uis-exam-terms"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (terms?.isEmpty() == true) item { Text(t(UiKey.UIS_EXAM_NO_TERMS)) }
+            if (fresh && terms.isEmpty()) item { Text(t(UiKey.UIS_EXAM_NO_TERMS)) }
             if (layout == ExamLayout.AGENDA) {
                 ordered.groupBy { it.start.toLocalDate() }.forEach { (date, group) ->
                     item(key = "date-$date") { ExamDateHeading(date) }

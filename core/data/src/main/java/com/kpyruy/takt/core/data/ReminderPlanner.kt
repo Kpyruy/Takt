@@ -32,17 +32,15 @@ object ReminderPlanner {
         val config = settings.reminders.normalized()
         if (!config.enabled) return emptyList()
         require(horizonDays in 1..366)
-        val lastFire = now.atZone(zone).plusDays(horizonDays).toInstant()
+        val localNow = now.atZone(zone)
+        val today = localNow.toLocalDate()
+        val lastFire = localNow.plusDays(horizonDays).toInstant()
         val courses = snapshot.courses.associateBy { it.id }
-        val currentSemester = settings.effectiveCurrentSemester(snapshot.courses, now.atZone(zone).toLocalDate())
-        val semesters = snapshot.courses.associate { it.id to settings.academicSemester(it, currentSemester) }
+        val timetable = Timetable(settings, snapshot.courses, today, snapshot.rules, snapshot.exceptions,
+            snapshot.oneOffEvents, snapshot.absences)
         val oneOff = snapshot.oneOffEvents.associateBy { it.id }
         val resolved = mutableMapOf<LocalDate, List<ResolvedScheduleEvent>>()
-        fun events(date: LocalDate) = resolved.getOrPut(date) {
-            settings.filterScheduleEvents(ScheduleResolver.eventsForDate(snapshot.rules, snapshot.exceptions,
-                snapshot.oneOffEvents, date, settings.effectiveParity(date), snapshot.absences,
-                ruleAllowed = { rule, day -> settings.allowsRecurringLesson(rule, semesters, day) }))
-        }
+        fun events(date: LocalDate) = resolved.getOrPut(date) { timetable.eventsOn(date) }
         val result = mutableListOf<PlannedReminder>()
         fun add(source: String, category: ReminderCategory, title: String, courseId: String?,
             target: LocalDateTime, dateOnly: Boolean) {
@@ -87,17 +85,7 @@ object ReminderPlanner {
             var target = date.atTime(config.dateOnlyTime)
             var dateOnly = true
             if (item.type == GradeItemType.TEST || item.type == GradeItemType.MIDTERM) {
-                // Older links save sourceDate; a test created after moving saves the actual date.
-                val exception = item.lessonId?.let { id -> snapshot.exceptions.firstOrNull { it.ruleId == id && it.date == date } }
-                if (exception?.type == ScheduleExceptionType.CANCELLED) return@forEach
-                val targetDate = exception?.replacementDate ?: date
-                val candidates = events(targetDate).filter { event -> event.courseId == item.courseId &&
-                    (item.lessonId == null || (event.id == item.lessonId &&
-                        ((event.sourceDate ?: event.date) == date || event.date == date))) }
-                val linked = if (item.lessonId == null) candidates.filter { it.status != ScheduleEventStatus.CANCELLED && !it.isAbsent }
-                    .minWithOrNull(compareBy<ResolvedScheduleEvent> { it.startTime }.thenBy { it.id })
-                else candidates.firstOrNull()
-                if (linked?.status == ScheduleEventStatus.CANCELLED || linked?.isAbsent == true) return@forEach
+                val linked = timetable.lessonForTest(item, ::events, includeAbsent = false)
                 if (item.lessonId != null && linked == null) return@forEach
                 if (linked != null) { target = linked.date.atTime(linked.startTime); dateOnly = false }
             }
@@ -107,9 +95,8 @@ object ReminderPlanner {
         val scheduleCategories = listOf(ReminderCategory.LESSON, ReminderCategory.EVENT, ReminderCategory.REMINDER)
         val longest = scheduleCategories.filter(config::allows).flatMap { config.rule(it).offsetsMinutes }.maxOrNull()
         if (longest != null) {
-            val from = now.atZone(zone).toLocalDate()
             val through = lastFire.atZone(zone).toLocalDate().plusDays((longest + 1439) / 1440 + 1)
-            var date = from
+            var date = today
             while (!date.isAfter(through)) {
                 events(date).filter { it.status != ScheduleEventStatus.CANCELLED && !it.isAbsent }.forEach { event ->
                     val original = if (event.status == ScheduleEventStatus.ONE_OFF) oneOff[event.id] else null

@@ -41,17 +41,22 @@ class BackupPhotoMaterialUiTest {
             TaktTheme(AppSettings(themeMode = AppThemeMode.LIGHT, language = AppLanguage.SLOVAK)) {
                 TaktGlassBackground {
                     val source = phone.copy(settings = phone.settings.copy(themeMode = "DARK", themeFamily = "PURPLE", wallpaper = selected))
-                    BackupReviewPage(BackupReviewState(BackupPayloadCodec.encode(phone), BackupPayloadCodec.encode(source), BackupReviewSource.DOCUMENTS), {}, {})
+                    val review = androidx.compose.runtime.remember(source) {
+                        prepareBackupRestoreReview(BackupPayloadCodec.encode(phone), BackupPayloadCodec.encode(source))
+                    }
+                    BackupReviewPage(BackupReviewState(review, BackupReviewSource.DOCUMENTS), {}, {})
                 }
             }
         } }
         fun showMaterial() {
-            if (compose.onAllNodesWithTag("backup-appearance-file-material").fetchSemanticsNodes().isEmpty())
-                compose.onNodeWithTag("backup-expand-APPEARANCE").performScrollTo().performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("backup-appearance-file-material").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("backup-appearance-file-material").performScrollTo().assertIsDisplayed()
             compose.waitForIdle(); android.os.SystemClock.sleep(500)
         }
         fun material(side: String) = compose.onNodeWithTag("backup-appearance-$side-material").captureToImage()
+        compose.onNodeWithTag("backup-expand-APPEARANCE").performScrollTo().performClick()
         showMaterial()
         val warmSample = material("file"); val phoneSample = material("phone")
         compose.runOnIdle { selected = cool }

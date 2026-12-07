@@ -125,6 +125,117 @@ fun ResolvedScheduleEvent.isVisuallyMuted(at: LocalDateTime): Boolean =
         date.isBefore(at.toLocalDate()) ||
         (date == at.toLocalDate() && !endTime.isAfter(at.toLocalTime()))
 
+/** The reference day selects the academic semester for every date queried. */
+class Timetable(
+    private val settings: AppSettings,
+    private val courses: List<Course>,
+    referenceDate: LocalDate,
+    private val rules: List<ScheduleRule>,
+    private val exceptions: List<ScheduleException>,
+    private val oneOffEvents: List<OneOffScheduleEvent>,
+    private val absences: List<LessonAbsence>,
+) {
+    private val courseSemesters = settings.effectiveCurrentSemester(courses, referenceDate).let { semester ->
+        courses.associate { it.id to settings.academicSemester(it, semester) }
+    }
+    // Match the resolver's first exception if legacy data contains duplicate entries.
+    private val exceptionsByOccurrence = exceptions.asReversed().associateBy { it.ruleId to it.date }
+
+    fun eventsOn(date: LocalDate): List<ResolvedScheduleEvent> {
+        val events = ScheduleResolver.eventsForDate(
+            rules = rules,
+            exceptions = exceptions,
+            oneOffEvents = oneOffEvents,
+            date = date,
+            parityOverride = settings.effectiveParity(date),
+            absences = absences,
+            ruleAllowed = { rule, occurrenceDate ->
+                settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
+            },
+        )
+        return settings.filterScheduleEvents(events)
+    }
+
+    /** A saved link can name the original occurrence date or the day it was moved to. */
+    fun lessonForTest(
+        item: GradeItem,
+        eventsForDate: (LocalDate) -> List<ResolvedScheduleEvent> = ::eventsOn,
+        includeAbsent: Boolean = true,
+    ): ResolvedScheduleEvent? {
+        if (!item.isLessonTest()) return null
+        val date = item.dueDate ?: return null
+        val lessonId = item.lessonId
+        if (lessonId == null) {
+            return eventsForDate(date).asSequence()
+                .filter { it.courseId == item.courseId && it.status != ScheduleEventStatus.CANCELLED }
+                .filter { includeAbsent || !it.isAbsent }
+                .minWithOrNull(compareBy<ResolvedScheduleEvent> { it.startTime }.thenBy { it.id })
+        }
+
+        val exception = exceptionsByOccurrence[lessonId to date]
+        if (exception?.type == ScheduleExceptionType.CANCELLED) return null
+        val target = exception?.replacementDate ?: date
+        return eventsForDate(target).firstOrNull {
+            it.id == lessonId && it.courseId == item.courseId &&
+                (exception == null || (it.sourceDate ?: it.date) == date)
+        }?.takeUnless { it.status == ScheduleEventStatus.CANCELLED || (!includeAbsent && it.isAbsent) }
+    }
+
+    fun assessmentsByDate(items: List<GradeItem>): Map<LocalDate, List<GradeItem>> {
+        val eventsByDate = mutableMapOf<LocalDate, List<ResolvedScheduleEvent>>()
+        fun events(date: LocalDate) = eventsByDate.getOrPut(date) { eventsOn(date) }
+        val grouped = mutableMapOf<LocalDate, MutableList<GradeItem>>()
+        for (item in items) {
+            val saved = item.dueDate ?: continue
+            val replacement = item.lessonId?.let { exceptionsByOccurrence[it to saved]?.replacementDate }
+            val date = if (item.isLessonTest() && replacement != null && replacement != saved) {
+                lessonForTest(item, ::events)?.date ?: saved
+            } else saved
+            grouped.getOrPut(date) { mutableListOf() }.add(item)
+        }
+        return grouped
+    }
+
+    fun lessonsWithTests(
+        date: LocalDate,
+        dayEvents: List<ResolvedScheduleEvent>,
+        items: List<GradeItem>,
+    ): Set<ResolvedScheduleEvent> = items.mapNotNullTo(mutableSetOf()) { item ->
+        lessonForTest(item, { requested -> if (requested == date) dayEvents else eventsOn(requested) })
+            ?.takeIf { it.date == date }
+    }
+
+    fun nextLessonFor(courseId: String, now: LocalDateTime): ResolvedScheduleEvent? {
+        val today = now.toLocalDate()
+        // Older UIS imports can retain the original lesson title without a course link.
+        val matchingTitles = courses.firstOrNull {
+            it.id == courseId && it.id.startsWith("uis:") && it.status == CourseStatus.ENROLLED
+        }?.let { course ->
+            val otherTitles = courses.asSequence().filter { it.id != courseId }
+                .flatMap { it.timetableTitles().asSequence() }.toSet()
+            course.timetableTitles().toSet() - otherTitles
+        }.orEmpty()
+        val period = courseSemesters[courseId]?.let(settings.semesterPeriods::get)
+        return (0L..28L).firstNotNullOfOrNull { offset ->
+            eventsOn(today.plusDays(offset)).asSequence()
+                .filter { !it.isVisuallyMuted(now) }
+                .filter { event ->
+                    event.courseId == courseId ||
+                        (event.courseId == null && event.id.startsWith("uis:") &&
+                            event.title.trim().lowercase() in matchingTitles &&
+                            (event.status == ScheduleEventStatus.ONE_OFF ||
+                                period?.allowsRecurringLesson(event.sourceDate ?: event.date) != false))
+                }
+                .minWithOrNull(compareBy<ResolvedScheduleEvent> { it.startTime }.thenBy { it.id })
+        }
+    }
+
+    private fun Course.timetableTitles(): List<String> =
+        listOfNotNull(title, titleEn, titleSk).map { it.trim().lowercase() }
+
+    private fun GradeItem.isLessonTest() = type == GradeItemType.TEST || type == GradeItemType.MIDTERM
+}
+
 object ScheduleResolver {
     fun eventsForDate(
         rules: List<ScheduleRule>,

@@ -11,7 +11,6 @@ import com.kpyruy.takt.core.model.ScheduleRule
 import com.kpyruy.takt.core.model.StudyTask
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
 
 /** A complete first frame for Home and Calendar; null means Room has not emitted yet. */
 data class PlanningSnapshot(
@@ -39,8 +38,8 @@ fun observePlanningSnapshot(
     schedule: ScheduleRepository,
     content: StudyContentRepository,
     grades: GradeRepository,
-    preferences: AppSettingsRepository,
-    exams: ExamRepository? = null,
+    settings: Flow<AppSettings>,
+    exams: ExamRepository,
 ): Flow<PlanningSnapshot> {
     val schedulePart = combine(
         studyPlan.observeCourses(), schedule.observeAbsences(), schedule.observeRules(),
@@ -49,9 +48,18 @@ fun observePlanningSnapshot(
         SchedulePart(courses, absences, rules, oneOffEvents, exceptions)
     }
     return combine(
-        schedulePart, content.observeAllTasks(), grades.observeAllItems(), preferences.settings, exams?.observeAllExamInfo() ?: flowOf(emptyList()),
-    ) { base, tasks, assessments, settings, examInfos ->
-        PlanningSnapshot(base.courses, base.absences, base.rules, base.oneOffEvents,
-            base.exceptions, tasks, assessments, settings, examInfos)
+        schedulePart, content.observeAllTasks(), grades.observeAllItems(), settings, exams.observeAllExamInfo(),
+    ) { base, tasks, assessments, appSettings, examInfos ->
+        PlanningSnapshot(
+            courses = base.courses,
+            absences = base.absences,
+            rules = base.rules,
+            oneOffEvents = base.oneOffEvents,
+            exceptions = base.exceptions,
+            tasks = tasks,
+            assessments = assessments,
+            settings = appSettings,
+            examInfos = examInfos,
+        )
     }
 }

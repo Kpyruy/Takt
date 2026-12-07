@@ -26,7 +26,7 @@ import com.kpyruy.takt.feature.settings.BackupReviewPage
 import com.kpyruy.takt.feature.settings.BackupReviewState
 import com.kpyruy.takt.feature.settings.BackupReviewSource
 import com.kpyruy.takt.feature.settings.UisPreviewPage
-import com.kpyruy.takt.feature.studyplan.StudyPlanScreen
+import com.kpyruy.takt.feature.studyplan.StudiesScreen
 import com.kpyruy.takt.feature.subjects.SubjectDetailScreen
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
@@ -45,10 +45,28 @@ class LiquidGlassCaptureTest {
     private var modal by mutableStateOf<String?>(null)
     private var actionEvent by mutableStateOf<ResolvedScheduleEvent?>(null)
     private var backupReview: BackupReviewState? = null
-    private val roots = listOf("home-refined", "calendar-day", "subjects", "progress")
+    private val roots = listOf("home-refined", "calendar-day", "subjects", "studies")
 
-    private fun start() {
-        runBlocking { data.seedLiquidGlassReview() }
+    private fun start(withStudies: Boolean = false) {
+        runBlocking {
+            data.seedLiquidGlassReview()
+            if (withStudies) {
+                RoomStudentHubStore(data.database).write(StudentHubSnapshot(
+                    studies = listOf(
+                        StudentStudy("101", "Автоматизація та робототехніка", degree = "Bc.",
+                            periodLabel = "2025–2028", active = true, currentSemester = 3,
+                            earnedCredits = 86, requiredCredits = 180),
+                        StudentStudy("202", "Прикладна інформатика", degree = "Bc.",
+                            periodLabel = "2022–2025", active = false, currentSemester = 2,
+                            earnedCredits = 78, requiredCredits = 180,
+                            courses = listOf(Course("uis:202:700", "HIST_1", "Архівна інформатика",
+                                6, 2, CourseStatus.FULFILLED)),
+                            feesLoaded = true, scholarshipsLoaded = true),
+                    ),
+                    currentStudyId = "101", viewedStudyId = "101", showPreviousStudies = true,
+                ))
+            }
+        }
         val previewField = UniversityAccountRepository::class.java.getDeclaredField("mutablePreview")
         previewField.isAccessible = true
         @Suppress("UNCHECKED_CAST")
@@ -80,7 +98,7 @@ class LiquidGlassCaptureTest {
                                     TaktNavItem("Сьогодні", TaktIcons.Home, base == "home-refined") { screen = "home-refined" },
                                     TaktNavItem("Календар", TaktIcons.Calendar, base == "calendar-day") { screen = "calendar-day" },
                                     TaktNavItem("Предмети", TaktIcons.Book, base == "subjects") { screen = "subjects" },
-                                    TaktNavItem("Прогрес", TaktIcons.Progress, base == "progress") { screen = "progress" },
+                                    TaktNavItem("Навчання", TaktIcons.Progress, base == "studies") { screen = "studies" },
                                 ))
                             },
                             floatingActionButton = { if (root) TaktAddFab { modal = "add-menu" } },
@@ -98,9 +116,18 @@ class LiquidGlassCaptureTest {
                                         base == "subjects" -> com.kpyruy.takt.feature.subjects.SubjectsScreen(data.studyPlanRepository,
                                             data.gradeRepository, data.studyContentRepository, onCourseClick = { screen = "subject-overview" },
                                             onAddCourse = { screen = "create-course" })
-                                        base == "progress" -> StudyPlanScreen(data.studyPlanRepository, data.gradeRepository,
-                                            data.settingsRepository, data.universityAccountRepository,
-                                            onCourseClick = { screen = "subject-overview" }, onAddCourse = { screen = "create-course" })
+                                        base == "studies" -> StudiesScreen(
+                                            repository = data.studyPlanRepository,
+                                            gradeRepository = data.gradeRepository,
+                                            settingsRepository = data.settingsRepository,
+                                            universityAccountRepository = data.universityAccountRepository,
+                                            studentHubRepository = data.universityAccountRepository.studentHubRepository,
+                                            planning = snapshot,
+                                            onCourseClick = { screen = "subject-overview" },
+                                            onAddCourse = { screen = "create-course" },
+                                            onOpenSettings = { screen = "settings" },
+                                            onOpenPaymentRecord = {},
+                                        )
                                         screen.startsWith("subject-") -> SubjectDetailScreen(data.studyPlanRepository, data.gradeRepository,
                                             data.scheduleRepository, data.settingsRepository, data.studyContentRepository, data.examRepository,
                                             data.documentStore, courseId = "glass-physics", onBack = { screen = "subjects" },
@@ -134,15 +161,20 @@ class LiquidGlassCaptureTest {
             }
         }
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Твій день").fetchSemanticsNodes().isNotEmpty() }
+        if (withStudies) compose.waitUntil(5_000) {
+            data.universityAccountRepository.studentHubRepository.state.value.snapshot?.viewedStudyId == "101"
+        }
     }
 
     @Test fun captureMainAndSubjectScreens() {
-        start()
+        start(withStudies = true)
         val requested = InstrumentationRegistry.getArguments().getString("glassScreens")?.split(",")
-        val names = requested ?: listOf("home-refined", "calendar-day", "subjects", "progress", "subject-overview",
-            "subject-tasks", "subject-exam", "subject-notes", "home-dark", "subject-tasks-dark")
+        val names = requested ?: listOf("home-refined", "calendar-day", "subjects", "studies", "progress",
+            "studies-archive", "subject-overview", "subject-tasks", "subject-exam", "subject-notes",
+            "home-dark", "subject-tasks-dark")
         for (name in names) {
             switch(name)
+            if (name == "studies") compose.onNodeWithText("86").assertExists()
             capture(name)
         }
     }
@@ -184,8 +216,9 @@ class LiquidGlassCaptureTest {
 
     @Test fun captureAdditionalDialogsAndDataReviews() {
         start()
-        switch("progress")
-        compose.onNodeWithTag("current-semester-selector").performClick()
+        switch("studies")
+        compose.onNodeWithTag("studies-current-semester").performClick()
+        compose.onNodeWithTag("select-current-semester-auto").assertExists()
         capture("semester")
         switch("subject-overview")
         compose.onNodeWithContentDescription("Налаштування предмета").performClick()
@@ -217,7 +250,7 @@ class LiquidGlassCaptureTest {
                 courses = original.courses + original.courses.first().copy(id = "glass-new-course", code = "NEW_6B", title = "Інформатика"),
                 scheduleRules = original.scheduleRules.mapIndexed { i, value -> if (i == 0) value.copy(room = "304") else value },
             )
-            backupReview = BackupReviewState(raw, BackupPayloadCodec.encode(remote), BackupReviewSource.JSON_FILE,
+            backupReview = BackupReviewState(prepareBackupRestoreReview(raw, BackupPayloadCodec.encode(remote)), BackupReviewSource.JSON_FILE,
                 setOf(BackupSection.SUBJECTS, BackupSection.SCHEDULE))
             val localCourses = data.studyPlanRepository.observeCourses().first()
             val localRules = data.scheduleRepository.observeRules().first()
@@ -269,8 +302,31 @@ class LiquidGlassCaptureTest {
     private fun switch(name: String) {
         compose.runOnIdle { modal = null; actionEvent = null; screen = "transition" }
         compose.waitForIdle()
-        compose.runOnIdle { screen = name }
+        compose.runOnIdle {
+            screen = if (name == "progress" || name == "studies-archive") "studies" else name
+        }
         compose.waitForIdle()
+        when (name) {
+            "studies" -> compose.onNodeWithTag("studies-credit-card").assertExists()
+            "progress" -> {
+                compose.onNodeWithTag("studies-tab-1").performClick()
+                compose.onNodeWithTag("studies-progress-tools").assertExists()
+            }
+            "studies-archive" -> {
+                compose.onNodeWithTag("studies-study-selector").performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithTag("studies-select-202").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag("studies-select-202").performClick()
+                compose.onNodeWithTag("studies-selector-done").performClick()
+                compose.onNodeWithTag("studies-tab-1").performClick()
+                compose.waitUntil(5_000) {
+                    data.universityAccountRepository.studentHubRepository.state.value.snapshot?.viewedStudyId == "202"
+                }
+                compose.onNodeWithTag("studies-screen").performScrollToNode(hasText("Архівна інформатика"))
+                compose.onNodeWithText("Архівна інформатика").assertExists()
+            }
+        }
     }
 
     private fun capture(name: String) {

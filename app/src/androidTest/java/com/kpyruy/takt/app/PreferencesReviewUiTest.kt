@@ -34,13 +34,15 @@ class PreferencesReviewUiTest {
             TaktI18n.use(AppLanguage.SLOVAK)
             TaktTheme(AppSettings(language = AppLanguage.SLOVAK)) {
                 TaktGlassBackground { BackupReviewPage(BackupReviewState(
-                    BackupPayloadCodec.encode(local), BackupPayloadCodec.encode(source), BackupReviewSource.DOCUMENTS,
+                    prepareBackupRestoreReview(BackupPayloadCodec.encode(local), BackupPayloadCodec.encode(source)),
+                    BackupReviewSource.DOCUMENTS,
                 ), {}, {}) }
             }
         } }
         compose.onNodeWithText("Vyber zdroj pre každú časť").assertDoesNotExist()
         compose.onNodeWithText("Pripojený trezor Documents/Takt sa po použití automaticky aktualizuje.").assertDoesNotExist()
         compose.onNodeWithTag("backup-expand-PREFERENCES").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("backup-preference-reminders-enabled").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("backup-preference-reminders-enabled").performScrollTo().assertTextContains("Vypnuté", substring = true)
         compose.onNodeWithTag("backup-preference-reminders-enabled").assertTextContains("Zapnuté", substring = true)
         capture("comparison-reminders.png")
@@ -67,11 +69,13 @@ class PreferencesReviewUiTest {
             TaktI18n.use(AppLanguage.SLOVAK)
             TaktTheme(AppSettings(language = AppLanguage.SLOVAK)) {
                 TaktGlassBackground { BackupReviewPage(BackupReviewState(
-                    BackupPayloadCodec.encode(local), BackupPayloadCodec.encode(source), BackupReviewSource.JSON_FILE,
+                    prepareBackupRestoreReview(BackupPayloadCodec.encode(local), BackupPayloadCodec.encode(source)),
+                    BackupReviewSource.JSON_FILE,
                 ), {}, {}) }
             }
         } }
         compose.onNodeWithTag("backup-expand-PREFERENCES").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("backup-preference-cancellation").fetchSemanticsNodes().isNotEmpty() }
         listOf("cancellation", "hidden", "parity", "week", "filter-period", "filter-types",
             "filter-completed", "filter-undated", "uis-progress", "uis-subjects", "uis-periods",
             "uis-timetable", "uis-automatic").forEach { key ->
@@ -103,11 +107,13 @@ class PreferencesReviewUiTest {
             TaktI18n.use(AppLanguage.SLOVAK)
             TaktTheme(AppSettings(language = AppLanguage.SLOVAK)) {
                 TaktGlassBackground { BackupReviewPage(BackupReviewState(
-                    BackupPayloadCodec.encode(local), BackupPayloadCodec.encode(source), BackupReviewSource.JSON_FILE,
+                    prepareBackupRestoreReview(BackupPayloadCodec.encode(local), BackupPayloadCodec.encode(source)),
+                    BackupReviewSource.JSON_FILE,
                 ), {}, {}) }
             }
         } }
         compose.onNodeWithTag("backup-expand-TEACHERS").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("PHY · Vyučujúci").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("PHY · Vyučujúci").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Pondelok 10:00", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Utorok 14:00", substring = true).performScrollTo().assertIsDisplayed()

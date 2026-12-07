@@ -97,5 +97,10 @@ object HomeWorkPlanner {
                 (entry.type == GradeItemType.TEST && GradeItemType.MIDTERM in filter.types))
 
     private val entryOrder = compareBy<HomeWorkEntry> { it.dueDate ?: LocalDate.MAX }
-        .thenBy { if (it is HomeWorkEntry.Task) it.value.title else (it as HomeWorkEntry.Graded).value.title }
+        .thenBy { entry ->
+            when (entry) {
+                is HomeWorkEntry.Task -> entry.value.title
+                is HomeWorkEntry.Graded -> entry.value.title
+            }
+        }
 }

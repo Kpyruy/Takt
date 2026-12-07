@@ -121,7 +121,14 @@ class RoomStudyPlanRepository(
 
     override suspend fun importedCourseChoices(): Set<String> = dao.getImportDecisionsSnapshot().map { it.courseId }.toSet()
 
-    override suspend fun addCourse(title: String, code: String, credits: Int, semester: Int): String {
+    override suspend fun addCourse(
+        title: String,
+        code: String,
+        credits: Int,
+        semester: Int,
+        gradingType: CourseGradingType,
+        iconKey: String?,
+    ): String {
         val cleanTitle = title.trim()
         val cleanCode = code.trim().uppercase(Locale.ROOT)
         require(cleanTitle.isNotBlank()) { UiKey.TEXT_ENTER_THE_COURSE_NAME }
@@ -131,24 +138,30 @@ class RoomStudyPlanRepository(
         }
         require(credits in 0..60) { UiKey.TEXT_CREDITS_MUST_BE_BETWEEN_0_AND_60 }
         require(semester in 1..30) { UiKey.TEXT_SEMESTER_MUST_BE_BETWEEN_1_AND_30 }
-        require(dao.getAllSnapshot().none { it.code.equals(cleanCode, ignoreCase = true) }) {
-            UiKey.TEXT_A_COURSE_WITH_THIS_CODE_ALREADY_EXISTS
+        return database.withTransaction {
+            require(dao.getAllSnapshot().none { it.code.equals(cleanCode, ignoreCase = true) }) {
+                UiKey.TEXT_A_COURSE_WITH_THIS_CODE_ALREADY_EXISTS
+            }
+            val id = UUID.randomUUID().toString()
+            dao.insertAll(listOf(CourseEntity(
+                id = id,
+                code = cleanCode,
+                title = cleanTitle,
+                credits = credits,
+                semester = semester,
+                status = CourseStatus.ENROLLED.storageValue,
+                requirementType = CourseRequirementType.COMPULSORY.name,
+                syllabusUrl = null,
+                gradingType = gradingType.name,
+                iconKey = iconKey,
+            )))
+            id
         }
-        val id = UUID.randomUUID().toString()
-        dao.insertAll(listOf(CourseEntity(id, cleanCode, cleanTitle, credits, semester,
-            CourseStatus.ENROLLED.storageValue, CourseRequirementType.COMPULSORY.name, null)))
-        return id
     }
 
     override fun observeCourses() = if (settingsRepository == null)
         dao.observeAll().map { items -> items.map(CourseEntity::toDomain) }
     else combine(dao.observeAll(), settingsRepository.settings) { items, settings ->
-        items.map { settings.displayCourse(it.toDomain()) }
-    }
-
-    override fun observeSemester(semester: Int) = if (settingsRepository == null)
-        dao.observeSemester(semester).map { items -> items.map(CourseEntity::toDomain) }
-    else combine(dao.observeSemester(semester), settingsRepository.settings) { items, settings ->
         items.map { settings.displayCourse(it.toDomain()) }
     }
 
@@ -176,9 +189,6 @@ class RoomStudyPlanRepository(
         gradingType: CourseGradingType,
     ) {
         dao.updateGradingType(courseId, gradingType.name)
-        if (gradingType != CourseGradingType.PASS_FAIL) {
-            dao.updatePassFailResult(courseId, null)
-        }
     }
 
     override suspend fun setPassFailResult(

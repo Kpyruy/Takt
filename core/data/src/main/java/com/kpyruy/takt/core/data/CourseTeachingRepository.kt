@@ -39,7 +39,7 @@ internal class CachedCourseTeachingRepository(
         .firstOrNull { teachingCode(it.courseCode) == teachingCode(course.code) }?.teachers?.map { it.toModel() }
     override fun savedProfile(teacher: CourseTeacher, language: AppLanguage): TeacherProfile? = store.snapshot.value.profiles
         .firstOrNull { it.personId == teacher.personId && it.language == language.name }?.toModel()
-    private val photos = linkedMapOf<String, ByteArray?>()
+    private val photos = LinkedHashMap<String, ByteArray?>(8, 0.75f, true)
 
     fun clear() = synchronized(monitor) { generation++; store.replace(BackupTeaching()); photos.clear() }
 
@@ -81,24 +81,16 @@ internal class CachedCourseTeachingRepository(
     }
     override suspend fun photo(personId: String): ByteArray? = mutex.withLock {
         require(UisTeachingLinks.validId(personId))
-        cached(photos, personId, false, limit = 8) { loadPhoto(personId)?.takeIf { it.size <= 350_000 } }
-    }
-
-    private suspend fun <T> cached(cache: LinkedHashMap<String, T>, key: String, refresh: Boolean, limit: Int = 64, load: suspend () -> T): T {
         val revision = synchronized(monitor) {
-            if (!refresh && cache.containsKey(key)) {
-                @Suppress("UNCHECKED_CAST") val hit = cache.remove(key) as T
-                cache[key] = hit
-                return hit
-            }
+            if (photos.containsKey(personId)) return@withLock photos[personId]
             generation
         }
-        val value = load()
+        val value = loadPhoto(personId)?.takeIf { it.size <= 350_000 }
         synchronized(monitor) {
             check(revision == generation) { "UIS account changed while loading contacts" }
-            cache.remove(key); cache[key] = value
-            while (cache.size > limit) cache.remove(cache.keys.first())
+            photos[personId] = value
+            if (photos.size > 8) photos.remove(photos.keys.first())
         }
-        return value
+        value
     }
 }

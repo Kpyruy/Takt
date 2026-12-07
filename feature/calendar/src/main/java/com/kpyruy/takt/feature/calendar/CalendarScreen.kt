@@ -11,6 +11,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import com.kpyruy.takt.core.ui.components.tourTarget
+import com.kpyruy.takt.core.ui.components.withLocalizedUisLessonTitles
 import com.kpyruy.takt.core.ui.components.BindTaktTourAction
 import com.kpyruy.takt.core.ui.components.LocalTaktTourActions
 import androidx.compose.ui.semantics.semantics
@@ -61,7 +62,6 @@ import com.kpyruy.takt.core.data.StudyContentRepository
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.GradeItem
-import com.kpyruy.takt.core.model.CourseWork
 import com.kpyruy.takt.core.model.CalendarMonthGrid
 import com.kpyruy.takt.core.model.CalendarDayMarkers
 import com.kpyruy.takt.core.model.OneOffScheduleEvent
@@ -70,8 +70,8 @@ import com.kpyruy.takt.core.model.ResolvedScheduleEvent
 import com.kpyruy.takt.core.model.isVisuallyMuted
 import com.kpyruy.takt.core.model.ScheduleException
 import com.kpyruy.takt.core.model.ScheduleExceptionType
-import com.kpyruy.takt.core.model.ScheduleResolver
 import com.kpyruy.takt.core.model.ScheduleRule
+import com.kpyruy.takt.core.model.Timetable
 import com.kpyruy.takt.core.model.WeekLayout
 import com.kpyruy.takt.core.model.WeekParity
 import com.kpyruy.takt.core.ui.components.ScreenHeader
@@ -159,9 +159,8 @@ fun CalendarScreen(
     val datedExamLinks = remember(examsByDate) {
         examsByDate.values.flatten().mapNotNull { exam -> exam.gradeItemId?.let { it to exam.date } }.toSet()
     }
-    val currentSemester = settings.effectiveCurrentSemester(courses, today)
-    val courseSemesters = remember(courses, currentSemester) {
-        courses.associate { it.id to settings.academicSemester(it, currentSemester) }
+    val timetable = remember(settings, courses, today, rules, exceptions, oneOffEvents, absences) {
+        Timetable(settings, courses, today, rules, exceptions, oneOffEvents, absences)
     }
 
     val shortDateFormatter = remember(TaktI18n.language) { DateTimeFormatter.ofPattern("d MMM", TaktI18n.locale) }
@@ -169,23 +168,9 @@ fun CalendarScreen(
     val selectedDateFormatter = remember(TaktI18n.language) { DateTimeFormatter.ofPattern("EEEE, d MMMM", TaktI18n.locale) }
 
     val visibleDates = if (viewMode == CalendarViewMode.WEEK) dates else listOf(selectedDate)
-    val resolveEvents = remember(rules, exceptions, oneOffEvents, absences, settings, courseSemesters, courseTitles) {
+    val resolveEvents = remember(timetable, courseTitles) {
         { date: LocalDate ->
-            val events = ScheduleResolver.eventsForDate(
-                rules = rules,
-                exceptions = exceptions,
-                oneOffEvents = oneOffEvents,
-                date = date,
-                parityOverride = settings.effectiveParity(date),
-                absences = absences,
-                ruleAllowed = { rule, occurrenceDate ->
-                    settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
-                },
-            )
-            settings.filterScheduleEvents(events).map { event ->
-                if (event.id.startsWith("uis:")) event.copy(title = courseTitles[event.courseId] ?: event.title)
-                else event
-            }
+            timetable.eventsOn(date).withLocalizedUisLessonTitles(courseTitles)
         }
     }
     val eventsByDate = remember(visibleDates, resolveEvents) {
@@ -196,12 +181,17 @@ fun CalendarScreen(
             .filter { it.dueDate != null }.groupBy { it.dueDate }
     }
     val allTasksByDate = remember(tasks) { tasks.filter { it.dueDate != null }.groupBy { it.dueDate } }
-    val assessmentsByDate = remember(assessments, datedExamLinks) {
-        assessments.filter { it.dueDate != null && (it.id to it.dueDate) !in datedExamLinks }.groupBy { it.dueDate }
+    val assessmentsByDate = remember(timetable, assessments, datedExamLinks) {
+        timetable.assessmentsByDate(assessments.filterNot { (it.id to it.dueDate) in datedExamLinks })
+    }
+    val lessonsWithTests = remember(timetable, eventsByDate, assessmentsByDate) {
+        eventsByDate.mapValues { (date, events) ->
+            timetable.lessonsWithTests(date, events, assessmentsByDate[date].orEmpty())
+        }
     }
     fun eventsForDate(date: LocalDate): List<ResolvedScheduleEvent> = eventsByDate[date] ?: resolveEvents(date)
-    fun hasTest(event: ResolvedScheduleEvent): Boolean =
-        CourseWork.hasTestOnLesson(event, eventsForDate(event.date), assessmentsByDate[event.date].orEmpty())
+    fun hasTest(event: ResolvedScheduleEvent): Boolean = event in (lessonsWithTests[event.date]
+        ?: timetable.lessonsWithTests(event.date, eventsForDate(event.date), assessmentsByDate[event.date].orEmpty()))
 
     fun selectDate(date: LocalDate) {
         selectedDate = date
