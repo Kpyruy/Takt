@@ -171,15 +171,17 @@ class CalendarPolishTest {
     @Test fun homePeriodSelectionSurvivesLeavingHomeAndProgressHasNoNearestStep() {
         val data = (compose.activity.application as TaktApplication).dataContainer
         try {
-            compose.onNodeWithTag("home-tasks-filter").performClick()
+            compose.onNodeWithTag("home-tasks-filter").performScrollTo().performClick()
+            compose.onNodeWithTag("home-filter-period").performClick()
             compose.onNodeWithText("7 днів").performClick()
-            compose.onNodeWithText("Готово").performScrollTo().performClick()
+            compose.onNodeWithTag("home-filter-done").performScrollTo().performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("Найближчі 7 днів").fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(HomeWorkPeriod.SEVEN_DAYS,
                 runBlocking { data.settingsRepository.settings.first().homeWorkFilter.period })
-            compose.onNodeWithText("Прогрес").performClick()
+            compose.onNodeWithText("Навчання").performClick()
+            compose.onNodeWithText("Прогрес").performClick().assertIsSelected()
             compose.onNodeWithText("Найближчий крок").assertDoesNotExist()
             // Root navigation deliberately ignores another tab switch inside 120 ms.
             android.os.SystemClock.sleep(130)
