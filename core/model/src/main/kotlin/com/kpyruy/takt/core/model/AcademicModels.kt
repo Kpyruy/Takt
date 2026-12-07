@@ -14,8 +14,6 @@ enum class CourseStatus(val storageValue: String) {
 
 enum class CourseRequirementType { COMPULSORY, SEMI_COMPULSORY, ELECTIVE }
 
-enum class SemesterSeason { WINTER, SUMMER }
-
 enum class CourseGradingType {
     EXAM_LETTER,
     CONTINUOUS_LETTER,

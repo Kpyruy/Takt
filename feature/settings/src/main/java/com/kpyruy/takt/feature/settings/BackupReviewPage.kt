@@ -428,28 +428,5 @@ private fun courseLanguageName(value: String): String = when (value) {
     else -> value
 }
 
-private fun themeModeName(value: String): String = when (value) {
-    "SYSTEM" -> t(UiKey.TEXT_DEVICE_THEME)
-    "LIGHT" -> t(UiKey.TEXT_LIGHT)
-    "DARK" -> t(UiKey.TEXT_DARK)
-    else -> value
-}
-
-private fun themeFamilyName(value: String): String = when (value) {
-    "BLUE" -> t(UiKey.TEXT_BLUE)
-    "GREEN" -> t(UiKey.TEXT_GREEN)
-    "PURPLE" -> t(UiKey.TEXT_VIOLET)
-    "WARM" -> t(UiKey.TEXT_WARM)
-    "MONOCHROME" -> t(UiKey.TEXT_MONOCHROME)
-    else -> value
-}
-
-private fun cardAppearanceName(value: String): String = when (value) {
-    "GLASS" -> t(UiKey.TEXT_GLASS)
-    "ELEVATED" -> t(UiKey.TEXT_ELEVATED)
-    "TONAL_FILLED" -> t(UiKey.TEXT_FILLED)
-    else -> value
-}
-
 private fun periodLabel(period: com.kpyruy.takt.core.data.BackupSemesterPeriod?): String =
     if (period == null) "—" else "${period.studyStart ?: "—"}–${period.studyEnd ?: "—"}; ${period.examStart ?: "—"}–${period.examEnd ?: "—"}"
