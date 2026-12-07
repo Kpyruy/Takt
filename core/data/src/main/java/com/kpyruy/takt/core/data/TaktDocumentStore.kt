@@ -130,17 +130,6 @@ class TaktDocumentStore(
         }
     }
 
-    suspend fun restoreFromDocuments() = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            val root = requireRoot()
-            val remote = readBackups(root).best ?: error(UiKey.TEXT_THERE_IS_NO_DATA_IN_DOCUMENTS_TAKT)
-            backupRepository.importJson(remote.raw)
-            rememberHash(remote.raw)
-            if (migrateLegacyMaterials()) writeBackup(root, exportBackup())
-            _status.value = DocumentSyncStatus.READY
-        }
-    }
-
     /** Read a stable candidate without changing local data or acknowledging a conflict. */
     suspend fun readBackupForReview(): BackupRestoreReview {
         val (local, source) = mutex.withLock {
