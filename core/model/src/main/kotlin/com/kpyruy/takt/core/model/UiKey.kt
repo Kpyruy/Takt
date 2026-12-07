@@ -23,6 +23,10 @@ object UiKey {
     const val APPEARANCE_ADD_CENTER = "appearance.add_center"
     const val APPEARANCE_ADD_FLOATING = "appearance.add_floating"
     const val BACKUP_COURSE_APPEARANCE = "backup.course_appearance"
+    const val BACKUP_COURSE_IDENTITY_CONFLICT = "backup.course_identity_conflict"
+    const val BACKUP_UNCLEAR_SCHEDULE = "backup.unclear_schedule"
+    const val BACKUP_UNCLEAR_COURSE_METADATA = "backup.unclear_course_metadata"
+    const val BACKUP_PROGRESS_MATCHING_COURSES = "backup.progress_matching_courses"
 
     const val BACKUP_STUDY_COURSE_ORDER = "backup.study.course_order"
     const val BACKUP_STUDY_FEE_ORDER = "backup.study.fee_order"
@@ -999,7 +1003,6 @@ object UiKey {
     const val TEXT_COULD_NOT_APPLY_SELECTED_DATA = "text.could_not_apply_selected_data"
     const val TEXT_NOTES_AND_MATERIALS = "text.notes_and_materials"
     const val TEXT_OTHER_SETTINGS = "text.other_settings"
-    const val TEXT_STATUSES_GRADES_AND_TASKS_UPDATE_ONLY_FOR_COURSES_WITH_THE_SAME_CODE = "text.statuses_grades_and_tasks_update_only_for_courses_with_the_same_code"
     const val TEXT_CHOOSING_THE_TIMETABLE_REPLACES_LOCAL_CLASSES_CHANGES_AND_ATTENDANCE = "text.choosing_the_timetable_replaces_local_classes_changes_and_attendance"
     const val TEXT_COURSES_ABSENT_FROM_THE_FILE_STAY_ON_THE_PHONE = "text.courses_absent_from_the_file_stay_on_the_phone"
     const val TEXT_NOTES_AND_MATERIALS_ARE_MATCHED_BY_COURSE_CODE = "text.notes_and_materials_are_matched_by_course_code"

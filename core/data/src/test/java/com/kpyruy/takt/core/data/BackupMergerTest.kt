@@ -19,6 +19,74 @@ class BackupMergerTest {
         gradeItems = listOf(BackupGradeItem("grade-file", "file", "Exam", "EXAM", 80.0, 100.0, 2)),
     )
 
+    @Test fun selectiveRestoreKeepsIdenticalCodesInDifferentStudiesApart() {
+        val first = local.courses.single().copy(id = "uis:1:101")
+        val second = first.copy(id = "uis:2:100", title = "Other study")
+        val phone = local.copy(
+            courses = listOf(first, second),
+            gradeItems = listOf(local.gradeItems.single().copy(courseId = second.id)),
+            scheduleRules = emptyList(),
+            courseNotes = listOf(BackupCourseNote("phone-note", second.id, "Phone", "Keep", 0)),
+        )
+        val incoming = file.copy(
+            courses = listOf(first.copy(title = "New name", iconKey = "Science")),
+            gradeItems = listOf(file.gradeItems.single().copy(courseId = first.id)),
+            scheduleRules = listOf(file.scheduleRules.single().copy(courseId = first.id)),
+            courseNotes = listOf(BackupCourseNote("file-note", first.id, "File", "Import", 0)),
+        )
+        for (courses in listOf(phone.courses, phone.courses.reversed())) {
+            val review = BackupRestoreReview(phone.copy(courses = courses), incoming)
+            for (sections in listOf(setOf(BackupSection.MATERIALS), setOf(
+                BackupSection.SUBJECTS, BackupSection.ICONS, BackupSection.PROGRESS,
+                BackupSection.MATERIALS, BackupSection.SCHEDULE,
+            ))) {
+                val selection = review.select(sections)
+                assertEquals(setOf(first.id, second.id), selection.result.courses.map { it.id }.toSet())
+                assertEquals(mapOf("phone-note" to second.id, "file-note" to first.id),
+                    selection.result.courseNotes.associate { it.id to it.courseId })
+                assertEquals(second, selection.result.courses.single { it.id == second.id })
+                if (BackupSection.SUBJECTS in sections) {
+                    assertEquals("New name", selection.result.courses.single { it.id == first.id }.title)
+                    assertEquals("Science", selection.result.courses.single { it.id == first.id }.iconKey)
+                    assertEquals(setOf(first.id, second.id), selection.result.gradeItems.map { it.courseId }.toSet())
+                    assertEquals(first.id, selection.result.scheduleRules.single().courseId)
+                }
+            }
+        }
+    }
+
+    @Test fun aliasesAndExactIdsOutrankCodeAndDoNotCollapseTwoSources() {
+        val canonical = local.courses.single().copy(id = "uis:1:101")
+        val phone = local.copy(courses = listOf(canonical), scheduleRules = emptyList(), gradeItems = emptyList(),
+            courseIdAliases = listOf(BackupCourseIdAlias("old-id", canonical.id)))
+        val old = file.courses.single().copy(id = "old-id", code = "RENAMED")
+        val incoming = file.copy(courses = listOf(old), scheduleRules = emptyList(),
+            gradeItems = listOf(file.gradeItems.single().copy(courseId = old.id)))
+        val selected = BackupRestoreReview(phone, incoming).select(setOf(BackupSection.PROGRESS))
+        assertEquals(canonical.id, selected.result.gradeItems.single().courseId)
+        assertEquals(phone.courseIdAliases, selected.result.courseIdAliases)
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupRestoreReview(phone, incoming.copy(courses = listOf(old, canonical)))
+        }
+    }
+
+    @Test fun unclearCourseMappingKeepsScheduleAndCodeOnlyMetadataLocal() {
+        val first = local.courses.single().copy(id = "uis:1:101")
+        val second = first.copy(id = "uis:2:100", title = "Other study")
+        val originalTeam = BackupTeachingTeam(first.code, listOf(BackupTeacher("123", "Original")))
+        val phone = local.copy(courses = listOf(first, second), gradeItems = emptyList(),
+            scheduleRules = listOf(local.scheduleRules.single().copy(courseId = first.id)),
+            teaching = BackupTeaching(listOf(originalTeam)))
+        val incoming = file.copy(gradeItems = emptyList(), teaching = BackupTeaching(
+            listOf(originalTeam.copy(teachers = listOf(BackupTeacher("321", "Incoming"))))))
+        val review = BackupRestoreReview(phone, incoming)
+        val selected = review.select(setOf(BackupSection.SCHEDULE, BackupSection.TEACHERS, BackupSection.LANGUAGE))
+        assertEquals(phone.scheduleRules, selected.result.scheduleRules)
+        assertEquals(phone.teaching, selected.result.teaching)
+        assertEquals(setOf(BackupSection.SCHEDULE, BackupSection.TEACHERS), selected.unavailableCourseLinks)
+        assertFalse(review.select(setOf(BackupSection.SCHEDULE)).canApply)
+    }
+
     @Test fun scheduleOnlyKeepsLocalSubjectsAndProgressAndMapsCourseId() {
         val merged = BackupMerger.merge(local, file, setOf(BackupSection.SCHEDULE))
         assertEquals(local.courses, merged.courses)

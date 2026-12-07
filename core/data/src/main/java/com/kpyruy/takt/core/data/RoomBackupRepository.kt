@@ -82,7 +82,7 @@ class RoomBackupRepository(
     }
 
     override suspend fun importSelection(selection: BackupRestoreSelection) = withContext(Dispatchers.IO) {
-        require(selection.sections.isNotEmpty()) { "Select at least one backup section" }
+        require(selection.canApply) { "Select at least one backup section that can be applied" }
         val expected = selection.review.local.copy(version = 0)
         mutex.withLock {
             recoverPendingLocked()

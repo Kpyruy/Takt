@@ -209,6 +209,32 @@ class BackupAtomicRestoreTest {
         }
     }
 
+    @Test fun selectiveRestoreKeepsSubjectsWithTheSameCodeInTheirOwnStudies() = runBlocking {
+        withFixture { db, settings, teaching, journal, _ ->
+            val backup = RoomBackupRepository(db, settings, teachingStore = teaching, journal = journal)
+            val first = payload("uis:1:101").courses.single().copy(code = "MAT", title = "First")
+            val second = first.copy(id = "uis:2:100", title = "Second", iconKey = "Atom")
+            val localNote = BackupCourseNote("local-note", second.id, "Local", "Keep", 0)
+            val local = BackupPayload(courses = listOf(first, second), courseNotes = listOf(localNote),
+                courseImportDecisions = listOf(second.id))
+            val incoming = BackupPayload(
+                courses = listOf(first.copy(title = "Updated")),
+                courseNotes = listOf(BackupCourseNote("source-note", first.id, "Source", "Import", 0)),
+                gradeItems = listOf(BackupGradeItem("source-test", first.id, "Test", "TEST", 8.0, 10.0, 0)),
+            )
+            backup.importJson(BackupPayloadCodec.encode(local))
+            val selection = prepareBackupRestoreReview(backup.exportJson(), BackupPayloadCodec.encode(incoming))
+                .select(setOf(BackupSection.SUBJECTS, BackupSection.PROGRESS, BackupSection.MATERIALS))
+            backup.importSelection(selection)
+            val saved = BackupPayloadCodec.decode(backup.exportJson())
+            assertEquals(selection.result.courses.associateBy { it.id }, saved.courses.associateBy { it.id })
+            assertEquals(mapOf("local-note" to second.id, "source-note" to first.id),
+                saved.courseNotes.associate { it.id to it.courseId })
+            assertEquals(first.id, saved.gradeItems.single().courseId)
+            assertEquals(listOf(second.id), saved.courseImportDecisions)
+        }
+    }
+
     @Test fun staleSelectionKeepsLocalChanges() = runBlocking {
         withFixture { db, settings, teaching, journal, _ ->
             val backup = RoomBackupRepository(db, settings, teachingStore = teaching, journal = journal)

@@ -79,7 +79,7 @@ fun BackupReviewPage(
     val ready = preparation?.getOrNull()
     val scope = rememberCoroutineScope()
     val sourceName = if (review.source == BackupReviewSource.DOCUMENTS) "Documents/Takt" else t(UiKey.TEXT_FILE)
-    val localByCode = remember(local.courses) { local.courses.associateBy { it.code.uppercase(Locale.ROOT) } }
+    val localById = remember(local.courses) { local.courses.associateBy { it.id } }
     fun toggle(section: BackupSection) {
         if (applying) return
         applyError = null
@@ -99,7 +99,7 @@ fun BackupReviewPage(
         BackupChoice(BackupSection.SUBJECTS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_SUBJECTS),
             summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.courses.size, sourceName, it.courses.size)) }) { result ->
             result.courses.mapNotNull { course ->
-                val old = localByCode[course.code.uppercase(Locale.ROOT)]
+                val old = localById[course.id]
                 if (old == null) "+ ${course.code} · ${course.title}"
                 else buildList {
                     if (old.title != course.title) add(t(UiKey.COMMON_NAME))
@@ -119,9 +119,8 @@ fun BackupReviewPage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        BackupChoice(BackupSection.ICONS, plan, selected, ready, ::toggle, sourceName, t(UiKey.BACKUP_COURSE_APPEARANCE),
-            summary = { t(UiKey.TEXT_DIFFERENT) + changedIcons(localByCode, it.courses).size }) { result ->
-            val changedIcons = changedIcons(localByCode, result.courses)
+        BackupChoice(BackupSection.ICONS, plan, selected, ready, ::toggle, sourceName, t(UiKey.BACKUP_COURSE_APPEARANCE)) { result ->
+            val changedIcons = changedIcons(localById, result.courses)
             if (changedIcons.isEmpty()) {
                 Text(t(UiKey.TEXT_ICONS_MATCH_OR_ARE_ABSENT_IN_BOTH_SOURCES),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -143,7 +142,7 @@ fun BackupReviewPage(
             Text(t(uiMessage(UiKey.FORMAT_GRADES_VALUE_VALUE_TASKS_VALUE_VALUE, local.gradeItems.size, preview.gradeItems.size, local.studyTasks.size, preview.studyTasks.size)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             preview.courses.mapNotNull { result ->
-                val old = localByCode[result.code.uppercase(Locale.ROOT)]
+                val old = localById[result.id]
                 if (old == null || old.status != result.status || old.passFailResult != result.passFailResult)
                     "${result.code}: ${old?.status ?: "—"}/${old?.passFailResult ?: "—"} → ${result.status}/${result.passFailResult ?: "—"}"
                 else null
@@ -165,7 +164,7 @@ fun BackupReviewPage(
                 Text(t(UiKey.TEXT_TO_IMPORT_PROGRESS_FOR_NEW_COURSES_ALSO_SELECT_COURSES),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(t(UiKey.TEXT_STATUSES_GRADES_AND_TASKS_UPDATE_ONLY_FOR_COURSES_WITH_THE_SAME_CODE),
+            Text(t(UiKey.BACKUP_PROGRESS_MATCHING_COURSES),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         BackupChoice(BackupSection.SCHEDULE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_TIMETABLE),
@@ -239,7 +238,7 @@ fun BackupReviewPage(
         error?.let { Text(t(it), color = MaterialTheme.colorScheme.error) }
         if (differing.isNotEmpty()) {
             Button(onClick = {
-                if (ready == null || ready.sections != selected || applying) return@Button
+                if (ready == null || ready.sections != selected || !ready.canApply || applying) return@Button
                 applying = true
                 applyError = null
                 scope.launch {
@@ -254,7 +253,7 @@ fun BackupReviewPage(
                         applying = false
                     }
                 }
-            }, enabled = ready?.sections == selected && !applying, modifier = Modifier.fillMaxWidth()) {
+            }, enabled = ready?.canApply == true && ready.sections == selected && !applying, modifier = Modifier.fillMaxWidth()) {
                 Text(t(UiKey.TEXT_APPLY_SELECTED_DATA))
             }
         }
@@ -292,7 +291,8 @@ private fun BackupChoice(
     var expanded by remember(section) { mutableStateOf(false) }
     val checked = section in selected
     val prospective = if (!checked && expanded) prepareSelection(review, selected + section) else null
-    val result = if (checked) ready?.result else prospective?.getOrNull()?.result
+    val preview = if (checked) ready else prospective?.getOrNull()
+    val result = preview?.result
     SectionCard(Modifier.testTag("backup-section-${section.name}")) {
         Row(Modifier.fillMaxWidth().testTag("backup-choice-${section.name}").clickable { onToggle(section) }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = checked, onCheckedChange = null)
@@ -310,6 +310,11 @@ private fun BackupChoice(
         if (summary != null) {
             Text(summary(review.sourceSummary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (section in preview?.unavailableCourseLinks.orEmpty()) {
+            val message = if (section == BackupSection.SCHEDULE) UiKey.BACKUP_UNCLEAR_SCHEDULE
+                else UiKey.BACKUP_UNCLEAR_COURSE_METADATA
+            Text(t(message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         AnimatedVisibility(expanded) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (result != null) detail(result)
@@ -321,9 +326,9 @@ private fun BackupChoice(
     }
 }
 
-private fun changedIcons(localByCode: Map<String, BackupCourse>, courses: List<BackupCourse>) =
+private fun changedIcons(localById: Map<String, BackupCourse>, courses: List<BackupCourse>) =
     courses.mapNotNull { new ->
-        val old = localByCode[new.code.uppercase(Locale.ROOT)]
+        val old = localById[new.id]
         if (old?.iconKey == new.iconKey && old?.colorKey == new.colorKey) null else old to new
     }
 

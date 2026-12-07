@@ -16,6 +16,10 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.APPEARANCE_ADD_CENTER to LocalizedText("In navigation", "У навігації", "V navigácii"),
     UiKey.APPEARANCE_ADD_FLOATING to LocalizedText("Floating button", "Окрема кнопка", "Plávajúce tlačidlo"),
     UiKey.BACKUP_COURSE_APPEARANCE to LocalizedText("Course icons and colors", "Іконки й кольори предметів", "Ikony a farby predmetov"),
+    UiKey.BACKUP_COURSE_IDENTITY_CONFLICT to LocalizedText("The backup and phone link the same course to different records.", "Копія і телефон пов’язують той самий предмет із різними записами.", "Záloha a telefón priraďujú rovnaký predmet k rôznym záznamom."),
+    UiKey.BACKUP_UNCLEAR_SCHEDULE to LocalizedText("The schedule stays on the phone because some course links are unclear. Try selecting Subjects as well.", "Розклад залишиться на телефоні, бо частину прив’язок не вдалося визначити. Спробуй також вибрати «Предмети».", "Rozvrh zostane v telefóne, pretože niektoré prepojenia predmetov nie sú jednoznačné. Skús vybrať aj Predmety."),
+    UiKey.BACKUP_UNCLEAR_COURSE_METADATA to LocalizedText("Some data from the file is skipped because the matching course could not be determined.", "Частину даних із файла пропущено, бо не вдалося визначити відповідний предмет.", "Časť údajov zo súboru sa preskočí, pretože zodpovedajúci predmet sa nedá určiť."),
+    UiKey.BACKUP_PROGRESS_MATCHING_COURSES to LocalizedText("Statuses, grades and tasks update for matched courses.", "Статуси, оцінки й задачі оновляться для зіставлених предметів.", "Stavy, známky a úlohy sa aktualizujú pri zodpovedajúcich predmetoch."),
 
     UiKey.BACKUP_STUDY_COURSE_ORDER to LocalizedText("Saved course order", "Порядок збережених предметів", "Poradie uložených predmetov"),
     UiKey.BACKUP_STUDY_FEE_ORDER to LocalizedText("Saved fee order", "Порядок збережених платежів", "Poradie uložených poplatkov"),
@@ -1005,7 +1009,6 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.TEXT_COULD_NOT_APPLY_SELECTED_DATA to LocalizedText("Could not apply selected data", "Не вдалося застосувати вибрані дані", "Nepodarilo sa použiť vybrané údaje"),
     UiKey.TEXT_NOTES_AND_MATERIALS to LocalizedText("Notes and materials", "Нотатки й матеріали", "Poznámky a materiály"),
     UiKey.TEXT_OTHER_SETTINGS to LocalizedText("Other settings", "Інші налаштування", "Ostatné nastavenia"),
-    UiKey.TEXT_STATUSES_GRADES_AND_TASKS_UPDATE_ONLY_FOR_COURSES_WITH_THE_SAME_CODE to LocalizedText("Statuses, grades and tasks update only for courses with the same code.", "Статуси, оцінки й задачі оновляться лише для предметів з однаковим кодом.", "Stavy, známky a úlohy sa aktualizujú iba pre predmety s rovnakým kódom."),
     UiKey.TEXT_CHOOSING_THE_TIMETABLE_REPLACES_LOCAL_CLASSES_CHANGES_AND_ATTENDANCE to LocalizedText("Choosing the timetable replaces local classes, changes and attendance.", "Вибір розкладу замінить локальні заняття, зміни й відвідування.", "Výber rozvrhu nahradí miestne hodiny, zmeny a dochádzku."),
     UiKey.TEXT_COURSES_ABSENT_FROM_THE_FILE_STAY_ON_THE_PHONE to LocalizedText("Courses absent from the file stay on the phone.", "Предмети, яких немає у файлі, залишаться на телефоні.", "Predmety, ktoré nie sú v súbore, zostanú v telefóne."),
     UiKey.TEXT_NOTES_AND_MATERIALS_ARE_MATCHED_BY_COURSE_CODE to LocalizedText("Notes and materials are matched by course code.", "Нотатки й матеріали зіставляються за кодом предмета.", "Poznámky a materiály sa párujú podľa kódu predmetu."),

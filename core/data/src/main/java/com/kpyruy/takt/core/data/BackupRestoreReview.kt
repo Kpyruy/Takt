@@ -1,5 +1,6 @@
 package com.kpyruy.takt.core.data
 
+import com.kpyruy.takt.core.model.UiKey
 import java.util.Collections
 
 fun prepareBackupRestoreReview(localRaw: String, incomingRaw: String): BackupRestoreReview =
@@ -11,21 +12,31 @@ class BackupRestoreReview internal constructor(
 ) {
     val local: BackupPayload = local.immutableCopy()
     internal val incoming: BackupPayload = incoming.immutableCopy()
-    val differing: Set<BackupSection> = Collections.unmodifiableSet(BackupMerger.changedSections(this.local, this.incoming))
+    private val courseLinks = BackupCourseLinks(this.local, this.incoming)
+    val differing: Set<BackupSection> = Collections.unmodifiableSet(BackupMerger.changedSections(this.local, this.incoming, courseLinks))
     val sourceSummary = BackupReviewSummary(this.incoming)
 
     fun select(sections: Set<BackupSection>): BackupRestoreSelection {
         val selected = Collections.unmodifiableSet(sections.toSet())
-        val result = BackupMerger.merge(local, incoming, selected).validated().immutableCopy()
-        return BackupRestoreSelection(result, selected, this)
+        require(!courseLinks.hasConflictingLegacyId || selected.none {
+            it in setOf(BackupSection.SUBJECTS, BackupSection.ICONS, BackupSection.PROGRESS,
+                BackupSection.SCHEDULE, BackupSection.MATERIALS, BackupSection.TEACHERS, BackupSection.PREFERENCES)
+        }) { UiKey.BACKUP_COURSE_IDENTITY_CONFLICT }
+        val result = BackupMerger.merge(local, incoming, selected, courseLinks).validated().immutableCopy()
+        val unavailable = BackupMerger.unavailableSections(local, incoming, selected, courseLinks)
+        return BackupRestoreSelection(result, selected, Collections.unmodifiableSet(unavailable), this)
     }
 }
 
 class BackupRestoreSelection internal constructor(
     val result: BackupPayload,
     val sections: Set<BackupSection>,
+    val unavailableCourseLinks: Set<BackupSection>,
     internal val review: BackupRestoreReview,
-)
+) {
+    val canApply: Boolean get() = sections.isNotEmpty() &&
+        (unavailableCourseLinks.isEmpty() || result.copy(version = review.local.version) != review.local)
+}
 
 class BackupReviewSummary(payload: BackupPayload) {
     val courses = payload.courses
