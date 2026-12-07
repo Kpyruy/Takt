@@ -75,6 +75,7 @@ internal fun UisExamTermsScreen(
     var terms by remember(course.id, account) { mutableStateOf(emptyList<UisExamTerm>()) }
     var fresh by remember(course.id, account) { mutableStateOf(false) }
     var error by remember(course.id) { mutableStateOf<String?>(null) }
+    var requiresSignIn by remember(course.id, account) { mutableStateOf(false) }
     var busy by remember(course.id) { mutableStateOf(false) }
     var applying by remember(course.id) { mutableStateOf(false) }
     var confirm by remember(course.id) { mutableStateOf<UisExamTerm?>(null) }
@@ -95,16 +96,19 @@ internal fun UisExamTermsScreen(
         busy = true
         fresh = false
         error = null
+        requiresSignIn = false
         try {
             terms = account.cachedExamTerms(course, courses)
-            terms = withDeviceAuthentication { account.loadExamTerms(course, refreshDurations) }
-            fresh = true
+            val result = withDeviceAuthentication { account.loadExamTerms(course, refreshDurations) }
+            terms = result.terms
+            requiresSignIn = result.requiresSignIn
+            fresh = !requiresSignIn
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: TeachingAuthenticationRequired) {
-            error = UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS
+            requiresSignIn = true
         } catch (_: TeachingSessionUnavailable) {
-            error = UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS
+            requiresSignIn = true
         } catch (_: Exception) {
             error = UiKey.UIS_EXAM_LOAD_FAILED
         } finally {
@@ -122,15 +126,17 @@ internal fun UisExamTermsScreen(
             try {
                 val result = withDeviceAuthentication { account.setExamRegistration(course, term, !term.registered) }
                 terms = result.terms
-                fresh = true
+                requiresSignIn = result.requiresSignIn
+                fresh = !requiresSignIn
                 when (result.outcome) {
                     CONFIRMED -> haptics.confirm()
                     TERM_CHANGED, ACTION_UNAVAILABLE, NOT_CONFIRMED -> error = UiKey.UIS_EXAM_NOT_CONFIRMED
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 terms = account.cachedExamTerms(course, courses)
+                requiresSignIn = failure is TeachingAuthenticationRequired || failure is TeachingSessionUnavailable
                 error = UiKey.UIS_EXAM_NOT_CONFIRMED
             } finally {
                 applying = false
@@ -148,10 +154,11 @@ internal fun UisExamTermsScreen(
             action = { TaktIconButton(Icons.Outlined.Refresh, t(UiKey.UIS_EXAM_REFRESH),
                 onClick = { scope.launch { load(refreshDurations = true) } }, enabled = !busy) })
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { key ->
+        if (error != null || requiresSignIn) {
             SectionCard {
-                Text(t(key), color = MaterialTheme.colorScheme.error)
-                if (key == UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS) {
+                error?.let { Text(t(it), color = MaterialTheme.colorScheme.error) }
+                if (requiresSignIn) {
+                    Text(t(UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = onOpenUisSettings) { Text(t(UiKey.TEXT_SIGN_IN_TO_UIS)) }
                 } else {
                     TextButton(onClick = { scope.launch { load(refreshDurations = true) } }) { Text(t(UiKey.UIS_EXAM_REFRESH)) }

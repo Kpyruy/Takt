@@ -4,12 +4,23 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.CONFIRMED
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.CourseStatus
+import com.kpyruy.takt.core.model.ExamLayout
+import com.kpyruy.takt.core.ui.theme.TaktTheme
 import java.security.KeyStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -17,30 +28,86 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.Cookie
-import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
-import okhttp3.tls.HandshakeCertificates
-import okhttp3.tls.HeldCertificate
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
+import org.junit.Rule
 import org.junit.Test
 
 class UisExamWorkflowTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun expiredDetailsKeepConfirmedSittingAndRequireRefreshBeforeActions() {
+        Fixture().use { fixture ->
+            fixture.registered = true
+            fixture.detailsResponse = ::loginPage
+            val account = fixture.connectedAccount()
+            compose.setContent {
+                TaktTheme {
+                    UisExamTermsScreen(
+                        course, listOf(course), account, ExamLayout.DATE_TILES,
+                        authenticateDevice = null, onBack = {}, onOpenUisSettings = {},
+                    )
+                }
+            }
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText(signInMessage)).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(UisResult.DISCONNECTED, account.session.state.value)
+            compose.onNodeWithTag("uis-exam-term-200").assertExists()
+            compose.onNodeWithText(signInMessage).assertExists()
+            compose.onNodeWithText(unregisterLabel).assertIsNotEnabled()
+            val persisted = fixture.reopen()
+            assertEquals("200", account.examRegistrations.value.single().id)
+            assertEquals(account.examRegistrations.value, persisted.examRegistrations.value)
+            assertEquals(account.examRegistrations.value, runBlocking { persisted.cachedExamTerms(course, listOf(course)) })
+
+            fixture.detailsResponse = { duration(60) }
+            fixture.connect(account)
+            compose.onNodeWithText(unregisterLabel).assertIsNotEnabled()
+            compose.onNodeWithContentDescription("Оновити терміни").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText(unregisterLabel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(60, account.examRegistrations.value.single().durationMinutes)
+            compose.onNodeWithText(signInMessage).assertDoesNotExist()
+            compose.onNodeWithText(unregisterLabel).assertIsEnabled()
+            assertEquals(0, fixture.writes.get())
+        }
+    }
+
+    @Test fun confirmedRegistrationSurvivesSignInPageFromDetails() = runBlocking {
+        Fixture().use { fixture ->
+            val account = fixture.connectedAccount()
+            val offered = account.loadExamTerms(course).terms.single()
+            fixture.detailsResponse = ::loginPage
+
+            val result = account.setExamRegistration(course, offered, true)
+
+            assertEquals(CONFIRMED, result.outcome)
+            assertTrue(result.requiresSignIn)
+            assertTrue(result.terms.single().registered)
+            assertEquals(UisResult.DISCONNECTED, account.session.state.value)
+            assertEquals(result.terms, fixture.reopen().examRegistrations.value)
+            assertEquals(1, fixture.writes.get())
+        }
+    }
+
     @Test fun registrationSurvivesUnavailableDurationAndRepositoryRecreation() = runBlocking {
         Fixture().use { fixture ->
             val account = fixture.connectedAccount()
-            val offered = account.loadExamTerms(course).single()
+            val offered = account.loadExamTerms(course).terms.single()
             assertNull(offered.end)
             val details = CompletableDeferred<Unit>()
             val respond = CountDownLatch(1)
@@ -58,6 +125,7 @@ class UisExamWorkflowTest {
             }
             val result = update.await()
             assertEquals(CONFIRMED, result.outcome)
+            assertFalse(result.requiresSignIn)
             assertNull(result.terms.single().end)
             val persisted = fixture.reopen().examRegistrations.value.single()
             assertEquals("200", persisted.id)
@@ -70,18 +138,18 @@ class UisExamWorkflowTest {
         Fixture().use { fixture ->
             fixture.registered = true
             fixture.detailsResponse = { duration(90) }
-            val term = fixture.connectedAccount().loadExamTerms(course).single()
+            val term = fixture.connectedAccount().loadExamTerms(course).terms.single()
             assertEquals(term.start.plusMinutes(90), term.end)
             assertEquals(1, fixture.detailsRequests.get())
 
             assertTrue(fixture.preferences.edit().remove("exam_terms").commit())
             val account = fixture.connectedAccount()
             assertEquals(listOf(term), account.cachedExamTerms(course, listOf(course)))
-            assertEquals(term.end, account.loadExamTerms(course).single().end)
+            assertEquals(term.end, account.loadExamTerms(course).terms.single().end)
             assertEquals(1, fixture.detailsRequests.get())
 
             fixture.detailsResponse = { duration(60) }
-            assertEquals(term.start.plusHours(1), account.loadExamTerms(course, refreshDurations = true).single().end)
+            assertEquals(term.start.plusHours(1), account.loadExamTerms(course, refreshDurations = true).terms.single().end)
             assertEquals(2, fixture.detailsRequests.get())
 
             fixture.listResponse = { MockResponse().setResponseCode(503) }
@@ -96,7 +164,7 @@ class UisExamWorkflowTest {
             }
 
             fixture.listResponse = { authenticated(sittings(registered = false, offered = false)) }
-            assertTrue(account.loadExamTerms(course).isEmpty())
+            assertTrue(account.loadExamTerms(course).terms.isEmpty())
             assertTrue(account.cachedExamTerms(course, listOf(course)).isEmpty())
             assertTrue(account.examRegistrations.value.isEmpty())
             assertTrue(fixture.reopen().examRegistrations.value.isEmpty())
@@ -118,7 +186,7 @@ class UisExamWorkflowTest {
                 account.save("fixture-A", "fixture")
                 fixture.connect(account)
                 fixture.registered = true
-                assertEquals("200", account.loadExamTerms(course).single().id)
+                assertEquals("200", account.loadExamTerms(course).terms.single().id)
                 val previousGeneration = account.examAccountGeneration.value
 
                 val entered = CompletableDeferred<Unit>()
@@ -155,17 +223,16 @@ class UisExamWorkflowTest {
             override fun getSharedPreferences(name: String, mode: Int) = app.getSharedPreferences("$prefix-$name", mode)
         }
         val preferences = context.getSharedPreferences("takt_university_account", Context.MODE_PRIVATE)
-        private val accounts = mutableListOf<UniversityAccountRepository>()
-        private val certificate = HeldCertificate.Builder().commonName("localhost").addSubjectAlternativeName("localhost").build()
-        private val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        private val scopeJob = SupervisorJob()
+        private val scope = CoroutineScope(scopeJob + Dispatchers.IO)
+        private val uis = UisSessionFixture()
         val detailsRequests = AtomicInteger()
         val writes = AtomicInteger()
         @Volatile var registered = false
         @Volatile var detailsResponse: () -> MockResponse = { MockResponse().setResponseCode(503) }
         @Volatile var listResponse: () -> MockResponse = { authenticated(sittings(registered, offered = !registered)) }
-        private val server = MockWebServer().apply {
-            useHttps(HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory(), false)
-            dispatcher = object : Dispatcher() {
+        init {
+            uis.server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                     "$examList?termin=200;$study;prihlasit_ihned=1" -> {
                         writes.incrementAndGet()
@@ -180,37 +247,24 @@ class UisExamWorkflowTest {
                     else -> MockResponse().setResponseCode(404)
                 }
             }
-            start()
-        }
-
-        init {
+            uis.server.start()
             if (savedAccount) check(preferences.edit().putString("credentials", "fixture").commit())
         }
 
-        fun reopen(): UniversityAccountRepository = UniversityAccountRepository(context).also { accounts += it }
+        fun reopen(): UniversityAccountRepository =
+            UniversityAccountRepository(context, studentScope = scope)
 
         fun connectedAccount(): UniversityAccountRepository = reopen().also(::connect)
 
-        @Suppress("UNCHECKED_CAST")
-        fun connect(account: UniversityAccountRepository) {
-            val clientType = Class.forName("com.kpyruy.takt.core.data.uis.UisClient")
-            val origin = server.url("/")
-            val client = clientType.getDeclaredConstructor(HttpUrl::class.java).newInstance(origin)
-            val transportField = clientType.getDeclaredField("http").apply { isAccessible = true }
-            val transport = transportField.get(client) as OkHttpClient
-            transport.cookieJar.saveFromResponse(origin, listOf(Cookie.Builder().name("UISAuth")
-                .value("fixture").domain("localhost").path("/").build()))
-            transportField.set(client, transport.newBuilder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager).build())
-            clientType.getDeclaredField("primaryStudyContext").apply { isAccessible = true }.set(client, "12" to "34")
-            account.session.javaClass.getDeclaredField("client").apply { isAccessible = true }.set(account.session, client)
-            (account.session.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
-                .get(account.session) as MutableStateFlow<UisResult>).value = UisResult.CONNECTED
-        }
+        fun connect(account: UniversityAccountRepository) = uis.connect(account.session, "12" to "34")
 
         override fun close() {
-            accounts.forEach { it.session.disconnect() }
-            server.shutdown()
-            app.deleteSharedPreferences("$prefix-takt_university_account")
+            try {
+                uis.close()
+            } finally {
+                runBlocking { scopeJob.cancelAndJoin() }
+                app.deleteSharedPreferences("$prefix-takt_university_account")
+            }
         }
     }
 
@@ -219,8 +273,11 @@ class UisExamWorkflowTest {
         const val keyAlias = "takt_uis_credentials_v1"
         const val study = "studium=12;obdobi=34"
         const val examList = "/auth/student/terminy_seznam.pl"
+        const val signInMessage = "Увійди в UIS або підтвердь код у налаштуваннях."
+        const val unregisterLabel = "Скасувати реєстрацію"
 
         fun authenticated(html: String) = MockResponse().setBody("<a href='/system/logout.pl'>Logout</a>$html")
+        fun loginPage() = MockResponse().setBody("<form><input name='credential_1'></form>")
         fun duration(minutes: Int) = authenticated("<table><tr><td>Duration of event:</td><td>$minutes minutes</td></tr></table>")
 
         fun sittings(registered: Boolean, offered: Boolean): String {

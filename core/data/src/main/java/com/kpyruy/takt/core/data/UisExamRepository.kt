@@ -29,7 +29,7 @@ internal class UisExamRepository(
         course: Course? = null,
         courses: List<Course> = emptyList(),
         refreshDurations: Boolean = false,
-    ): List<UisExamTerm> = reconcile(session.readExamTerms(), course, courses, refreshDurations)
+    ): UisExamTerms = reconcile(session.readExamTerms(), course, courses, refreshDurations)
 
     suspend fun setExamRegistration(
         course: Course,
@@ -38,7 +38,8 @@ internal class UisExamRepository(
         register: Boolean,
     ): UisExamUpdate {
         val update = session.setExamRegistration(term, register)
-        return update.copy(terms = reconcile(update.terms, course, courses))
+        val result = reconcile(update.terms, course, courses)
+        return update.copy(terms = result.terms, requiresSignIn = result.requiresSignIn)
     }
 
     fun clearFrom(editor: SharedPreferences.Editor): SharedPreferences.Editor =
@@ -55,28 +56,34 @@ internal class UisExamRepository(
         course: Course?,
         courses: List<Course>,
         refreshDurations: Boolean = false,
-    ): List<UisExamTerm> {
+    ): UisExamTerms {
         val previous = readTermsCache()
         val cachedTerms = previous.associateBy { it.id }
         val cachedRegistrations = registrations.value.associateBy { it.id }
         val confirmed = terms.map { it.withCachedDuration(cachedTerms[it.id]).withCachedDuration(cachedRegistrations[it.id]) }
         persist(previous, confirmed)
 
-        val complete = confirmed.map { term ->
+        val complete = confirmed.toMutableList()
+        var requiresSignIn = false
+        for ((index, term) in confirmed.withIndex()) {
             val requested = course != null && term.findCourse(courses)?.id == course.id
             val needsDuration = (term.registered || requested) && term.durationMinutes == null
-            if (!needsDuration && !(requested && refreshDurations)) return@map term
+            if (!needsDuration && !(requested && refreshDurations)) continue
             val duration = try {
                 session.readExamDuration(term)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is TeachingAuthenticationRequired || error is TeachingSessionUnavailable) {
+                    requiresSignIn = true
+                    break
+                }
                 null
             }
-            if (duration == null) term else term.copy(durationMinutes = duration)
+            if (duration != null) complete[index] = term.copy(durationMinutes = duration)
         }
         if (complete != confirmed) persist(confirmed, complete)
-        return if (course == null) complete else complete.forCourse(course, courses)
+        return UisExamTerms(if (course == null) complete else complete.forCourse(course, courses), requiresSignIn)
     }
 
     private fun List<UisExamTerm>.forCourse(course: Course, courses: List<Course>): List<UisExamTerm> =

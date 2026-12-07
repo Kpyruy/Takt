@@ -7,7 +7,6 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kpyruy.takt.core.data.*
-import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.database.TaktDatabase
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -21,7 +20,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -29,15 +27,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.Cookie
-import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.tls.HandshakeCertificates
-import okhttp3.tls.HeldCertificate
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.coroutines.Continuation
@@ -212,11 +204,8 @@ class UisRestoredSemesterTest {
         val backup = RoomBackupRepository(database, settings)
         val studyPlan = RoomStudyPlanRepository(database, settings)
         val preferences = context.getSharedPreferences("takt_university_account", 0)
-        val server = MockWebServer()
-        val certificate = HeldCertificate.Builder().commonName("localhost").addSubjectAlternativeName("localhost").build()
-        val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
-        val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
-        server.useHttps(serverTls.sslSocketFactory(), false)
+        val uis = UisSessionFixture()
+        val server = uis.server
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path.orEmpty().contains("studijni_povinnosti.pl") -> MockResponse().setBody("""
@@ -231,7 +220,10 @@ class UisRestoredSemesterTest {
             }
         }
         server.start()
-        val account = UniversityAccountRepository(context, studyPlan, settingsRepository = settings, backupCoordinator = backup)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val account = UniversityAccountRepository(
+            context, studyPlan, settingsRepository = settings, backupCoordinator = backup, studentScope = scope,
+        )
         try {
             // This is a fresh-device restore: the portable backup has no locally detected UIS semester.
             backup.importJson(BackupPayloadCodec.encode(BackupPayload(
@@ -239,17 +231,7 @@ class UisRestoredSemesterTest {
                 settings = BackupSettings(currentSemester = 5))))
             assertNull(settings.settings.value.uisCurrentSemester)
             preferences.edit().putBoolean("uis_initial_import_done", alreadyImported).commit()
-            val clientType = Class.forName("com.kpyruy.takt.core.data.uis.UisClient")
-            val client = clientType.getDeclaredConstructor(HttpUrl::class.java).newInstance(server.url("/"))
-            val transportField = clientType.getDeclaredField("http").apply { isAccessible = true }
-            val transport = transportField.get(client) as OkHttpClient
-            transport.cookieJar.saveFromResponse(server.url("/"), listOf(Cookie.Builder().name("UISAuth")
-                .value("fixture").domain("localhost").path("/").build()))
-            transportField.set(client, transport.newBuilder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager).build())
-            account.session.javaClass.getDeclaredField("client").apply { isAccessible = true }.set(account.session, client)
-            @Suppress("UNCHECKED_CAST")
-            (account.session.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
-                .get(account.session) as MutableStateFlow<UisResult>).value = UisResult.CONNECTED
+            uis.connect(account.session)
             // Enter the exact post-authentication branch used by signIn/submitCode, without device credentials.
             suspendCoroutine<Unit> { continuation ->
                 val method = account.javaClass.getDeclaredMethod("importAfterLogin", Boolean::class.javaPrimitiveType, Continuation::class.java)
@@ -263,10 +245,13 @@ class UisRestoredSemesterTest {
             assertEquals(if (alreadyImported) 2 else 3, server.requestCount)
             assertEquals("Restored courses must survive a failed or already completed import", listOf("restored"), studyPlan.observeCourses().first().map { it.id })
         } finally {
-            account.session.disconnect()
-            server.shutdown()
-            database.close()
-            preferences.edit().clear().commit()
+            try {
+                uis.close()
+            } finally {
+                scope.coroutineContext.job.cancelAndJoin()
+                database.close()
+                preferences.edit().clear().commit()
+            }
         }
     }
 }

@@ -115,7 +115,7 @@ class UniversityAccountRepository(
     suspend fun cachedExamTerms(course: Course, courses: List<Course>): List<UisExamTerm> =
         accountOperations.run { exams.cachedExamTerms(course, courses) }
 
-    suspend fun loadExamTerms(course: Course, refreshDurations: Boolean = false): List<UisExamTerm> = withAccountSession {
+    suspend fun loadExamTerms(course: Course, refreshDurations: Boolean = false): UisExamTerms = withAccountSession {
         require(course.supportsUisExams())
         ensureExamSession()
         exams.loadExamTerms(course, examCourses(course), refreshDurations)
