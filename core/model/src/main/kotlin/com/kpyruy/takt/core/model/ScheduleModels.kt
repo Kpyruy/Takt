@@ -128,7 +128,7 @@ fun ResolvedScheduleEvent.isVisuallyMuted(at: LocalDateTime): Boolean =
 /** The reference day selects the academic semester for every date queried. */
 class Timetable(
     private val settings: AppSettings,
-    courses: List<Course>,
+    private val courses: List<Course>,
     referenceDate: LocalDate,
     private val rules: List<ScheduleRule>,
     private val exceptions: List<ScheduleException>,
@@ -153,6 +153,34 @@ class Timetable(
         )
         return settings.filterScheduleEvents(events)
     }
+
+    fun nextLessonFor(courseId: String, now: LocalDateTime): ResolvedScheduleEvent? {
+        val today = now.toLocalDate()
+        // Older UIS imports can retain the original lesson title without a course link.
+        val matchingTitles = courses.firstOrNull {
+            it.id == courseId && it.id.startsWith("uis:") && it.status == CourseStatus.ENROLLED
+        }?.let { course ->
+            val otherTitles = courses.asSequence().filter { it.id != courseId }
+                .flatMap { it.timetableTitles().asSequence() }.toSet()
+            course.timetableTitles().toSet() - otherTitles
+        }.orEmpty()
+        val period = courseSemesters[courseId]?.let(settings.semesterPeriods::get)
+        return (0L..28L).firstNotNullOfOrNull { offset ->
+            eventsOn(today.plusDays(offset)).asSequence()
+                .filter { !it.isVisuallyMuted(now) }
+                .filter { event ->
+                    event.courseId == courseId ||
+                        (event.courseId == null && event.id.startsWith("uis:") &&
+                            event.title.trim().lowercase() in matchingTitles &&
+                            (event.status == ScheduleEventStatus.ONE_OFF ||
+                                period?.allowsRecurringLesson(event.sourceDate ?: event.date) != false))
+                }
+                .minWithOrNull(compareBy<ResolvedScheduleEvent> { it.startTime }.thenBy { it.id })
+        }
+    }
+
+    private fun Course.timetableTitles(): List<String> =
+        listOfNotNull(title, titleEn, titleSk).map { it.trim().lowercase() }
 }
 
 object ScheduleResolver {

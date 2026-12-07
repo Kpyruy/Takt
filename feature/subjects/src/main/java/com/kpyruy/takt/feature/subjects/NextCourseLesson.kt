@@ -8,7 +8,6 @@ import com.kpyruy.takt.core.data.ScheduleRepository
 import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.ResolvedScheduleEvent
-import com.kpyruy.takt.core.model.ScheduleEventStatus
 import com.kpyruy.takt.core.model.Timetable
 import java.time.LocalDateTime
 
@@ -30,9 +29,6 @@ internal fun rememberNextCourseLesson(
         Timetable(settings, courses, today, rules, exceptions, oneOffEvents, absences)
     }
     return remember(timetable, courseId, now) {
-        (0L..28L).asSequence().flatMap { timetable.eventsOn(today.plusDays(it)) }
-            .filter { it.courseId == courseId && it.status != ScheduleEventStatus.CANCELLED && !it.isAbsent &&
-                LocalDateTime.of(it.date, it.endTime).isAfter(now) }
-            .minWithOrNull(compareBy<ResolvedScheduleEvent> { it.date }.thenBy { it.startTime }.thenBy { it.id })
+        timetable.nextLessonFor(courseId, now)
     }
 }

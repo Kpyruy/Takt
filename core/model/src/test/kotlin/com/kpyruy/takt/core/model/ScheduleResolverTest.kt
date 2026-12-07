@@ -2,8 +2,10 @@ package com.kpyruy.takt.core.model
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,6 +22,34 @@ class ScheduleResolverTest {
         recurrence = ScheduleRecurrence.WEEKLY,
         room = "T-aula",
     )
+
+    @Test
+    fun nextClassCanUseAnUnambiguousUnlinkedUisLesson() {
+        val course = Course("uis:1:101", "PHY", "Fyzika", 5, 3, CourseStatus.ENROLLED, titleEn = "Physics")
+        val other = course.copy(id = "uis:1:102", code = "OTHER", title = "Other", titleEn = null)
+        val rule = physics.copy(
+            id = "uis:550e8400-e29b-41d4-a716-446655440000", courseId = null, title = "Physics",
+        )
+        val now = LocalDateTime.of(date, LocalTime.of(7, 0))
+        val settings = AppSettings(uisCurrentSemester = 3, semesterPeriods = mapOf(
+            3 to SemesterPeriod(studyStart = date.minusDays(1), studyEnd = date.plusDays(2)),
+        ))
+        fun timetable(
+            rules: List<ScheduleRule>,
+            courses: List<Course> = listOf(course, other),
+            absences: List<LessonAbsence> = emptyList(),
+        ) = Timetable(settings, courses, date, rules, emptyList(), emptyList(), absences)
+
+        assertEquals(rule.id, timetable(listOf(rule)).nextLessonFor(course.id, now)?.id)
+        assertNull(timetable(listOf(rule)).eventsOn(date).single().courseId)
+        assertNull(timetable(listOf(rule), listOf(course, other.copy(titleEn = "Physics")))
+            .nextLessonFor(course.id, now))
+        assertNull(timetable(listOf(rule.copy(id = "manual"))).nextLessonFor(course.id, now))
+        assertNull(timetable(listOf(rule.copy(courseId = other.id))).nextLessonFor(course.id, now))
+        assertNull(timetable(listOf(rule), absences = listOf(LessonAbsence(rule.id, date, false)))
+            .nextLessonFor(course.id, now))
+        assertNull(timetable(listOf(rule)).nextLessonFor(course.id, now.withHour(10)))
+    }
 
     @Test
     fun timetableKeepsMovedRetakeAndSkipsOutOfPeriodRepeat() {

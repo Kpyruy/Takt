@@ -143,6 +143,34 @@ class CalendarPolishTest {
         }
     }
 
+    @Test fun unlinkedImportedLessonAppearsInSubjectOverview() {
+        val data = (compose.activity.application as TaktApplication).dataContainer
+        val course = Course("uis:99:199", "UIS-NEXT-QA", "Predmet UIS QA", 5, 3,
+            CourseStatus.ENROLLED, titleEn = "UIS next lesson fixture")
+        val lesson = OneOffScheduleEvent("uis:550e8400-e29b-41d4-a716-446655440000", null,
+            "UIS next lesson fixture", LocalDate.now().plusDays(1), LocalTime.of(13, 0), LocalTime.of(14, 0),
+            room = "QA Room", type = OneOffScheduleEventType.BLOCK_ACTION, lessonType = LessonType.SEMINAR)
+        try {
+            runBlocking {
+                data.studyPlanRepository.upsertImportedCourses(listOf(course))
+                data.scheduleRepository.upsertOneOffEvent(lesson)
+            }
+            compose.onNodeWithText("Предмети").performClick()
+            val subject = hasText(course.code, substring = true) and hasClickAction()
+            compose.waitUntil(5_000) { compose.onAllNodes(subject).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(subject).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Найближча пара").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("13:00–14:00", substring = true).assertExists()
+        } finally {
+            runBlocking {
+                data.scheduleRepository.deleteOneOffEvent(lesson.id)
+                data.database.courseDao().deleteById(course.id)
+            }
+        }
+    }
+
     @Test fun examDateEnteredOnSubjectAppearsInDayAndMonthWithoutGradeItem() {
         val data = (compose.activity.application as TaktApplication).dataContainer
         val today = LocalDate.now()
