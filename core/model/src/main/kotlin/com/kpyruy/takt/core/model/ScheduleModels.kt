@@ -149,7 +149,25 @@ class Timetable(
             ?: AcademicDayOffKind.TEACHING_FREE.takeIf { date in timetableDaysOff }
 
     fun eventsOn(date: LocalDate): List<ResolvedScheduleEvent> {
-        val events = ScheduleResolver.eventsForDate(
+        val events = resolveEvents(date)
+        val scheduled = if (dayOffOn(date) == null) events
+            else events.filterNot { it.status == ScheduleEventStatus.NORMAL }
+        return settings.filterScheduleEvents(scheduled)
+    }
+
+    fun cancelledLessonsOnDayOff(date: LocalDate): List<ResolvedScheduleEvent> {
+        if (dayOffOn(date) == null) return emptyList()
+        return resolveEvents(date).mapNotNull { event ->
+            when (event.status) {
+                ScheduleEventStatus.NORMAL -> event.copy(status = ScheduleEventStatus.CANCELLED)
+                ScheduleEventStatus.CANCELLED -> event
+                ScheduleEventStatus.MOVED, ScheduleEventStatus.ONE_OFF -> null
+            }
+        }
+    }
+
+    private fun resolveEvents(date: LocalDate): List<ResolvedScheduleEvent> =
+        ScheduleResolver.eventsForDate(
             rules = rules,
             exceptions = exceptions,
             oneOffEvents = oneOffEvents,
@@ -160,10 +178,6 @@ class Timetable(
                 settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
             },
         )
-        val scheduled = if (dayOffOn(date) == null) events
-            else events.filterNot { it.status == ScheduleEventStatus.NORMAL }
-        return settings.filterScheduleEvents(scheduled)
-    }
 
     /** A saved link can name the original occurrence date or the day it was moved to. */
     fun lessonForTest(

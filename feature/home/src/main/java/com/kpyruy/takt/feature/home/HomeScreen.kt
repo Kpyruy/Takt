@@ -9,6 +9,12 @@ import com.kpyruy.takt.core.ui.i18n.TaktI18n
 import com.kpyruy.takt.core.ui.i18n.formatDurationMinutes
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.outlined.PersonOff
 import com.kpyruy.takt.core.ui.components.lessonInteraction
@@ -55,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -62,12 +69,14 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.kpyruy.takt.core.data.*
 import com.kpyruy.takt.core.model.*
 import com.kpyruy.takt.core.ui.theme.taktSubjectColor
+import com.kpyruy.takt.core.ui.motion.TaktMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import com.kpyruy.takt.core.model.TeachingWeekSchedule
@@ -119,9 +128,16 @@ fun HomeScreen(
     val timetable = remember(settings, courses, today, rules, exceptions, oneOffEvents, absences) {
         Timetable(settings, courses, today, rules, exceptions, oneOffEvents, absences)
     }
+    val dayOff = timetable.dayOffOn(selectedDate)
+    var showCancelledLessons by remember(selectedDate) { mutableStateOf(false) }
     val courseTitles = remember(courses) { courses.associate { it.id to it.title } }
-    val events = remember(timetable, selectedDate, courseTitles) {
-        timetable.eventsOn(selectedDate).withLocalizedUisLessonTitles(courseTitles)
+    val events = remember(timetable, selectedDate, courseTitles, dayOff) {
+        val scheduled = timetable.eventsOn(selectedDate)
+        (if (dayOff == null) scheduled else scheduled.filterNot { it.status == ScheduleEventStatus.CANCELLED })
+            .withLocalizedUisLessonTitles(courseTitles)
+    }
+    val cancelledLessons = remember(timetable, selectedDate, courseTitles) {
+        timetable.cancelledLessonsOnDayOff(selectedDate).withLocalizedUisLessonTitles(courseTitles)
     }
     val next = if (selectedDate == today) ScheduleTimeline.nextEvent(
         events.filter { it.status != ScheduleEventStatus.CANCELLED && !it.isAbsent }, now,
@@ -144,7 +160,6 @@ fun HomeScreen(
     }
     val returnLabel = t(UiKey.TEXT_HOME_RETURN_TO_TODAY)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val accent = MaterialTheme.colorScheme.primary
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
@@ -178,72 +193,29 @@ fun HomeScreen(
         }
         Text(t(UiKey.TEXT_YOUR_DAY), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
-        val dayOff = timetable.dayOffOn(selectedDate)
         if (dayOff != null) {
             key(selectedDate) {
-                AcademicDayOffCard(dayOff, today = selectedDate == today && events.isEmpty())
+                AcademicDayOffCard(dayOff, today = selectedDate == today && events.isEmpty(),
+                    expanded = showCancelledLessons,
+                    onToggle = if (cancelledLessons.isNotEmpty()) ({ showCancelledLessons = !showCancelledLessons }) else null)
+                AnimatedVisibility(
+                    visible = showCancelledLessons && cancelledLessons.isNotEmpty(),
+                    enter = expandVertically(TaktMotion.standard(), expandFrom = Alignment.Top) + fadeIn(TaktMotion.fast()),
+                    exit = shrinkVertically(TaktMotion.standard(), shrinkTowards = Alignment.Top) + fadeOut(TaktMotion.fast()),
+                ) {
+                    HomeLessonTimeline(cancelledLessons, courses, today, now, time, timeWidth,
+                        modifier = Modifier.padding(top = 8.dp).testTag("home-day-off-lessons"),
+                        strikeCancelled = true, onOpenCourse = onOpenCourse)
+                }
             }
             if (events.isNotEmpty()) Spacer(Modifier.height(8.dp))
         } else if (events.isEmpty()) {
             Text(t(UiKey.TEXT_NO_CLASSES_ON_THIS_DAY), style = MaterialTheme.typography.bodyMedium, color = muted)
         }
-        Column(Modifier.tourTarget("home-lessons").drawBehind {
-            if (events.isNotEmpty()) drawLine(accent.copy(alpha = .24f),
-                Offset(timeWidth.toPx() + 4.dp.toPx(), 20.dp.toPx()),
-                Offset(timeWidth.toPx() + 4.dp.toPx(), size.height - 20.dp.toPx()), strokeWidth = 1.dp.toPx())
-        }) {
-            events.forEachIndexed { index, event ->
-                val visual = HomeLessonVisual.forEvent(event, selectedDate, today, now, next?.id)
-                val active = visual.active
-                val cancelled = event.status == ScheduleEventStatus.CANCELLED
-                val subjectColor = taktSubjectColor(event.courseId ?: event.title)
-                val course = courses.firstOrNull { it.id == event.courseId }
-                val status = when (event.status) {
-                    ScheduleEventStatus.CANCELLED -> t(UiKey.TEXT_CANCELLED)
-                    ScheduleEventStatus.MOVED -> t(UiKey.TEXT_RESCHEDULED)
-                    ScheduleEventStatus.ONE_OFF -> t(UiKey.TEXT_ONE_TIME_EVENT)
-                    ScheduleEventStatus.NORMAL -> null
-                }
-                Row(Modifier.fillMaxWidth().drawBehind {
-                    drawCircle(if (active) accent else subjectColor, 3.5.dp.toPx(),
-                        Offset(timeWidth.toPx() + 4.dp.toPx(), size.height / 2f))
-                }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(event.startTime.format(time), Modifier.width(timeWidth), style = MaterialTheme.typography.bodySmall,
-                        color = if (active) accent else muted)
-                    Row(Modifier.weight(1f).testTag("home-lesson-${event.id}")
-                        .glassSurface(RoundedCornerShape(18.dp), if (active) accent.copy(alpha = .12f) else Color.Unspecified)
-                        .lessonInteraction({ event.courseId?.let(onOpenCourse) ?: onEventLongClick(event) }, { onEventLongClick(event) })
-                        .padding(8.dp).alpha(if (visual.muted) .85f else 1f),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (course != null) CourseAvatar(course, Modifier.size(40.dp))
-                        else EventAvatar(event.lessonType, event.courseId ?: event.title,
-                            Modifier.testTag("home-event-avatar-${event.id}").size(40.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(event.title, style = MaterialTheme.typography.titleMedium,
-                                textDecoration = if (cancelled && settings.cancellationStyle == CancellationDisplayStyle.STRIKETHROUGH) TextDecoration.LineThrough else null)
-                            Text(listOfNotNull(event.lessonType.takeUnless { it == LessonType.UNSPECIFIED }?.label?.let(::t), event.room,
-                                status, t(uiMessage(UiKey.FORMAT_BY_VALUE, event.endTime.format(time)))).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall, color = muted)
-                            if (event.isAbsent) Text(t(UiKey.TEXT_ABSENT), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                        }
-                        if (event in lessonsWithTests) LessonTestBadge(compact = true)
-                        if (active) {
-                            val minutes = Duration.between(now, event.startTime).toMinutes()
-                            Text(if (minutes > 0) formatDurationMinutes(minutes) else t(UiKey.TEXT_NOW_FE18013D),
-                                Modifier.testTag("home-active-${event.id}").glassSurface(RoundedCornerShape(50), accent.copy(alpha = .18f))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall, color = accent)
-                        } else Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = muted)
-                    }
-                }
-                val following = events.getOrNull(index + 1)
-                val minutes = following?.let { Duration.between(event.endTime, it.startTime).toMinutes() } ?: 0
-                if (minutes > 0) Text(t(UiKey.TEXT_BREAK) + " · " + formatDurationMinutes(minutes),
-                    Modifier.padding(start = timeWidth + 12.dp, top = 4.dp, bottom = 4.dp),
-                    style = MaterialTheme.typography.bodySmall, color = muted)
-                else Spacer(Modifier.height(9.dp))
-            }
-        }
+        HomeLessonTimeline(events, courses, today, now, time, timeWidth,
+            modifier = Modifier.tourTarget("home-lessons"), nextEventId = next?.id, lessonsWithTests = lessonsWithTests,
+            strikeCancelled = settings.cancellationStyle == CancellationDisplayStyle.STRIKETHROUGH,
+            onOpenCourse = onOpenCourse, onEventLongClick = onEventLongClick)
         Spacer(Modifier.height(18.dp))
         HomeTasksSection(tasks, assessments, courses, today,
             savedFilter = settings.homeWorkFilter,
@@ -252,6 +224,91 @@ fun HomeScreen(
             onOpenAssessment = onOpenAssessment, onEditTask = onEditTask, onDeleteWork = onDeleteWork,
             registeredExams = registeredExams, onOpenExamTerms = onOpenExamTerms, onCancelExam = onCancelExam)
         Spacer(Modifier.height(76.dp))
+    }
+}
+
+@Composable
+private fun HomeLessonTimeline(
+    events: List<ResolvedScheduleEvent>,
+    courses: List<Course>,
+    today: LocalDate,
+    now: LocalTime,
+    time: DateTimeFormatter,
+    timeWidth: Dp,
+    modifier: Modifier,
+    strikeCancelled: Boolean,
+    onOpenCourse: (String) -> Unit,
+    onEventLongClick: ((ResolvedScheduleEvent) -> Unit)? = null,
+    nextEventId: String? = null,
+    lessonsWithTests: Set<ResolvedScheduleEvent> = emptySet(),
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier.drawBehind {
+        if (events.isNotEmpty()) drawLine(accent.copy(alpha = .24f),
+            Offset(timeWidth.toPx() + 4.dp.toPx(), 20.dp.toPx()),
+            Offset(timeWidth.toPx() + 4.dp.toPx(), size.height - 20.dp.toPx()), strokeWidth = 1.dp.toPx())
+    }) {
+        events.forEachIndexed { index, event ->
+            val visual = HomeLessonVisual.forEvent(event, event.date, today, now, nextEventId)
+            val active = visual.active
+            val cancelled = event.status == ScheduleEventStatus.CANCELLED
+            val subjectColor = taktSubjectColor(event.courseId ?: event.title)
+            val course = courses.firstOrNull { it.id == event.courseId }
+            val status = when (event.status) {
+                ScheduleEventStatus.CANCELLED -> t(UiKey.TEXT_CANCELLED)
+                ScheduleEventStatus.MOVED -> t(UiKey.TEXT_RESCHEDULED)
+                ScheduleEventStatus.ONE_OFF -> t(UiKey.TEXT_ONE_TIME_EVENT)
+                ScheduleEventStatus.NORMAL -> null
+            }
+            val interaction = when {
+                onEventLongClick != null -> Modifier.lessonInteraction(
+                    { event.courseId?.let(onOpenCourse) ?: onEventLongClick(event) }, { onEventLongClick(event) },
+                )
+                event.courseId != null -> Modifier.clickable { event.courseId?.let(onOpenCourse) }
+                else -> Modifier
+            }
+            Row(Modifier.fillMaxWidth().drawBehind {
+                drawCircle(if (active) accent else subjectColor, 3.5.dp.toPx(),
+                    Offset(timeWidth.toPx() + 4.dp.toPx(), size.height / 2f))
+            }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(event.startTime.format(time), Modifier.width(timeWidth), style = MaterialTheme.typography.bodySmall,
+                    color = if (active) accent else muted)
+                Row(Modifier.weight(1f).testTag("home-lesson-${event.id}")
+                    .glassSurface(RoundedCornerShape(18.dp), if (active) accent.copy(alpha = .12f) else Color.Unspecified)
+                    .then(interaction)
+                    .padding(8.dp).alpha(if (visual.muted) .85f else 1f),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (course != null) CourseAvatar(course, Modifier.size(40.dp))
+                    else EventAvatar(event.lessonType, event.courseId ?: event.title,
+                        Modifier.testTag("home-event-avatar-${event.id}").size(40.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(event.title, style = MaterialTheme.typography.titleMedium,
+                            textDecoration = if (cancelled && strikeCancelled) TextDecoration.LineThrough else null)
+                        Text(listOfNotNull(event.lessonType.takeUnless { it == LessonType.UNSPECIFIED }?.label?.let(::t), event.room,
+                            status, t(uiMessage(UiKey.FORMAT_BY_VALUE, event.endTime.format(time)))).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = muted)
+                        if (event.isAbsent) Text(t(UiKey.TEXT_ABSENT), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    if (event in lessonsWithTests) LessonTestBadge(compact = true)
+                    if (active) {
+                        val minutes = Duration.between(now, event.startTime).toMinutes()
+                        Text(if (minutes > 0) formatDurationMinutes(minutes) else t(UiKey.TEXT_NOW_FE18013D),
+                            Modifier.testTag("home-active-${event.id}").glassSurface(RoundedCornerShape(50), accent.copy(alpha = .18f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall, color = accent)
+                    } else if (onEventLongClick != null || event.courseId != null) {
+                        Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = muted)
+                    }
+                }
+            }
+            val following = events.getOrNull(index + 1)
+            val minutes = following?.takeIf { onEventLongClick != null }?.let { Duration.between(event.endTime, it.startTime).toMinutes() } ?: 0
+            if (minutes > 0) Text(t(UiKey.TEXT_BREAK) + " · " + formatDurationMinutes(minutes),
+                Modifier.padding(start = timeWidth + 12.dp, top = 4.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = muted)
+            else Spacer(Modifier.height(9.dp))
+        }
     }
 }
 

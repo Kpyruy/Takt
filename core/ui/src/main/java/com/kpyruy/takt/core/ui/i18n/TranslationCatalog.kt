@@ -211,6 +211,8 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.ACADEMIC_DAY_OFF to LocalizedText("Day off", "Вихідний", "Voľný deň"),
     UiKey.ACADEMIC_DAY_OFF_TODAY to LocalizedText("Today, take it easy", "Сьогодні можна видихнути", "Dnes si vydýchni"),
     UiKey.ACADEMIC_DAY_OFF_NO_REGULAR_CLASSES to LocalizedText("No regular classes", "Регулярних пар немає", "Bez pravidelnej výučby"),
+    UiKey.ACADEMIC_DAY_OFF_SHOW_CLASSES to LocalizedText("Show cancelled classes", "Показати скасовані пари", "Zobraziť zrušenú výučbu"),
+    UiKey.ACADEMIC_DAY_OFF_HIDE_CLASSES to LocalizedText("Hide cancelled classes", "Приховати скасовані пари", "Skryť zrušenú výučbu"),
     UiKey.ACADEMIC_DAY_OFF_RECTOR to LocalizedText("Rector’s day off", "Ректорський вихідний", "Rektorské voľno"),
     UiKey.ACADEMIC_DAY_OFF_DEAN to LocalizedText("Dean’s day off", "Деканський вихідний", "Dekanské voľno"),
     UiKey.ACADEMIC_DAY_OFF_HOLIDAY to LocalizedText("Public holiday", "Святковий вихідний", "Deň pracovného pokoja"),

@@ -5,6 +5,8 @@ object UiKey {
     const val ACADEMIC_DAY_OFF = "academic.day_off"
     const val ACADEMIC_DAY_OFF_TODAY = "academic.day_off_today"
     const val ACADEMIC_DAY_OFF_NO_REGULAR_CLASSES = "academic.no_regular_classes"
+    const val ACADEMIC_DAY_OFF_SHOW_CLASSES = "academic.show_cancelled_classes"
+    const val ACADEMIC_DAY_OFF_HIDE_CLASSES = "academic.hide_cancelled_classes"
     const val ACADEMIC_DAY_OFF_RECTOR = "academic.day_off_rector"
     const val ACADEMIC_DAY_OFF_DEAN = "academic.day_off_dean"
     const val ACADEMIC_DAY_OFF_HOLIDAY = "academic.day_off_holiday"

@@ -39,12 +39,14 @@ class HomeEventMaterialUiTest {
         val course = Course("day-off-course", "TEST", "Fixture subject", 5, 1, CourseStatus.ENROLLED)
         val lesson = ScheduleRule("day-off-rule", course.id, "Weekly fixture lesson", today.dayOfWeek,
             LocalTime.of(9, 0), LocalTime.of(10, 0), ScheduleRecurrence.WEEKLY)
+        val cancelled = lesson.copy(id = "day-off-already-cancelled", title = "Already cancelled lesson")
         val settings = AppSettings(language = AppLanguage.ENGLISH, semesterPeriods = mapOf(1 to SemesterPeriod(
             daysOff = listOf(AcademicDayOff(today, today, AcademicDayOffKind.RECTOR)),
-        )))
+        )), cancellationStyle = CancellationDisplayStyle.HIDDEN)
         val plan = MutableStateFlow<PlanningSnapshot?>(PlanningSnapshot(
-            courses = listOf(course), absences = emptyList(), rules = listOf(lesson), oneOffEvents = emptyList(),
-            exceptions = emptyList(), tasks = emptyList(), assessments = emptyList(), settings = settings,
+            courses = listOf(course), absences = emptyList(), rules = listOf(lesson, cancelled), oneOffEvents = emptyList(),
+            exceptions = listOf(ScheduleException("day-off-manual-cancel", cancelled.id, today, ScheduleExceptionType.CANCELLED)),
+            tasks = emptyList(), assessments = emptyList(), settings = settings,
         ))
         var calendar by mutableStateOf(false)
         compose.activityRule.scenario.onActivity { activity -> activity.setContent {
@@ -61,6 +63,14 @@ class HomeEventMaterialUiTest {
         compose.onNodeWithTag("academic-day-off").assertIsDisplayed()
         compose.onNodeWithText("Today, take it easy").assertIsDisplayed()
         compose.onNodeWithText(lesson.title).assertDoesNotExist()
+        compose.onNodeWithText(cancelled.title).assertDoesNotExist()
+        compose.onNodeWithTag("academic-day-off").performClick()
+        compose.onNodeWithText(lesson.title).assertIsDisplayed()
+        compose.onNodeWithText(cancelled.title).assertIsDisplayed()
+        compose.onAllNodesWithText("Cancelled ·", substring = true).assertCountEquals(2)
+        compose.onNodeWithTag("academic-day-off").performClick()
+        compose.onNodeWithText(lesson.title).assertDoesNotExist()
+        compose.onNodeWithText(cancelled.title).assertDoesNotExist()
         compose.runOnIdle { calendar = true }
         compose.onNodeWithTag("academic-day-off").assertIsDisplayed()
         compose.onNodeWithText("Rector’s day off").assertIsDisplayed()
