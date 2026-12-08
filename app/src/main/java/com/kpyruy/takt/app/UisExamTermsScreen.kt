@@ -195,7 +195,8 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
     val cancelAction: (@Composable () -> Unit)? = if (term.registered && term.canCancel) {
         {
             TaktIconButton(Icons.AutoMirrored.Outlined.ExitToApp, t(UiKey.UIS_EXAM_UNREGISTER), onAction,
-                modifier = Modifier.testTag("uis-exam-cancel-${term.id}"), enabled = enabled)
+                modifier = Modifier.testTag("uis-exam-cancel-${term.id}"), enabled = enabled,
+                shape = MaterialTheme.shapes.small)
         }
     } else null
     ExamDateCard(term.start, term.end, term.displayRoom, label, layout,

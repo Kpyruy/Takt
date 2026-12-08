@@ -6,15 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -151,40 +148,20 @@ fun ExamDateCard(
                 if (tiles) {
                     room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
                     form?.let { ExamIconLabel(Icons.Outlined.Edit, it) }
-                    if (registered && registrationAction == null) ExamRegistrationStatus(registered = true, compact = true)
                 } else {
-                    val metadata: @Composable () -> Unit = {
-                        FlowRow(Modifier.testTag("exam-agenda-metadata"),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
-                            form?.let { ExamIconLabel(Icons.Outlined.Edit, it) }
-                        }
-                    }
-                    if (registered) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Bottom) {
-                            Column(Modifier.weight(1f, fill = false).width(IntrinsicSize.Max),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                metadata()
-                                Box(Modifier.fillMaxWidth().heightIn(min = if (registrationAction == null) 0.dp else 48.dp),
-                                    contentAlignment = Alignment.CenterStart) {
-                                    ExamRegistrationStatus(registered = true, compact = true, modifier = Modifier.fillMaxWidth())
-                                }
-                            }
-                            registrationAction?.invoke()
-                        }
-                    } else {
-                        metadata()
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
+                        form?.let { ExamIconLabel(Icons.Outlined.Edit, it) }
                     }
                 }
             }
         }
-        if (tiles && registered && registrationAction != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Box(Modifier.weight(1f, fill = false)) { ExamRegistrationStatus(registered = true, compact = true) }
-                registrationAction()
+        if (registered) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                ExamRegistrationStatus(registered = true, modifier = Modifier.weight(1f))
+                registrationAction?.invoke()
             }
         }
         footer()
@@ -192,15 +169,14 @@ fun ExamDateCard(
 }
 
 @Composable
-fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, compact: Boolean = false,
-    modifier: Modifier = Modifier) {
+fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val green = Color(0xFF38A985)
     val background = if (registered) lerp(colors.surfaceVariant, green, .22f) else colors.surfaceVariant
     val shape = MaterialTheme.shapes.small
     val textColor = if (registered) readableAccentColor(green, background) else colors.onSurfaceVariant
-    val style = if (compact) Modifier.border(1.dp, textColor, shape) else Modifier.fillMaxWidth()
-    GlassSurface(modifier.then(style).testTag("exam-registration-status"), shape = shape, tint = background) {
+    val border = if (registered) Modifier.border(1.dp, textColor, shape) else Modifier
+    GlassSurface(modifier.fillMaxWidth().then(border).testTag("exam-registration-status"), shape = shape, tint = background) {
         Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             val label = t(if (registered) UiKey.UIS_EXAM_REGISTERED else UiKey.UIS_EXAM_REGISTER)
             ExamIconLabel(
