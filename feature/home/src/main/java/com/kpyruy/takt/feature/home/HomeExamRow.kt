@@ -54,7 +54,7 @@ internal fun HomeExamRow(term: UisExamTerm, course: Course, onOpenTerms: () -> U
                     Icon(Icons.Outlined.School, null, Modifier.size(25.dp), tint = foreground)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    HomeWorkTitle(course.title, course.code)
+                    HomeWorkTitle(course.title, course.code, startInset = 0.dp)
                     Text(t(UiKey.UIS_EXAM_REGISTERED_DATE), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

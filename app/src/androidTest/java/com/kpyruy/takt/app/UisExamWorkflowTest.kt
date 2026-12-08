@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
@@ -129,7 +131,11 @@ class UisExamWorkflowTest {
             }
             assertEquals(1, fixture.writes.get())
             assertTrue(account.examRegistrations.value.isEmpty())
-            compose.onNodeWithTag(register).performClick()
+            val registerButton = compose.onNodeWithTag(register)
+            val card = compose.onNodeWithTag("uis-exam-term-200").getUnclippedBoundsInRoot()
+            val button = registerButton.getUnclippedBoundsInRoot()
+            assertTrue((card.right - card.left) - (button.right - button.left) > 48.dp)
+            registerButton.performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodes(hasTestTag(cancel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }

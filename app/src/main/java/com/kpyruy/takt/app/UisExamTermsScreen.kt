@@ -2,12 +2,16 @@ package com.kpyruy.takt.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -28,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
@@ -44,7 +49,7 @@ import com.kpyruy.takt.core.ui.components.ExamDateCard
 import com.kpyruy.takt.core.ui.components.ExamDateHeading
 import com.kpyruy.takt.core.ui.components.ExamRegistrationStatus
 import com.kpyruy.takt.core.ui.components.TaktIconButton
-import com.kpyruy.takt.core.ui.components.TaktPrimaryButton
+import com.kpyruy.takt.core.ui.components.glassSurface
 import com.kpyruy.takt.core.ui.i18n.TaktI18n
 import com.kpyruy.takt.core.ui.i18n.t
 import com.kpyruy.takt.core.ui.motion.rememberTaktHaptics
@@ -199,11 +204,15 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
         Modifier.testTag("uis-exam-term-${term.id}"), registered = term.registered, registrationAction = cancelAction) {
         when {
             term.registered -> Unit
-            term.canRegister -> TaktPrimaryButton(onAction, Modifier.fillMaxWidth()
-                .testTag("uis-exam-register-${term.id}"), enabled = enabled) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
-                Spacer(Modifier.width(8.dp))
-                Text(t(UiKey.UIS_EXAM_REGISTER))
+            term.canRegister -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                val shape = RoundedCornerShape(percent = 50)
+                TextButton(onClick = onAction, enabled = enabled, shape = shape,
+                    modifier = Modifier.testTag("uis-exam-register-${term.id}").glassSurface(shape),
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 6.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(t(UiKey.UIS_EXAM_REGISTER))
+                }
             }
             else -> {
                 val now = LocalDateTime.now(ZoneId.of("Europe/Bratislava"))
