@@ -96,6 +96,7 @@ fun HomeScreen(
     onEditTask: (StudyTask) -> Unit = {},
     onDeleteWork: (HomeWorkEntry) -> Unit = {},
     registeredExams: List<UisExamTerm> = emptyList(),
+    examAttempts: List<UisExamAttempt> = emptyList(),
     onOpenExamTerms: (Course) -> Unit = {},
     onCancelExam: (UisExamTerm) -> Unit = {},
 ) {
@@ -222,7 +223,8 @@ fun HomeScreen(
             onFilterChange = { filter -> scope.launch { settingsRepository.setHomeWorkFilter(filter) } },
             onTaskCompleted = { task, completed -> scope.launch { studyContentRepository.setTaskCompleted(task.id, completed) } },
             onOpenAssessment = onOpenAssessment, onEditTask = onEditTask, onDeleteWork = onDeleteWork,
-            registeredExams = registeredExams, onOpenExamTerms = onOpenExamTerms, onCancelExam = onCancelExam)
+            registeredExams = registeredExams, examAttempts = examAttempts, examClock = uisExamNow(),
+            onOpenExamTerms = onOpenExamTerms, onCancelExam = onCancelExam)
         Spacer(Modifier.height(76.dp))
     }
 }

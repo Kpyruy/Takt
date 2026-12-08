@@ -2,6 +2,7 @@ package com.kpyruy.takt.core.data
 
 import android.content.SharedPreferences
 import com.kpyruy.takt.core.data.uis.UisSession
+import com.kpyruy.takt.core.data.uis.UisReportedGrade
 import com.kpyruy.takt.core.model.Course
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,9 @@ internal class UisExamRepository(
 ) {
     private val registrations = MutableStateFlow(readCache(REGISTRATIONS))
     val examRegistrations = registrations.asStateFlow()
+    private val attempts = MutableStateFlow(emptyList<UisExamAttempt>())
+    val examAttempts = attempts.asStateFlow()
+    private var historyLoaded = false
     private val generation = MutableStateFlow(0L)
     val accountGeneration = generation.asStateFlow()
     @Volatile private var termsCache: List<UisExamTerm>? = null
@@ -31,6 +35,20 @@ internal class UisExamRepository(
         refreshDurations: Boolean = false,
     ): UisExamTerms = reconcile(session.readExamTerms(), course, courses, refreshDurations)
 
+    suspend fun refreshRegistrations() {
+        val previous = readTermsCache()
+        persist(previous, withKnownDurations(session.readExamTerms(), previous))
+    }
+
+    suspend fun recordGrades(studyId: String, periodId: String, grades: Map<String, List<UisReportedGrade>>): Boolean {
+        loadHistory()
+        val previous = attempts.value
+        val updated = previous.withReportedGrades(studyId, periodId, grades)
+        if (updated == previous) return false
+        saveAttempts(updated)
+        return true
+    }
+
     suspend fun setExamRegistration(
         course: Course,
         courses: List<Course>,
@@ -38,16 +56,19 @@ internal class UisExamRepository(
         register: Boolean,
     ): UisExamUpdate {
         val update = session.setExamRegistration(term, register)
-        val result = reconcile(update.terms, course, courses)
+        val cancelledId = term.id.takeIf { !register && update.outcome == UisExamRegistrationOutcome.CONFIRMED }
+        val result = reconcile(update.terms, course, courses, cancelledId = cancelledId)
         return update.copy(terms = result.terms, requiresSignIn = result.requiresSignIn)
     }
 
     fun clearFrom(editor: SharedPreferences.Editor): SharedPreferences.Editor =
-        editor.remove(TERMS).remove(REGISTRATIONS)
+        editor.remove(TERMS).remove(REGISTRATIONS).remove(ATTEMPTS)
 
     fun clearMemory() {
         termsCache = emptyList()
         registrations.value = emptyList()
+        attempts.value = emptyList()
+        historyLoaded = true
         generation.value++
     }
 
@@ -56,12 +77,11 @@ internal class UisExamRepository(
         course: Course?,
         courses: List<Course>,
         refreshDurations: Boolean = false,
+        cancelledId: String? = null,
     ): UisExamTerms {
         val previous = readTermsCache()
-        val cachedTerms = previous.associateBy { it.id }
-        val cachedRegistrations = registrations.value.associateBy { it.id }
-        val confirmed = terms.map { it.withCachedDuration(cachedTerms[it.id]).withCachedDuration(cachedRegistrations[it.id]) }
-        persist(previous, confirmed)
+        val confirmed = withKnownDurations(terms, previous)
+        persist(previous, confirmed, cancelledId)
 
         val complete = confirmed.toMutableList()
         var requiresSignIn = false
@@ -92,20 +112,46 @@ internal class UisExamRepository(
     private suspend fun readTermsCache(): List<UisExamTerm> =
         termsCache ?: withContext(Dispatchers.IO) { termsCache ?: readCache(TERMS) }
 
+    private fun withKnownDurations(terms: List<UisExamTerm>, previous: List<UisExamTerm>): List<UisExamTerm> {
+        val cachedTerms = previous.associateBy { it.id }
+        val cachedRegistrations = registrations.value.associateBy { it.id }
+        return terms.map { it.withCachedDuration(cachedTerms[it.id]).withCachedDuration(cachedRegistrations[it.id]) }
+    }
+
     private fun readCache(key: String): List<UisExamTerm> = if (isAccountActive()) runCatching {
         Json.decodeFromString<List<UisExamTerm>>(preferences.getString(key, null) ?: "[]")
     }.getOrDefault(emptyList()) else emptyList()
 
-    private suspend fun persist(previous: List<UisExamTerm>, terms: List<UisExamTerm>) {
+    private fun readAttempts(): List<UisExamAttempt> = if (isAccountActive()) runCatching {
+        Json.decodeFromString<List<UisExamAttempt>>(preferences.getString(ATTEMPTS, null) ?: "[]")
+    }.getOrDefault(emptyList()) else emptyList()
+
+    suspend fun loadHistory() {
+        if (historyLoaded) return
+        attempts.value = withContext(Dispatchers.IO) { readAttempts() }
+        historyLoaded = true
+    }
+
+    private suspend fun saveAttempts(history: List<UisExamAttempt>) = withContext(Dispatchers.IO) {
+        check(preferences.edit().putString(ATTEMPTS, Json.encodeToString(history)).commit())
+        attempts.value = history
+    }
+
+    private suspend fun persist(previous: List<UisExamTerm>, terms: List<UisExamTerm>, cancelledId: String? = null) {
+        loadHistory()
         val registered = terms.filter { it.registered }
-        if (terms == previous && registered == registrations.value) {
+        val history = archiveExamAttempts(attempts.value, registrations.value, terms, uisExamNow(), cancelledId)
+        if (terms == previous && registered == registrations.value && history == attempts.value) {
             termsCache = terms
             return
         }
         withContext(Dispatchers.IO) {
             check(preferences.edit().putString(TERMS, Json.encodeToString(terms))
-                .putString(REGISTRATIONS, Json.encodeToString(registered)).commit())
+                .putString(REGISTRATIONS, Json.encodeToString(registered))
+                .apply { if (history != attempts.value) putString(ATTEMPTS, Json.encodeToString(history)) }
+                .commit())
             termsCache = terms
+            attempts.value = history
             registrations.value = registered
         }
     }
@@ -113,5 +159,6 @@ internal class UisExamRepository(
     private companion object {
         const val TERMS = "exam_terms"
         const val REGISTRATIONS = "exam_registrations"
+        const val ATTEMPTS = "exam_attempts"
     }
 }

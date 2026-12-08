@@ -327,6 +327,7 @@ fun TaktApp(
         ) {
             composable(Destination.HOME.route) {
                 val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
+                val examAttempts by universityAccountRepository.examAttempts.collectAsStateWithLifecycle()
                 val examAccountGeneration by universityAccountRepository.examAccountGeneration.collectAsStateWithLifecycle()
                 var cancelExamId by remember(examAccountGeneration) { mutableStateOf<String?>(null) }
                 var cancellingExam by remember { mutableStateOf(false) }
@@ -346,6 +347,7 @@ fun TaktApp(
                     onEventLongClick = { actionEvent = it },
                     onEditTask = { editingTaskId = it.id },
                     registeredExams = if (uisAccount) examRegistrations else emptyList(),
+                    examAttempts = if (uisAccount) examAttempts else emptyList(),
                     onOpenExamTerms = { course -> startCreate(CreateItemType.EXAM, course.id) },
                     onCancelExam = { term -> if (!cancellingExam) cancelExamId = term.id },
                     onDeleteWork = { entry -> saves.queue {
@@ -419,9 +421,13 @@ fun TaktApp(
             }
             composable(Destination.CALENDAR.route) {
                 val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
+                val examAttempts by universityAccountRepository.examAttempts.collectAsStateWithLifecycle()
+                val calendarExams = remember(examRegistrations, examAttempts) {
+                    (examRegistrations + examAttempts.map { it.term }).distinctBy { it.id }
+                }
                 CalendarScreen(
                     planningSnapshot = planningSnapshot,
-                    registeredExams = examRegistrations,
+                    registeredExams = calendarExams,
                     onOpenExam = { courseId -> navController.navigate("subject/${Uri.encode(courseId)}?tab=exam") },
                     studyContentRepository = studyContentRepository,
                     onOpenCourse = ::openCourse,
@@ -491,8 +497,12 @@ fun TaktApp(
                     .collectAsStateWithLifecycle(initialValue = null)
                 val resolvedId = resolvedCourse?.id ?: courseId
                 val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
+                val examAttempts by universityAccountRepository.examAttempts.collectAsStateWithLifecycle()
                 val subjectExams = remember(examRegistrations, courses, resolvedId) {
                     examRegistrations.filter { it.findCourse(courses)?.id == resolvedId }
+                }
+                val subjectAttempts = remember(examAttempts, courses, resolvedId) {
+                    examAttempts.filter { it.term.findCourse(courses)?.id == resolvedId }
                 }
                 // Keep this entry's saved tab and open draft; old route arguments resolve through durable aliases.
                 SubjectDetailScreen(
@@ -506,6 +516,7 @@ fun TaktApp(
                     uisManaged = uisAccount,
                     courseId = resolvedId,
                     registeredExams = subjectExams,
+                    examAttempts = subjectAttempts,
                     planning = snapshotState.value,
                     onOpenExamTerms = if (uisAccount && resolvedCourse?.supportsUisExams() == true) {
                         { startCreate(CreateItemType.EXAM, resolvedId) }

@@ -1,6 +1,7 @@
 package com.kpyruy.takt.app
 
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,15 +37,21 @@ import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
 import com.kpyruy.takt.core.data.TeachingSessionUnavailable
 import com.kpyruy.takt.core.data.UisExamTerm
+import com.kpyruy.takt.core.data.UisExamAttempt
 import com.kpyruy.takt.core.data.UniversityAccountRepository
+import com.kpyruy.takt.core.data.attemptNumber
+import com.kpyruy.takt.core.data.findCourse
+import com.kpyruy.takt.core.data.uisExamNow
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.ExamLayout
+import com.kpyruy.takt.core.model.GradeLetter
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.ui.components.ScreenHeader
 import com.kpyruy.takt.core.ui.components.SectionCard
 import com.kpyruy.takt.core.ui.components.ExamDateCard
 import com.kpyruy.takt.core.ui.components.ExamDateHeading
+import com.kpyruy.takt.core.ui.components.ExamAttemptResult
 import com.kpyruy.takt.core.ui.components.ExamRegistrationStatus
 import com.kpyruy.takt.core.ui.components.TaktIconButton
 import com.kpyruy.takt.core.ui.components.glassSurface
@@ -70,6 +77,7 @@ internal fun UisExamTermsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val haptics = rememberTaktHaptics()
+    val examAttempts by account.examAttempts.collectAsStateWithLifecycle()
     var terms by remember(course.id, account) { mutableStateOf(emptyList<UisExamTerm>()) }
     var fresh by remember(course.id, account) { mutableStateOf(false) }
     var error by remember(course.id) { mutableStateOf<String?>(null) }
@@ -150,7 +158,17 @@ internal fun UisExamTermsScreen(
                 }
             }
         }
-        val ordered = remember(terms) { terms.sortedBy { it.start } }
+        val now = uisExamNow()
+        val ended = terms.filter { it.registered && it.isExam && it.hasEnded(now) }.map { UisExamAttempt(it) }
+        val pastAttempts = examAttempts.filter { it.grade != null || it.term.hasEnded(now) }
+        val history = remember(pastAttempts, ended, courses, course.id) {
+            val saved = pastAttempts.filter { it.term.findCourse(courses)?.id == course.id }
+            (saved + ended).distinctBy { it.term.id }.sortedByDescending { it.term.start }
+        }
+        val ordered = remember(terms, history) {
+            val pastIds = history.mapTo(mutableSetOf()) { it.term.id }
+            terms.filterNot { it.id in pastIds }.sortedBy { it.start }
+        }
         val enabled = fresh && !busy
         val termContent: @Composable (UisExamTerm) -> Unit = { term ->
             ExamTermCard(term, layout, enabled, onAction = {
@@ -158,7 +176,7 @@ internal fun UisExamTermsScreen(
             })
         }
         LazyColumn(Modifier.weight(1f).testTag("uis-exam-terms"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (fresh && terms.isEmpty()) item { Text(t(UiKey.UIS_EXAM_NO_TERMS)) }
+            if (fresh && ordered.isEmpty() && history.isEmpty()) item { Text(t(UiKey.UIS_EXAM_NO_TERMS)) }
             if (layout == ExamLayout.AGENDA) {
                 ordered.groupBy { it.start.toLocalDate() }.forEach { (date, group) ->
                     item(key = "date-$date") { ExamDateHeading(date) }
@@ -166,6 +184,17 @@ internal fun UisExamTermsScreen(
                 }
             } else {
                 items(ordered, key = { it.id }) { termContent(it) }
+            }
+            if (history.isNotEmpty()) {
+                item(key = "exam-history") {
+                    Text(t(UiKey.UIS_EXAM_HISTORY), style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.testTag("uis-exam-history"))
+                }
+                items(history, key = { "past-${it.term.id}" }) { attempt ->
+                    if (layout == ExamLayout.AGENDA) ExamDateHeading(attempt.term.start.toLocalDate())
+                    ExamTermCard(attempt.term, layout, enabled = false,
+                        number = history.attemptNumber(attempt.term), grade = attempt.grade)
+                }
             }
         }
     }
@@ -179,7 +208,8 @@ internal fun UisExamTermsScreen(
 }
 
 @Composable
-private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean, onAction: () -> Unit) {
+private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean,
+    number: Int? = null, grade: GradeLetter? = null, onAction: () -> Unit = {}) {
     val form = when (term.form?.lowercase()) {
         "written" -> t(UiKey.UIS_EXAM_WRITTEN)
         "oral" -> t(UiKey.UIS_EXAM_ORAL)
@@ -189,10 +219,10 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
     }
     val label = when {
         term.kind.startsWith("exam precondition", ignoreCase = true) -> t(UiKey.UIS_EXAM_PRECONDITION)
-        term.kind.substringBefore('(').trim().equals("examination", ignoreCase = true) -> form ?: t(UiKey.TEXT_EXAM)
+        term.isExam -> form ?: t(UiKey.TEXT_EXAM)
         else -> form ?: term.kind
     }
-    val cancelAction: (@Composable () -> Unit)? = if (term.registered && term.canCancel) {
+    val cancelAction: (@Composable () -> Unit)? = if (number == null && term.registered && term.canCancel) {
         {
             TaktIconButton(Icons.AutoMirrored.Outlined.ExitToApp, t(UiKey.UIS_EXAM_UNREGISTER), onAction,
                 modifier = Modifier.testTag("uis-exam-cancel-${term.id}"), enabled = enabled,
@@ -200,9 +230,13 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
         }
     } else null
     ExamDateCard(term.start, term.end, term.displayRoom, label, layout,
-        Modifier.testTag("uis-exam-term-${term.id}"), registered = term.registered, registrationAction = cancelAction,
+        Modifier.testTag("uis-exam-term-${term.id}"), registered = term.registered && number == null, registrationAction = cancelAction,
         places = term.places) {
         when {
+            number != null -> {
+                Text(t(uiMessage(UiKey.UIS_EXAM_ATTEMPT_NUMBER, number)), style = MaterialTheme.typography.titleSmall)
+                ExamAttemptResult(grade)
+            }
             term.registered -> Unit
             term.canRegister -> {
                 val shape = RoundedCornerShape(percent = 50)

@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.model.ExamLayout
+import com.kpyruy.takt.core.model.GradeLetter
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.ui.i18n.TaktI18n
@@ -52,6 +53,15 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 private val ExamTileShape = RoundedCornerShape(8.dp)
+
+@Composable
+fun ExamAttemptResult(grade: GradeLetter?) {
+    if (grade == null) {
+        ExamIconLabel(Icons.Outlined.Schedule, t(UiKey.TEXT_AWAITING_GRADE))
+    } else {
+        Text(grade.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    }
+}
 
 @Composable
 fun TeachingWeekBadge(number: Int, layout: ExamLayout, modifier: Modifier = Modifier) {

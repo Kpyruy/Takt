@@ -128,6 +128,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     repository.refreshStudentHubInBackground()
+                    taktApplication.checkUisChanges()
                 }
             }
 

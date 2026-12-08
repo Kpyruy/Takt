@@ -18,7 +18,7 @@ class UisStudyResultsParserTest {
               <tr><td>TEVE1_6B</td><td>PE</td><td>passed</td><td>09/18/2026 (fulfilled: 15.06.2026)</td><td>Teacher</td></tr>
             </table>
         """.trimIndent()
-        val results = UisStudyResultsParser.parse(html)
+        val results = parseResults(html)
         assertEquals(UisStudyResult(GradeLetter.C, LocalDate.of(2026, 5, 11)), results["ANJA2_6B"])
         assertEquals(UisStudyResult(GradeLetter.A, LocalDate.of(2025, 7, 1)), results["MATM2_6B"])
         assertEquals(UisStudyResult(null, LocalDate.of(2026, 6, 15),
@@ -27,7 +27,7 @@ class UisStudyResultsParserTest {
     }
 
     @Test fun retainsBlankRowsAsUnconfirmedResults() {
-        val result = UisStudyResultsParser.parse(resultTable("", ""))["MATM2_6B"]
+        val result = parseResults(resultTable("", ""))["MATM2_6B"]
 
         assertEquals(UisStudyResult(null, null), result)
         assertEquals(UisResultFieldState.ABSENT, result?.gradeState)
@@ -35,7 +35,7 @@ class UisStudyResultsParserTest {
     }
 
     @Test fun rejectsImpossibleFulfilledDateWithoutDiscardingValidGrade() {
-        val result = UisStudyResultsParser.parse(resultTable("good (C)", "fulfilled: 31.02.2026"))["MATM2_6B"]
+        val result = parseResults(resultTable("good (C)", "fulfilled: 31.02.2026"))["MATM2_6B"]
 
         assertEquals(GradeLetter.C, result?.grade)
         assertNull(result?.fulfilledOn)
@@ -44,21 +44,21 @@ class UisStudyResultsParserTest {
     }
 
     @Test fun rejectsInvalidLeapDay() {
-        val result = UisStudyResultsParser.parse(resultTable("failed (FX)", "fulfilled: 29.02.2025"))["MATM2_6B"]
+        val result = parseResults(resultTable("failed (FX)", "fulfilled: 29.02.2025"))["MATM2_6B"]
 
         assertEquals(GradeLetter.FX, result?.grade)
         assertNull(result?.fulfilledOn)
     }
 
     @Test fun rejectsMalformedFulfilledDateInsteadOfAcceptingItsPrefix() {
-        val result = UisStudyResultsParser.parse(resultTable("good (C)", "fulfilled: 11.05.2026unexpected"))["MATM2_6B"]
+        val result = parseResults(resultTable("good (C)", "fulfilled: 11.05.2026unexpected"))["MATM2_6B"]
 
         assertEquals(GradeLetter.C, result?.grade)
         assertNull(result?.fulfilledOn)
     }
 
     @Test fun entryDateAloneDoesNotConfirmFulfilledDate() {
-        val result = UisStudyResultsParser.parse(resultTable("good (C)", "09/18/2026"))["MATM2_6B"]
+        val result = parseResults(resultTable("good (C)", "09/18/2026"))["MATM2_6B"]
 
         assertEquals(UisStudyResult(GradeLetter.C, null), result)
     }
@@ -69,11 +69,11 @@ class UisStudyResultsParserTest {
             <tr><td>MATM2_6B</td><td>failed (FX)</td></tr></table>
         """.trimIndent()
 
-        assertEquals(UisStudyResult(GradeLetter.FX, null), UisStudyResultsParser.parse(html)["MATM2_6B"])
+        assertEquals(UisStudyResult(GradeLetter.FX, null), parseResults(html)["MATM2_6B"])
     }
 
     @Test fun retainsValidDateWhenGradeIsUnrecognized() {
-        val result = UisStudyResultsParser.parse(resultTable("unknown (Z)", "fulfilled: 29.02.2024"))["MATM2_6B"]
+        val result = parseResults(resultTable("unknown (Z)", "fulfilled: 29.02.2024"))["MATM2_6B"]
 
         assertNull(result?.grade)
         assertEquals(LocalDate.of(2024, 2, 29), result?.fulfilledOn)
@@ -86,22 +86,34 @@ class UisStudyResultsParserTest {
             resultTable("good (C)", "")
 
         assertEquals(UisStudyResult(GradeLetter.C, LocalDate.of(2026, 5, 11)),
-            UisStudyResultsParser.parse(html)["MATM2_6B"])
+            parseResults(html)["MATM2_6B"])
+    }
+
+    @Test fun reportRetainsEachObservedResultWithItsOwnDates() {
+        val html = resultTable("failed (FX)", "05/09/2026") +
+            resultTable("good (C)", "05/12/2026 (fulfilled: 11.05.2026)")
+        val report = UisStudyResultsParser.parseReport(html)
+        assertEquals(listOf(
+            UisReportedGrade(GradeLetter.FX, null, LocalDate.of(2026, 5, 9)),
+            UisReportedGrade(GradeLetter.C, LocalDate.of(2026, 5, 11), LocalDate.of(2026, 5, 12)),
+        ), report.reportedGrades["MATM2_6B"])
     }
 
     @Test fun missingCourseRowDoesNotCreateResult() {
-        assertFalse(UisStudyResultsParser.parse(resultTable("excellent (A)", "")).containsKey("POIS_6B"))
+        assertFalse(parseResults(resultTable("excellent (A)", "")).containsKey("POIS_6B"))
     }
 
     @Test(expected = IllegalStateException::class)
     fun missingResultTableIsAnError() {
-        UisStudyResultsParser.parse("<html><body>Temporary unavailable</body></html>")
+        parseResults("<html><body>Temporary unavailable</body></html>")
     }
 
     @Test(expected = IllegalStateException::class)
     fun changedResultHeadingsAreAnError() {
-        UisStudyResultsParser.parse("<table><tr><th>Code</th><th>New result format</th><th>Entered</th></tr></table>")
+        parseResults("<table><tr><th>Code</th><th>New result format</th><th>Entered</th></tr></table>")
     }
+
+    private fun parseResults(html: String) = UisStudyResultsParser.parseReport(html).official
 
     private fun resultTable(grade: String, entered: String) = """
         <table><tr><th>Code</th><th>Result</th><th>Entered</th></tr>

@@ -23,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.data.uis.UisStudyPlan
 import com.kpyruy.takt.core.data.uis.UisStudyResult
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import kotlinx.serialization.json.Json
 
 class UniversityCredentials(val login: String, val password: String) {
     override fun toString() = "UniversityCredentials([redacted])"
@@ -110,6 +112,7 @@ class UniversityAccountRepository(
     val hasAccount = activeState.asStateFlow()
     private val exams = UisExamRepository(preferences, session) { hasAccount.value }
     val examRegistrations = exams.examRegistrations
+    val examAttempts = exams.examAttempts
     val examAccountGeneration = exams.accountGeneration
 
     suspend fun cachedExamTerms(course: Course, courses: List<Course>): List<UisExamTerm> =
@@ -118,7 +121,15 @@ class UniversityAccountRepository(
     suspend fun loadExamTerms(course: Course, refreshDurations: Boolean = false): UisExamTerms = withAccountSession {
         require(course.supportsUisExams())
         ensureExamSession()
-        exams.loadExamTerms(course, examCourses(course), refreshDurations)
+        val courses = examCourses(course)
+        val terms = exams.loadExamTerms(course, courses, refreshDurations)
+        if (refreshDurations) {
+            val periods = exams.examAttempts.value.filter { it.term.findCourse(courses)?.id == course.id }
+                .map { it.term.periodId }.distinct()
+            val studyId = course.id.split(':')[1]
+            for (period in periods) refreshExamGrades(studyId, period)
+        }
+        terms
     }
 
     suspend fun setExamRegistration(course: Course, term: UisExamTerm, register: Boolean): UisExamUpdate = withAccountSession {
@@ -275,6 +286,57 @@ class UniversityAccountRepository(
 
     private var pendingAutoSections: Set<UisSyncSection>? = null
     private val autoMutex = Mutex()
+
+    init {
+        studentScope.launch { withAccountSession { exams.loadHistory() } }
+    }
+
+    /** Monitoring uses the already authenticated session and reads UIS without importing a new plan. */
+    suspend fun checkStudyChanges(onChanged: () -> Unit) = withAccountSession {
+        if (!hasAccount.value || session.state.value != UisResult.CONNECTED) return@withAccountSession
+        val now = System.currentTimeMillis()
+        val checkedAt = preferences.getLong(COURSE_WATCH_CHECKED_AT, 0)
+        if (checkedAt in (now - 15 * 60_000L)..now) return@withAccountSession
+
+        val plan = session.readStudyPlan(includeSlovakNames = false)
+        val report = readWatchedStudyResults(plan.studyId, plan.periodId)
+        try {
+            exams.refreshRegistrations()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A temporarily unavailable exam list does not discard the known attempts or subject check.
+        }
+        var gradesChanged = report != null && exams.recordGrades(plan.studyId, plan.periodId, report.reportedGrades)
+        val olderPeriods = exams.examAttempts.value.asSequence()
+            .filter { it.grade == null && it.term.sourceCourseId.startsWith("uis:${plan.studyId}:") }
+            .map { it.term.periodId }.filter { it != plan.periodId }.distinct()
+        for (period in olderPeriods) {
+            if (refreshExamGrades(plan.studyId, period)) gradesChanged = true
+        }
+        val previous = preferences.getString(COURSE_WATCH, null)?.let {
+            runCatching { Json.decodeFromString<UisCourseWatch>(it) }.getOrNull()
+        }
+        val current = plan.watchSnapshot(report?.official.orEmpty(), previous)
+        withContext(Dispatchers.IO) {
+            check(preferences.edit().putString(COURSE_WATCH, Json.encodeToString(current))
+                .putLong(COURSE_WATCH_CHECKED_AT, now).commit())
+        }
+        if (current.changedSince(previous) || gradesChanged) onChanged()
+    }
+
+    private suspend fun refreshExamGrades(studyId: String, periodId: String): Boolean {
+        val report = readWatchedStudyResults(studyId, periodId) ?: return false
+        return exams.recordGrades(studyId, periodId, report.reportedGrades)
+    }
+
+    private suspend fun readWatchedStudyResults(studyId: String, periodId: String) = try {
+        session.readStudyResults(studyId, periodId)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
     suspend fun setFirstCourseNameChoice(language: CourseNameLanguage) {
         require(language != CourseNameLanguage.FOLLOW_APP)
@@ -456,7 +518,7 @@ class UniversityAccountRepository(
 
     private suspend fun downloadUisPlan(plan: UisStudyPlan, requested: Set<UisSyncSection>): DownloadedUisPlan {
         val sections = if (plan.currentSemester == null) requested - UisSyncSection.PERIODS else requested
-        val results = if (UisSyncSection.PROGRESS in sections) session.readStudyResults(plan.studyId, plan.periodId)
+        val results = if (UisSyncSection.PROGRESS in sections) session.readStudyResults(plan.studyId, plan.periodId).official
             else emptyMap()
         val (period, timetable) = session.readSelectedContext(plan.studyId, plan.periodId,
             calendar = UisSyncSection.PERIODS in sections, timetable = UisSyncSection.TIMETABLE in sections)
@@ -870,7 +932,7 @@ class UniversityAccountRepository(
                 documentsCache.clear()
                 exams.clearFrom(edit).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
                     .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).remove(ACADEMIC_CALENDAR_CHECKED)
-                    .remove(PERSONAL_DAYS_OFF_IMPORTED)
+                    .remove(PERSONAL_DAYS_OFF_IMPORTED).remove(COURSE_WATCH).remove(COURSE_WATCH_CHECKED_AT)
                 UisSyncSection.entries.forEach { edit.remove("uis_auto_last_${it.name}") }
             }
             edit.putString("student_owner_key",studentOwnerKey(cleanLogin))
@@ -918,6 +980,8 @@ class UniversityAccountRepository(
             .remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
             .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).remove(ACADEMIC_CALENDAR_CHECKED).apply {
                 remove(PERSONAL_DAYS_OFF_IMPORTED)
+                remove(COURSE_WATCH)
+                remove(COURSE_WATCH_CHECKED_AT)
                 UisSyncSection.entries.forEach { remove("uis_auto_last_${it.name}") }
             }.commit()) { UiKey.TEXT_COULD_NOT_REMOVE_UIS_CREDENTIALS }
         exams.clearMemory()
@@ -960,6 +1024,8 @@ class UniversityAccountRepository(
         const val AUTO_INVALID_DAY = "uis_auto_invalid_day"
         const val ACADEMIC_CALENDAR_CHECKED = "uis_academic_calendar_checked"
         const val PERSONAL_DAYS_OFF_IMPORTED = "uis_personal_days_off_imported"
+        const val COURSE_WATCH = "uis_course_watch"
+        const val COURSE_WATCH_CHECKED_AT = "uis_course_watch_checked_at"
         const val KEY_ALIAS = "takt_uis_credentials_v1"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val AUTH_SECONDS = 30

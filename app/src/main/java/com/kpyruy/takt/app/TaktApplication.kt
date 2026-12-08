@@ -10,10 +10,15 @@ import com.kpyruy.takt.core.data.GitHubReleaseClient
 import com.kpyruy.takt.core.data.SharedPreferencesAppReleaseStore
 import com.kpyruy.takt.core.data.AndroidReminderNotificationDelivery
 import com.kpyruy.takt.core.data.ReminderCoordinatorOwner
+import com.kpyruy.takt.core.data.uis.UisResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class TaktApplication : Application(), ReminderCoordinatorOwner {
     override val reminderCoordinator get() = dataContainer.reminderCoordinator
@@ -42,8 +47,26 @@ class TaktApplication : Application(), ReminderCoordinatorOwner {
         val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         val releaseClient = GitHubReleaseClient.forPublicReleases()
         appReleaseRepository = AppReleaseRepository(installedVersion, SharedPreferencesAppReleaseStore(this), releaseClient::latest)
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
             dataContainer.documentStore.startAutoSync(this)
+        }
+        scope.launch {
+            val account = dataContainer.universityAccountRepository
+            combine(account.hasAccount, account.session.state) { saved, state -> saved && state == UisResult.CONNECTED }
+                .distinctUntilChanged().collect { UisChangeCheckService.schedule(this@TaktApplication, it) }
+        }
+    }
+
+    suspend fun checkUisChanges() = withContext(Dispatchers.IO) {
+        try {
+            dataContainer.universityAccountRepository.checkStudyChanges {
+                UisChangeCheckService.notifyChanges(this@TaktApplication, dataContainer.settingsRepository.settings.value.language)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A network or session failure is retried by the next regular check.
         }
     }
 }

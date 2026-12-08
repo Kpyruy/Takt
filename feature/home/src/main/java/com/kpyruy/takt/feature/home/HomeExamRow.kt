@@ -27,6 +27,7 @@ import com.kpyruy.takt.core.data.UisExamTerm
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.ui.components.EntityIconTile
+import com.kpyruy.takt.core.ui.components.ExamAttemptResult
 import com.kpyruy.takt.core.ui.components.TaktSurface
 import com.kpyruy.takt.core.ui.components.TaktChoiceMenu
 import com.kpyruy.takt.core.ui.components.TaktChoiceMenuItem
@@ -37,7 +38,8 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun HomeExamRow(term: UisExamTerm, course: Course, onOpenTerms: () -> Unit, onCancel: (() -> Unit)?) {
+internal fun HomeExamRow(term: UisExamTerm, course: Course, onOpenTerms: () -> Unit, onCancel: (() -> Unit)?,
+    awaitingResult: Boolean = false) {
     var menuOpen by remember { mutableStateOf(false) }
     val openTerms = t(UiKey.UIS_EXAM_OPEN_TERMS)
     val locale = TaktI18n.locale
@@ -55,7 +57,8 @@ internal fun HomeExamRow(term: UisExamTerm, course: Course, onOpenTerms: () -> U
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     HomeWorkTitle(course.title, course.code, startInset = 0.dp)
-                    Text(t(UiKey.UIS_EXAM_REGISTERED_DATE), style = MaterialTheme.typography.bodySmall,
+                    if (awaitingResult) ExamAttemptResult(null)
+                    else Text(t(UiKey.UIS_EXAM_REGISTERED_DATE), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {

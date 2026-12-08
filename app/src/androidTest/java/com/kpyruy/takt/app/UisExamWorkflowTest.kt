@@ -1,6 +1,8 @@
 package com.kpyruy.takt.app
 
 import android.content.Context
+import android.app.job.JobScheduler
+import android.app.NotificationManager
 import android.content.ContextWrapper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -8,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -21,21 +24,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.CONFIRMED
+import com.kpyruy.takt.core.data.AndroidReminderPermissions
 import com.kpyruy.takt.core.data.PlanningSnapshot
+import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.CourseStatus
 import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.model.AppSettings
+import com.kpyruy.takt.core.model.AppLanguage
 import com.kpyruy.takt.core.model.GradeItem
 import com.kpyruy.takt.core.model.GradeItemType
+import com.kpyruy.takt.core.model.GradeLetter
 import com.kpyruy.takt.core.model.HomeWorkFilter
 import com.kpyruy.takt.core.model.HomeWorkPeriod
 import com.kpyruy.takt.core.ui.theme.TaktTheme
 import com.kpyruy.takt.feature.home.HomeScreen
+import com.kpyruy.takt.feature.subjects.SubjectDetailScreen
 import java.security.KeyStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -50,6 +59,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
@@ -58,11 +69,42 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
 class UisExamWorkflowTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun androidAcceptsThePeriodicUisCheck() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        try {
+            UisChangeCheckService.schedule(context, enabled = true)
+            val job = scheduler.allPendingJobs.single { it.service.className == UisChangeCheckService::class.java.name }
+            assertTrue(job.isPeriodic)
+            assertEquals(30 * 60_000L, job.intervalMillis)
+        } finally {
+            UisChangeCheckService.schedule(context, enabled = false)
+        }
+    }
+
+    @Test fun androidPostsTheUisUpdateNotification() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue(AndroidReminderPermissions.read(context).notificationsAllowed)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        try {
+            UisChangeCheckService.notifyChanges(context, AppLanguage.ENGLISH)
+            compose.waitUntil(5_000) {
+                manager.activeNotifications.any { it.notification.channelId == "takt_uis_updates_v1" }
+            }
+            val posted = manager.activeNotifications.single { it.notification.channelId == "takt_uis_updates_v1" }
+            assertNotNull(posted.notification.contentIntent)
+        } finally {
+            manager.activeNotifications.filter { it.notification.channelId == "takt_uis_updates_v1" }
+                .forEach { manager.cancel(it.id) }
+        }
+    }
 
     @Test fun todayShowsExamActionsAndOnlySeparatesWaitingWhenOtherWorkIsVisible() {
         Fixture().use { fixture ->
@@ -102,6 +144,75 @@ class UisExamWorkflowTest {
             compose.onNodeWithText("Скасувати реєстрацію").performClick()
             compose.runOnIdle { assertEquals(term.id, cancellation) }
             assertEquals(0, fixture.writes.get())
+        }
+    }
+
+    @Test fun finishedExamSurvivesItsRemovalAndShowsTheGradeWhenUisPublishesIt() {
+        Fixture().use { fixture ->
+            fixture.sittingDate = "12/08/2020"
+            fixture.registered = true
+            fixture.detailsResponse = { duration(60) }
+            val account = fixture.connectedAccount()
+            val data = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TaktApplication).dataContainer
+            val plan = MutableStateFlow<PlanningSnapshot?>(PlanningSnapshot(
+                courses = listOf(course), absences = emptyList(), rules = emptyList(), oneOffEvents = emptyList(),
+                exceptions = emptyList(), tasks = emptyList(), assessments = emptyList(), settings = AppSettings(),
+            ))
+            runBlocking { account.loadExamTerms(course) }
+            fixture.listResponse = { authenticated(sittings(registered = false, offered = false)) }
+            var notifications = 0
+            runBlocking { account.checkStudyChanges { notifications++ } }
+            assertEquals(0, notifications)
+            assertTrue(account.examRegistrations.value.isEmpty())
+            assertEquals("200", account.examAttempts.value.single().term.id)
+
+            val screen = mutableStateOf("home")
+            val planning = plan.value
+            val subjectRepository = object : StudyPlanRepository by data.studyPlanRepository {
+                override fun observeCourse(courseId: String) = flowOf(course)
+            }
+            compose.setContent {
+                TaktTheme {
+                    val attempts = account.examAttempts.collectAsStateWithLifecycle().value
+                    when (screen.value) {
+                        "terms" -> UisExamTermsScreen(course, listOf(course), account, ExamLayout.AGENDA,
+                            authenticateDevice = null, onBack = {}, onOpenUisSettings = {})
+                        "subject" -> SubjectDetailScreen(subjectRepository, data.gradeRepository, data.scheduleRepository,
+                            data.settingsRepository, data.studyContentRepository, data.examRepository, data.documentStore,
+                            courseId = course.id, onBack = {}, initialTab = "exam", planning = planning,
+                            examAttempts = attempts, onOpenExamTerms = { screen.value = "terms" })
+                        else -> HomeScreen(plan, data.studyContentRepository, data.settingsRepository, {}, {},
+                            onOpenCourse = {}, onOpenAssessment = {}, onEventLongClick = {},
+                            examAttempts = attempts, onOpenExamTerms = { screen.value = "terms" })
+                    }
+                }
+            }
+            compose.onNodeWithTag("home-awaiting-heading").assertExists()
+            compose.onNodeWithTag("home-awaiting-divider").assertDoesNotExist()
+            compose.onNodeWithTag("home-exam-200").performScrollTo().performClick()
+            compose.onNodeWithTag("uis-exam-history").assertExists()
+            compose.onNodeWithText("Спроба 1").assertExists()
+            compose.onNodeWithText("Очікую оцінку").assertExists()
+            compose.onNodeWithTag("uis-exam-cancel-200").assertDoesNotExist()
+
+            fixture.result = "good (C)"
+            check(fixture.preferences.edit().remove("uis_course_watch_checked_at").commit())
+            runBlocking {
+                account.checkStudyChanges { notifications++ }
+                account.checkStudyChanges { notifications++ }
+                val reopened = fixture.reopen()
+                assertEquals(GradeLetter.C, withTimeout(5_000) {
+                    reopened.examAttempts.first { it.isNotEmpty() }.single().grade
+                })
+            }
+            assertEquals(1, notifications)
+            assertEquals(0, fixture.writes.get())
+            compose.onNodeWithText("Очікую оцінку").assertDoesNotExist()
+            compose.onNodeWithText("C").assertExists()
+            compose.runOnIdle { screen.value = "home" }
+            compose.onNodeWithTag("home-exam-200").assertDoesNotExist()
+            compose.runOnIdle { screen.value = "subject" }
+            compose.onNodeWithTag("subject-exam-date").assertTextContains("C")
         }
     }
 
@@ -347,8 +458,10 @@ class UisExamWorkflowTest {
         val detailsRequests = AtomicInteger()
         val writes = AtomicInteger()
         @Volatile var registered = false
+        @Volatile var sittingDate = "01/15/2099"
+        @Volatile var result = ""
         @Volatile var detailsResponse: () -> MockResponse = { MockResponse().setResponseCode(503) }
-        @Volatile var listResponse: () -> MockResponse = { authenticated(sittings(registered, offered = !registered)) }
+        @Volatile var listResponse: () -> MockResponse = { authenticated(sittings(registered, offered = !registered, date = sittingDate)) }
         init {
             uis.server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
@@ -363,6 +476,17 @@ class UisExamWorkflowTest {
                         authenticated("")
                     }
                     "$examList?$study;zalozka=1;lang=en" -> listResponse()
+                    "/auth/studijni/studijni_povinnosti.pl?$study;lang=en" -> authenticated("""
+                        <form name="formular"><input name="obdobi" value="34">
+                        <select name="studium"><option value="12" selected>Study</option></select></form>
+                        <table id="tmtab_1"><tr><td colspan="6">1st semester</td></tr>
+                        <tr><td><a href="/auth/katalog/syllabus.pl?predmet=235">XYZ_6B</a></td>
+                        <td>Synthetic UIS course</td><td>exm</td><td>5</td><td>1x</td><td>ENROLLED</td></tr></table>
+                    """.trimIndent())
+                    "/auth/student/pruchod_studiem.pl?$study;vyber=podrobne_vybrane_obdobi;lang=en" -> authenticated("""
+                        <table><tr><th>Code</th><th>Result</th><th>Entered</th></tr>
+                        <tr><td>XYZ_6B</td><td>$result</td><td>12/09/2020 (fulfilled: 08.12.2020)</td></tr></table>
+                    """.trimIndent())
                     "/auth/student/terminy_info.pl?termin=200;$study;lang=en" -> {
                         detailsRequests.incrementAndGet()
                         detailsResponse()
@@ -402,12 +526,12 @@ class UisExamWorkflowTest {
         fun loginPage() = MockResponse().setBody("<form><input name='credential_1'></form>")
         fun duration(minutes: Int) = authenticated("<table><tr><td>Duration of event:</td><td>$minutes minutes</td></tr></table>")
 
-        fun sittings(registered: Boolean, offered: Boolean): String {
+        fun sittings(registered: Boolean, offered: Boolean, date: String = "01/15/2099"): String {
             val action = if (registered) "odhlasit_ihned" else "prihlasit_ihned"
             val label = if (registered) "Unregister from an exam date now" else "Register for an exam date now"
             val row = """
                 <tr><td>XYZ_6B</td><td><a href='/auth/katalog/syllabus.pl?predmet=235'>Course</a></td>
-                <td>01/15/2099 09:00 (Thu)</td><td>T-201</td><td>examination<br>(written and oral)</td><td>${if (registered) 1 else 0}/25</td>
+                <td>$date 09:00</td><td>T-201</td><td>examination<br>(written and oral)</td><td>${if (registered) 1 else 0}/25</td>
                 <td>01/10/2099 08:00<br>01/14/2099 23:00<br>01/14/2099 23:00</td>
                 <td><a href='terminy_info.pl?termin=200;$study'>Details</a></td>
                 <td><a href='$examList?termin=200;$study;$action=1' title='$label'>Action</a></td></tr>

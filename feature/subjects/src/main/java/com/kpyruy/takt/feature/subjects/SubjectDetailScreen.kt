@@ -71,6 +71,7 @@ import com.kpyruy.takt.core.model.CourseNote
 import com.kpyruy.takt.core.model.ExamEligibilityCalculator
 import com.kpyruy.takt.core.model.GradeItem
 import com.kpyruy.takt.core.data.UisExamTerm
+import com.kpyruy.takt.core.data.UisExamAttempt
 import com.kpyruy.takt.core.model.GradeScale
 import com.kpyruy.takt.core.model.StudyTask
 import com.kpyruy.takt.core.ui.components.ScreenHeader
@@ -105,6 +106,7 @@ fun SubjectDetailScreen(
     onOpenUisSettings: () -> Unit = {},
     onOpenDocumentSettings: () -> Unit = onOpenUisSettings,
     registeredExams: List<UisExamTerm> = emptyList(),
+    examAttempts: List<UisExamAttempt> = emptyList(),
     onOpenExamTerms: (() -> Unit)? = null,
     planning: PlanningSnapshot? = null,
 ) {
@@ -178,8 +180,8 @@ fun SubjectDetailScreen(
     val showFinalGrade = examPeriod?.containsExamDate(today) == true
     val inferExamWeight = item.officialGrade == null && item.gradingType != CourseGradingType.PASS_FAIL &&
         (item.gradingType == CourseGradingType.EXAM_LETTER || examInfo?.date != null ||
-            registeredExams.any { it.kind.substringBefore('(').trim().equals("examination", ignoreCase = true) })
-    val tabs = if (item.gradingType != CourseGradingType.PASS_FAIL || registeredExams.isNotEmpty()) {
+            registeredExams.any { it.isExam } || examAttempts.isNotEmpty())
+    val tabs = if (item.gradingType != CourseGradingType.PASS_FAIL || registeredExams.isNotEmpty() || examAttempts.isNotEmpty()) {
         listOf("overview", "tasks", "exam", "notes")
     } else {
         listOf("overview", "tasks", "notes")
@@ -287,6 +289,7 @@ fun SubjectDetailScreen(
                     eligibility = eligibility,
                     examInfo = examInfo,
                     registeredExams = registeredExams,
+                    examAttempts = examAttempts,
                     onOpenExamTerms = onOpenExamTerms,
                     onAdmission = { selectedTab = "tasks" },
                     onSaveExamInfo = { info ->

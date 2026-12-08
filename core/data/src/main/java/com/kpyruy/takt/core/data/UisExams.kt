@@ -1,7 +1,9 @@
 package com.kpyruy.takt.core.data
 
 import com.kpyruy.takt.core.model.Course
+import com.kpyruy.takt.core.model.GradeLetter
 import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.serialization.Serializable
 
 private val roomCodeSuffix = Regex("""\s*\([A-Z0-9]+(?:-[A-Z0-9]+){2,}\)$""")
@@ -29,6 +31,10 @@ data class UisExamTerm internal constructor(
     val end: LocalDateTime? get() = durationMinutes?.let { start.plusMinutes(it.toLong()) }
     val registrationOpens: LocalDateTime? get() = opensAt?.let(LocalDateTime::parse)
     val displayRoom: String? get() = room?.trim()?.replace(roomCodeSuffix, "")?.ifBlank { null }
+    val isExam: Boolean get() = kind.substringBefore('(').trim().equals("examination", ignoreCase = true)
+
+    fun hasEnded(now: LocalDateTime): Boolean =
+        end?.let { now >= it } ?: now.toLocalDate().isAfter(start.toLocalDate())
 
     internal fun sameSittingAs(other: UisExamTerm): Boolean =
         id == other.id && sourceCourseId == other.sourceCourseId && periodId == other.periodId &&
@@ -38,6 +44,15 @@ data class UisExamTerm internal constructor(
         if (durationMinutes != null || cached?.durationMinutes == null) return this
         return if (sameSittingAs(cached) && form == cached.form) copy(durationMinutes = cached.durationMinutes) else this
     }
+}
+
+@Serializable
+data class UisExamAttempt(val term: UisExamTerm, val grade: GradeLetter? = null)
+
+fun uisExamNow(): LocalDateTime = LocalDateTime.now(ZoneId.of("Europe/Bratislava"))
+
+fun List<UisExamAttempt>.attemptNumber(term: UisExamTerm): Int = 1 + count {
+    it.term.periodId == term.periodId && it.term.kind == term.kind && it.term.start < term.start
 }
 
 enum class UisExamRegistrationOutcome { CONFIRMED, TERM_CHANGED, ACTION_UNAVAILABLE, NOT_CONFIRMED }
