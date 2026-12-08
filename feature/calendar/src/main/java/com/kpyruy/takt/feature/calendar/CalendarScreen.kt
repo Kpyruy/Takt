@@ -155,8 +155,20 @@ fun CalendarScreen(
     val examsByDate = remember(planning.examInfos, registeredExams, courses) {
         calendarExams(planning.examInfos, registeredExams, courses).groupBy { it.date }
     }
-    val timetableExamsByDate = remember(examsByDate, courseTitles) {
-        examsByDate.mapValues { (_, exams) -> exams.mapNotNull { it.timetableBlock(courseTitles.getValue(it.courseId)) } }
+    val (timedExams, examsWithoutRange) = remember(examsByDate, courseTitles) {
+        val timed = mutableMapOf<LocalDate, List<ResolvedScheduleEvent>>()
+        val withoutRange = mutableMapOf<LocalDate, List<CalendarExam>>()
+        examsByDate.forEach { (date, exams) ->
+            val blocks = mutableListOf<ResolvedScheduleEvent>()
+            val other = mutableListOf<CalendarExam>()
+            exams.forEach { exam ->
+                val block = exam.timetableBlock(courseTitles.getValue(exam.courseId))
+                if (block == null) other += exam else blocks += block
+            }
+            if (blocks.isNotEmpty()) timed[date] = blocks
+            if (other.isNotEmpty()) withoutRange[date] = other
+        }
+        timed to withoutRange
     }
     val datedExamLinks = remember(examsByDate) {
         examsByDate.values.flatten().mapNotNull { exam -> exam.gradeItemId?.let { it to exam.date } }.toSet()
@@ -192,8 +204,20 @@ fun CalendarScreen(
         }
     }
     fun eventsForDate(date: LocalDate): List<ResolvedScheduleEvent> = eventsByDate[date] ?: resolveEvents(date)
-    fun hasTest(event: ResolvedScheduleEvent): Boolean = event in (lessonsWithTests[event.date]
-        ?: timetable.lessonsWithTests(event.date, eventsForDate(event.date), assessmentsByDate[event.date].orEmpty()))
+    val scheduledEventsByDate = remember(eventsByDate, timedExams) {
+        eventsByDate.mapValues { (date, lessons) ->
+            val exams = timedExams[date].orEmpty()
+            if (exams.isEmpty()) lessons
+            else (lessons + exams).sortedBy { it.startTime }
+        }
+    }
+    fun hasTest(event: ResolvedScheduleEvent): Boolean = !event.isTimetableExam() &&
+        event in (lessonsWithTests[event.date]
+            ?: timetable.lessonsWithTests(event.date, eventsForDate(event.date), assessmentsByDate[event.date].orEmpty()))
+    fun openEvent(event: ResolvedScheduleEvent) {
+        if (event.isTimetableExam()) event.courseId?.let(onOpenExam)
+        else event.courseId?.let(onOpenCourse) ?: onEventLongClick(event)
+    }
 
     fun selectDate(date: LocalDate) {
         selectedDate = date
@@ -284,16 +308,16 @@ fun CalendarScreen(
                         onWeekChange = ::selectDate, onSelect = ::selectDate)
                     SelectedDayAgenda(
                         date = selectedDate,
-                        events = eventsForDate(selectedDate),
+                        events = scheduledEventsByDate[selectedDate].orEmpty(),
                         dayOff = timetable.dayOffOn(selectedDate),
                         deadlines = pendingTasksByDate[selectedDate].orEmpty(),
                         assessments = assessmentsByDate[selectedDate].orEmpty(),
-                        exams = examsByDate[selectedDate].orEmpty(),
+                        examsWithoutRange = examsWithoutRange[selectedDate].orEmpty(),
                         onOpenExam = onOpenExam,
                         courseTitles = courseTitles,
                         today = today,
                         settings = settings,
-                        onEventClick = { event -> event.courseId?.let(onOpenCourse) ?: onEventLongClick(event) },
+                        onEventClick = ::openEvent,
                         onEventLongClick = onEventLongClick,
                         onOpenAssessment = onOpenAssessment,
                         hasTest = ::hasTest,
@@ -312,15 +336,11 @@ fun CalendarScreen(
                         initiallyVisibleDate = selectedDate,
                             dates = dates,
                             clock = clock,
-                            eventsForDate = { date -> eventsForDate(date) + timetableExamsByDate[date].orEmpty() },
+                            eventsForDate = { scheduledEventsByDate[it].orEmpty() },
                             assessmentCountForDate = { date -> pendingTasksByDate[date].orEmpty().size +
-                                assessmentsByDate[date].orEmpty().size + examsByDate[date].orEmpty().size -
-                                timetableExamsByDate[date].orEmpty().size },
-                            hasTest = { event -> !event.isTimetableExam() && hasTest(event) },
-                            onEventClick = { event ->
-                                if (event.isTimetableExam()) event.courseId?.let(onOpenExam)
-                                else event.courseId?.let(onOpenCourse) ?: onEventLongClick(event)
-                            },
+                                assessmentsByDate[date].orEmpty().size + examsWithoutRange[date].orEmpty().size },
+                            hasTest = ::hasTest,
+                            onEventClick = ::openEvent,
                             onEventLongClick = onEventLongClick,
                             dayOffForDate = timetable::dayOffOn,
                             onSelectDate = {
@@ -331,13 +351,14 @@ fun CalendarScreen(
                         WeekLayout.COMPACT_LIST -> WeekCompactList(
                             dates = dates,
                             clock = clock,
-                            eventsForDate = ::eventsForDate,
+                            eventsForDate = { scheduledEventsByDate[it].orEmpty() },
                             workCountForDate = { date -> pendingTasksByDate[date].orEmpty().size +
                                 assessmentsByDate[date].orEmpty().size },
                             hasTest = ::hasTest,
                             dayOffForDate = timetable::dayOffOn,
+                            examCountWithoutRange = { examsWithoutRange[it].orEmpty().size },
                             examContent = { date ->
-                                examsByDate[date].orEmpty().forEach { exam ->
+                                examsWithoutRange[date].orEmpty().forEach { exam ->
                                     CalendarExamStrip(exam, courseTitles.getValue(exam.courseId)) { onOpenExam(exam.courseId) }
                                 }
                             },
@@ -345,7 +366,7 @@ fun CalendarScreen(
                                 selectDate(it)
                                 viewMode = CalendarViewMode.DAY
                             },
-                            onEventClick = { event -> event.courseId?.let(onOpenCourse) ?: onEventLongClick(event) },
+                            onEventClick = ::openEvent,
                             onEventLongClick = onEventLongClick,
                         )
                     }
@@ -393,7 +414,7 @@ fun CalendarScreen(
                         )
                         timetable.dayOffOn(selectedDate)?.let { AcademicDayOffCard(it) }
 
-                        examsByDate[selectedDate].orEmpty().forEach { exam ->
+                        examsWithoutRange[selectedDate].orEmpty().forEach { exam ->
                             CalendarExamStrip(exam, courseTitles.getValue(exam.courseId)) { onOpenExam(exam.courseId) }
                         }
 
@@ -426,12 +447,12 @@ fun CalendarScreen(
                         }
 
                         DayTimelineView(
-                            events = eventsForDate(selectedDate),
+                            events = scheduledEventsByDate[selectedDate].orEmpty(),
                             selectedDate = selectedDate,
                             today = today,
                             cancellationStyle = settings.cancellationStyle,
                             hasTest = ::hasTest,
-                            onEventClick = { event -> event.courseId?.let(onOpenCourse) ?: onEventLongClick(event) },
+                            onEventClick = ::openEvent,
                             onEventLongClick = onEventLongClick,
                         )
                         Spacer(Modifier.height(80.dp))
@@ -450,7 +471,7 @@ private fun SelectedDayAgenda(
     dayOff: AcademicDayOffKind?,
     deadlines: List<com.kpyruy.takt.core.model.StudyTask>,
     assessments: List<GradeItem>,
-    exams: List<CalendarExam>,
+    examsWithoutRange: List<CalendarExam>,
     onOpenExam: (String) -> Unit,
     courseTitles: Map<String, String>,
     today: LocalDate,
@@ -471,7 +492,7 @@ private fun SelectedDayAgenda(
                 CalendarDeadlineStrip(task = task, onCompletedChange = { onDeadlineCompleted(task, it) })
             }
         }
-        exams.forEach { exam ->
+        examsWithoutRange.forEach { exam ->
             CalendarExamStrip(exam, courseTitles.getValue(exam.courseId)) { onOpenExam(exam.courseId) }
         }
         assessments.forEach { item ->
@@ -483,7 +504,7 @@ private fun SelectedDayAgenda(
         }
 
         if (events.isEmpty()) {
-            if (dayOff == null) CalendarEmptyDay(date)
+            if (dayOff == null && examsWithoutRange.isEmpty()) CalendarEmptyDay(date)
         } else {
             DayTimelineView(
                 events = events,

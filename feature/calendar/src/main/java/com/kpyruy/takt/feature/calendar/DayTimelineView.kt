@@ -19,8 +19,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import com.kpyruy.takt.core.ui.components.TaktSurface as Surface
@@ -29,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -96,7 +101,7 @@ fun DayTimelineView(
         }
     }
     val clock = LocalDateTime.of(today, now)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("day-timeline")) {
         // A proportional grid must not let a large title paint over the following event.
         // Dense schedules and increased text sizes use the existing agenda interaction instead.
         val fontScale = LocalDensity.current.fontScale
@@ -212,6 +217,8 @@ private fun TimelineEventBlock(
 ) {
     val subjectColor = taktSubjectColor(event.courseId ?: event.title)
     val accentColor = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else subjectColor
+    val isExam = event.isTimetableExam()
+    val typeLabel = t(if (isExam) UiKey.TEXT_EXAM else event.lessonType.label)
     val cancelled = event.status == ScheduleEventStatus.CANCELLED
     val status = if (event.isAbsent) t(UiKey.TEXT_ABSENT) else when (event.status) {
         ScheduleEventStatus.CANCELLED -> t(UiKey.TEXT_CANCELLED)
@@ -224,7 +231,16 @@ private fun TimelineEventBlock(
     ) TextDecoration.LineThrough else null
 
     Surface(
-        modifier = modifier.alpha(if (dimmed || cancelled || event.isAbsent) 0.6f else 1f).semantics { contentDescription = "${event.title}, ${t(event.lessonType.label)}, ${event.startTime}–${event.endTime}, ${event.room.orEmpty()}, ${status.orEmpty()}${if (hasTest) ", ${t(UiKey.TEXT_TEST)}" else ""}" }.lessonInteraction(onClick, onLongClick),
+        modifier = modifier
+            .alpha(if (dimmed || cancelled || event.isAbsent) 0.6f else 1f)
+            .semantics {
+                contentDescription = listOfNotNull(
+                    event.title, typeLabel, "${event.startTime}–${event.endTime}",
+                    event.room, status, if (hasTest) t(UiKey.TEXT_TEST) else null,
+                ).joinToString(", ")
+            }
+            .then(if (isExam) Modifier.testTag(event.calendarExamTag()).clickable(onClick = onClick)
+                else Modifier.lessonInteraction(onClick, onLongClick)),
         shape = RoundedCornerShape(16.dp),
         color = if (dimmed) MaterialTheme.colorScheme.surfaceContainerLow
             else lerp(MaterialTheme.colorScheme.background, subjectColor, 0.13f),
@@ -249,10 +265,12 @@ private fun TimelineEventBlock(
                 if (hasTest) LessonTestBadge(compact = true)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                LessonTypeIcon(event.lessonType)
+                if (isExam) Icon(Icons.Outlined.School, null, Modifier.size(16.dp))
+                else LessonTypeIcon(event.lessonType)
                 Text(
                     buildString {
-                        if (event.lessonType != LessonType.UNSPECIFIED) append(t(event.lessonType.shortLabel)).append(" · ")
+                        if (isExam) append(typeLabel).append(" · ")
+                        else if (event.lessonType != LessonType.UNSPECIFIED) append(t(event.lessonType.shortLabel)).append(" · ")
                         append(event.startTime.format(timelineTimeFormatter))
                         append("–")
                         append(event.endTime.format(timelineTimeFormatter))

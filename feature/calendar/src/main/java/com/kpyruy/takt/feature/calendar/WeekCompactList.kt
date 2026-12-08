@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.*
 import com.kpyruy.takt.core.ui.components.TaktSurface
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ fun WeekCompactList(
     onSelectDate: (LocalDate) -> Unit,
     onEventClick: (ResolvedScheduleEvent) -> Unit,
     onEventLongClick: (ResolvedScheduleEvent) -> Unit,
+    examCountWithoutRange: (LocalDate) -> Int = { 0 },
     examContent: @Composable (LocalDate) -> Unit = {},
     dayOffForDate: (LocalDate) -> com.kpyruy.takt.core.model.AcademicDayOffKind? = { null },
 ) {
@@ -59,6 +61,8 @@ fun WeekCompactList(
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         dates.forEach { date ->
             val events = eventsForDate(date)
+            val lessonCount = events.count { !it.isTimetableExam() }
+            val examCount = events.size - lessonCount + examCountWithoutRange(date)
             val workCount = workCountForDate(date)
             val dayOff = dayOffForDate(date)
             Column(Modifier.fillMaxWidth().testTag("week-list-day-${date.toEpochDay()}")) {
@@ -71,26 +75,29 @@ fun WeekCompactList(
                     Text(date.format(dayDate), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                examContent(date)
                 dayOff?.let { com.kpyruy.takt.core.ui.components.AcademicDayOffCard(it) }
-                if (dayOff != null && events.isEmpty() && workCount == 0) return@Column
+                if (dayOff != null && events.isEmpty() && examCount == 0 && workCount == 0) return@Column
                 TaktSurface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(bottom = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(com.kpyruy.takt.core.ui.i18n.formatLessonCount(events.size),
-                                Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (workCount > 0) {
-                                Icon(Icons.Outlined.Assignment, null, Modifier.size(15.dp),
-                                    tint = MaterialTheme.colorScheme.tertiary)
-                                Text(com.kpyruy.takt.core.ui.i18n.formatWorkCount(workCount),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.tertiary)
+                        if (lessonCount > 0 || examCount == 0 || workCount > 0) {
+                            Row(Modifier.fillMaxWidth().padding(bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                if (lessonCount > 0 || examCount == 0) {
+                                    Text(com.kpyruy.takt.core.ui.i18n.formatLessonCount(lessonCount),
+                                        Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (workCount > 0) {
+                                    Icon(Icons.Outlined.Assignment, null, Modifier.size(15.dp),
+                                        tint = MaterialTheme.colorScheme.tertiary)
+                                    Text(com.kpyruy.takt.core.ui.i18n.formatWorkCount(workCount),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary)
+                                }
                             }
                         }
-                        if (events.isEmpty() && dayOff == null) {
+                        if (events.isEmpty() && examCount == 0 && dayOff == null) {
                             Text(t(UiKey.TEXT_NO_CLASSES), Modifier.padding(vertical = 8.dp),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -101,6 +108,7 @@ fun WeekCompactList(
                                 onClick = { onEventClick(event) },
                                 onLongClick = { onEventLongClick(event) })
                         }
+                        examContent(date)
                     }
                 }
             }
@@ -117,6 +125,7 @@ private fun WeekLessonRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    val isExam = event.isTimetableExam()
     val subjectColor = taktSubjectColor(event.courseId ?: event.title)
     val muted = event.isVisuallyMuted(clock)
     val accentColor = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else subjectColor
@@ -126,9 +135,9 @@ private fun WeekLessonRow(
         event.status == ScheduleEventStatus.MOVED -> t(UiKey.TEXT_RESCHEDULED)
         else -> null
     }
-    Row(Modifier.fillMaxWidth().testTag("week-lesson-${event.id}")
+    Row(Modifier.fillMaxWidth().testTag(if (isExam) event.calendarExamTag() else "week-lesson-${event.id}")
         .alpha(if (muted) 0.6f else 1f)
-        .lessonInteraction(onClick, onLongClick)
+        .then(if (isExam) Modifier.clickable(onClick = onClick) else Modifier.lessonInteraction(onClick, onLongClick))
         .calendarEventAccent(accentColor, startOffset = 55.dp)
         .padding(vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -145,12 +154,14 @@ private fun WeekLessonRow(
             }
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (event.lessonType == LessonType.UNSPECIFIED) {
+                if (isExam) Icon(Icons.Outlined.School, null, Modifier.size(16.dp))
+                else if (event.lessonType == LessonType.UNSPECIFIED) {
                     Icon(Icons.Outlined.Event, t(UiKey.TEXT_EVENT), Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else LessonTypeIcon(event.lessonType)
                 Text(buildList {
-                    event.lessonType.takeUnless { it == LessonType.UNSPECIFIED }?.let { add(t(it.label)) }
+                    if (isExam) add(t(UiKey.TEXT_EXAM))
+                    else event.lessonType.takeUnless { it == LessonType.UNSPECIFIED }?.let { add(t(it.label)) }
                     event.room?.takeIf { it.isNotBlank() }?.let(::add)
                     add(t(uiMessage(UiKey.FORMAT_BY_VALUE, event.endTime.format(time))))
                 }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
