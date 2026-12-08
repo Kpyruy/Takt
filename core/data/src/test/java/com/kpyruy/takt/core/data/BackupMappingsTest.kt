@@ -8,16 +8,27 @@ import com.kpyruy.takt.core.database.StudyTaskEntity
 import com.kpyruy.takt.core.data.uis.parseUisStudySemester
 import com.kpyruy.takt.core.model.AppSettings
 import org.junit.Assert.assertEquals
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 
 class BackupMappingsTest {
-    @Test fun freshRestoreKeepsTheAisFormulaResultAlongsideTheManualSelection() {
+    @Test fun freshRestoreKeepsTheUisFormulaResultAlongsideTheManualSelection() {
         val semester = parseUisStudySemester("[term 5, year 2]")
-        val raw = BackupPayloadCodec.encode(BackupPayload(aisCurrentSemester = semester,
+        val raw = BackupPayloadCodec.encode(BackupPayload(uisCurrentSemester = semester,
             settings = BackupSettings(currentSemester = 5)))
         val restored = BackupPayloadCodec.decode(raw).restoredSettings(AppSettings(), wallpaper = null)
         assertEquals(5, restored.currentSemester)
         assertEquals(3, restored.effectiveCurrentSemester(emptyList()))
+    }
+
+    @Test fun uisSemesterKeepsItsBackupFieldAcrossAppVersions() {
+        val backup = BackupPayloadCodec.decode("""{"version":12,"courses":[],"aisCurrentSemester":3}""")
+
+        assertEquals(3, backup.uisCurrentSemester)
+        val exported = Json.parseToJsonElement(BackupPayloadCodec.encode(backup)).jsonObject
+        assertEquals("3", exported.getValue("aisCurrentSemester").jsonPrimitive.content)
     }
 
     @Test fun homeWorkFilterAndSemesterPeriodsSurviveBackupMapping() {

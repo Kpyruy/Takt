@@ -84,7 +84,7 @@ internal fun GlobalAddContent(
 
 
 @Composable
-private fun AddActionRow(actions: List<CreateItemType>, aisAccount: Boolean, onCreate: (CreateItemType) -> Unit) {
+private fun AddActionRow(actions: List<CreateItemType>, uisAccount: Boolean, onCreate: (CreateItemType) -> Unit) {
     val haptics = rememberTaktHaptics()
     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         actions.forEach { type ->
@@ -108,7 +108,7 @@ private fun AddActionRow(actions: List<CreateItemType>, aisAccount: Boolean, onC
                         CreateItemType.CLASS -> UiKey.ADD_HINT_CLASS
                         CreateItemType.TASK -> UiKey.ADD_HINT_TASK
                         CreateItemType.TEST -> UiKey.ADD_HINT_TEST
-                        CreateItemType.EXAM -> if (aisAccount) UiKey.ADD_HINT_AIS_EXAM else UiKey.ADD_HINT_EXAM
+                        CreateItemType.EXAM -> if (uisAccount) UiKey.ADD_HINT_UIS_EXAM else UiKey.ADD_HINT_EXAM
                         CreateItemType.NOTE -> UiKey.ADD_HINT_NOTE
                         CreateItemType.EVENT -> UiKey.ADD_HINT_EVENT
                         CreateItemType.REMINDER -> UiKey.ADD_HINT_REMINDER

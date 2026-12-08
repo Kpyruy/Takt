@@ -16,7 +16,7 @@ object UiKey {
     const val ADD_HINT_TASK = "add.hint_task"
     const val ADD_HINT_TEST = "add.hint_test"
     const val ADD_HINT_EXAM = "add.hint_exam"
-    const val ADD_HINT_AIS_EXAM = "add.hint_ais_exam"
+    const val ADD_HINT_UIS_EXAM = "add.hint_uis_exam"
     const val ADD_HINT_NOTE = "add.hint_note"
     const val ADD_HINT_EVENT = "add.hint_event"
     const val ADD_HINT_REMINDER = "add.hint_reminder"

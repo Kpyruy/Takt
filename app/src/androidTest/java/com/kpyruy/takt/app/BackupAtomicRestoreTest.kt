@@ -166,7 +166,7 @@ class BackupAtomicRestoreTest {
             val backup = RoomBackupRepository(db, settings, teachingStore = teaching, journal = journal)
             backup.importJson(BackupPayloadCodec.encode(payload("old")))
             val before = backup.exportJson()
-            val incoming = payload("new").copy(settings = BackupSettings(language = "SLOVAK"), aisCurrentSemester = 3)
+            val incoming = payload("new").copy(settings = BackupSettings(language = "SLOVAK"), uisCurrentSemester = 3)
             val selection = prepareBackupRestoreReview(before, BackupPayloadCodec.encode(incoming))
                 .select(setOf(BackupSection.LANGUAGE))
             backup.importSelection(selection)

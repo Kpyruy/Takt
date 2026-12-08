@@ -1,5 +1,6 @@
 package com.kpyruy.takt.core.data
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -26,7 +27,7 @@ data class BackupPayload(
     val studentHub: BackupStudentHub? = null,
     val courseDocuments: List<BackupDocumentCourse>? = null,
     val settings: BackupSettings = BackupSettings(),
-    val aisCurrentSemester: Int? = null,
+    @SerialName("aisCurrentSemester") val uisCurrentSemester: Int? = null,
 ) {
     companion object {
         const val CURRENT_VERSION = 12

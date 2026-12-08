@@ -96,7 +96,7 @@ fun StudiesScreen(
             scope.launch { repository.setIcon(course.id, key) }; iconCourseId = null
         }, onDismiss = { iconCourseId = null })
     }
-    if (selectingSemester && !hasAccount && settings.aisCurrentSemester == null) CurrentSemesterSheet(
+    if (selectingSemester && !hasAccount && settings.effectiveUisSemester == null) CurrentSemesterSheet(
         semesters = courses.groupBy { it.semester }.mapValues { (_, value) -> value.count { it.status == CourseStatus.ENROLLED } },
         currentSemester = settings.effectiveCurrentSemester(courses), manualSemester = settings.currentSemester,
         onSelect = { selected -> scope.launch { settingsRepository.setCurrentSemester(selected); selectingSemester = false } },
@@ -195,7 +195,7 @@ fun StudiesContent(
                 item(key = "tabs-and-credits") {
                     StudiesTabsAndCredits(tab, { tab = it }) {
                         CreditCard(study, courses, currentSemester,
-                            onChooseSemester.takeUnless { archived || uisManaged || studySettings.aisCurrentSemester != null })
+                            onChooseSemester.takeUnless { archived || uisManaged || studySettings.effectiveUisSemester != null })
                     }
                 }
                 if (archived) item { StudyPane { Text(t(UiKey.STUDIES_ARCHIVE_NOTE), style = MaterialTheme.typography.bodySmall); snapshot?.currentStudyId?.let { id -> TextButton(onClick = { onSelectStudy(id) }, modifier = Modifier.testTag("studies-return-current")) { Text(t(UiKey.STUDIES_RETURN_CURRENT)) } } } }

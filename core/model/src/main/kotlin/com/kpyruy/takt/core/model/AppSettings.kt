@@ -123,7 +123,7 @@ data class AppSettings(
     val cachedStudySemester: Int? = null,
     val examLayout: ExamLayout = ExamLayout.AGENDA,
 ) {
-    val aisCurrentSemester: Int? get() = uisCurrentSemester ?: cachedStudySemester
+    val effectiveUisSemester: Int? get() = uisCurrentSemester ?: cachedStudySemester
     val selectedCustomTheme: CustomColorTheme?
         get() = customThemes.firstOrNull { it.id == selectedCustomThemeId }?.normalizedOrNull()
 
@@ -154,12 +154,12 @@ data class AppSettings(
         return localized?.takeIf { it.isNotBlank() } ?: study.title
     }
     fun effectiveCurrentSemester(courses: List<Course>, date: LocalDate = LocalDate.now()): Int? {
-        aisCurrentSemester?.let { return it }
+        effectiveUisSemester?.let { return it }
         val configured = semesterPeriods.entries.singleOrNull { (_, period) ->
             period.containsStudyDate(date) || period.containsExamDate(date)
         }?.key
         val manual = currentSemester?.takeIf { selected -> courses.any { it.semester == selected } }
-        // A course's place in the AIS plan does not identify the student's current semester.
+        // A course's place in the UIS plan does not identify the student's current semester.
         if (courses.any { it.id.startsWith("uis:") }) return configured ?: manual
         return manual ?: configured ?: courses.filter { it.status == CourseStatus.ENROLLED }.maxOfOrNull { it.semester }
             ?: courses.filter { it.status != CourseStatus.FULFILLED && it.status != CourseStatus.NOT_NEEDED }

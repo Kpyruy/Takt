@@ -263,7 +263,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
             })
             UisExamParser.actionRefusal(response.html)
         } catch (failure: Exception) {
-            // AIS may have received the request. Read it back before reporting the result.
+            // UIS may have received the request. Read it back before reporting the result.
             if (failure !is IOException && failure !is HttpFailure && failure !is ProtocolFailure) throw failure
             null
         }

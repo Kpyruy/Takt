@@ -75,7 +75,7 @@ class RoomBackupRepository(
                 teaching = teachingStore?.snapshot?.value?.forCourses(courses.map { it.code }),
                 settings = settings.toBackup().copy(wallpaperRecorded = wallpaperStore != null &&
                     (settings.customWallpaper == null || photo != null), wallpaper = photo),
-                aisCurrentSemester = settings.uisCurrentSemester,
+                uisCurrentSemester = settings.uisCurrentSemester,
             )
         }
     }

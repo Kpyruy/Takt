@@ -69,7 +69,7 @@ data class UisExamUpdate(
 
 fun Course.supportsUisExams(): Boolean = isCanonicalUisCourseId(id)
 
-/** AIS can use a different syllabus ID for the same course in its exam list and study plan. */
+/** UIS can use a different syllabus ID for the same course in its exam list and study plan. */
 fun UisExamTerm.findCourse(courses: List<Course>): Course? {
     val study = sourceCourseId.substringBeforeLast(':')
     val matches = courses.filter { course ->
