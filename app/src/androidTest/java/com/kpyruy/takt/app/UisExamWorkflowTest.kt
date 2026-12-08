@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -109,7 +110,7 @@ class UisExamWorkflowTest {
             val account = fixture.connectedAccount()
             compose.setContent {
                 TaktTheme {
-                    UisExamTermsScreen(course, listOf(course), account, ExamLayout.DATE_TILES,
+                    UisExamTermsScreen(course, listOf(course), account, ExamLayout.AGENDA,
                         authenticateDevice = null, onBack = {}, onOpenUisSettings = {})
                 }
             }
@@ -118,6 +119,14 @@ class UisExamWorkflowTest {
             compose.waitUntil(5_000) {
                 compose.onAllNodes(hasTestTag(cancel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }
+            val places = compose.onNodeWithText("1/25").assertExists().getUnclippedBoundsInRoot()
+            val term = compose.onNodeWithTag("uis-exam-term-200").getUnclippedBoundsInRoot()
+            assertTrue(kotlin.math.abs((term.right - places.right - 16.dp).value) <= 1f)
+            val metadata = compose.onNodeWithTag("exam-agenda-metadata").getUnclippedBoundsInRoot()
+            val registered = compose.onNodeWithTag("exam-registration-status").getUnclippedBoundsInRoot()
+            val cancelBounds = compose.onNodeWithTag(cancel).getUnclippedBoundsInRoot()
+            assertTrue(kotlin.math.abs((registered.right - metadata.right).value) <= 1f)
+            assertTrue(registered.right < cancelBounds.left)
             compose.onNodeWithTag(cancel).performClick()
             compose.onNodeWithTag("uis-exam-cancel-confirmation").assertExists()
             assertEquals(0, fixture.writes.get())
@@ -134,7 +143,10 @@ class UisExamWorkflowTest {
             val registerButton = compose.onNodeWithTag(register)
             val card = compose.onNodeWithTag("uis-exam-term-200").getUnclippedBoundsInRoot()
             val button = registerButton.getUnclippedBoundsInRoot()
-            assertTrue((card.right - card.left) - (button.right - button.left) > 48.dp)
+            assertTrue(kotlin.math.abs((button.left - metadata.left).value) <= 1f)
+            assertTrue(kotlin.math.abs((card.right - button.right - 16.dp).value) <= 1f)
+            registerButton.assertTouchHeightIsEqualTo(48.dp)
+            compose.onNodeWithText("0/25").assertExists()
             registerButton.performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodes(hasTestTag(cancel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -385,7 +397,7 @@ class UisExamWorkflowTest {
             val label = if (registered) "Unregister from an exam date now" else "Register for an exam date now"
             val row = """
                 <tr><td>XYZ_6B</td><td><a href='/auth/katalog/syllabus.pl?predmet=235'>Course</a></td>
-                <td>01/15/2099 09:00 (Thu)</td><td>T-201</td><td>examination<br>(written)</td><td>1/25</td>
+                <td>01/15/2099 09:00 (Thu)</td><td>T-201</td><td>examination<br>(written and oral)</td><td>${if (registered) 1 else 0}/25</td>
                 <td>01/10/2099 08:00<br>01/14/2099 23:00<br>01/14/2099 23:00</td>
                 <td><a href='terminy_info.pl?termin=200;$study'>Details</a></td>
                 <td><a href='$examList?termin=200;$study;$action=1' title='$label'>Action</a></td></tr>

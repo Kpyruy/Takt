@@ -341,6 +341,7 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.UIS_EXAM_OPEN_TERMS to LocalizedText("Open exam dates", "Відкрити терміни", "Otvoriť termíny"),
     UiKey.UIS_EXAM_REGISTERED to LocalizedText("Registered in AIS", "Зареєстровано в AIS", "Prihlásené v AIS"),
     UiKey.UIS_EXAM_REGISTERED_DATE to LocalizedText("Registered exam", "Зареєстрований іспит", "Prihlásená skúška"),
+    UiKey.UIS_EXAM_REGISTERED_PLACES to LocalizedText("Registered places", "Зайняті місця", "Obsadené miesta"),
     UiKey.FORMAT_OUT_OF_VALUE_EXAM_WEIGHT to LocalizedText("Exam needs __ARG0__ out of __ARG1__", "На іспиті потрібно __ARG0__ із __ARG1__", "Na skúške treba __ARG0__ z __ARG1__"),
     UiKey.FORMAT_EXAM_WEIGHT to LocalizedText("Exam counts for __ARG0__", "Вага іспиту — __ARG0__", "Skúška tvorí __ARG0__"),
     UiKey.FORMAT_GRADE_THRESHOLD to LocalizedText("From __ARG0__%", "Від __ARG0__%", "Od __ARG0__%"),

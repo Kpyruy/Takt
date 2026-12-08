@@ -6,18 +6,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Schedule
@@ -34,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -100,6 +105,7 @@ fun ExamDateCard(
     modifier: Modifier = Modifier,
     registered: Boolean = false,
     registrationAction: (@Composable () -> Unit)? = null,
+    places: String? = null,
     footer: @Composable () -> Unit = {},
 ) {
     val tiles = layout == ExamLayout.DATE_TILES
@@ -129,44 +135,72 @@ fun ExamDateCard(
                     else it.format(DateTimeFormatter.ofPattern("d MMM HH:mm", TaktI18n.locale))
                 }
                 val unknown = t(UiKey.UIS_EXAM_END_UNKNOWN)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Schedule, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("${start.format(time)}–${endText ?: "…"}",
-                        modifier = if (endText == null) Modifier.semantics { stateDescription = unknown } else Modifier,
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Schedule, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text("${start.format(time)}–${endText ?: "…"}",
+                            modifier = if (endText == null) Modifier.semantics { stateDescription = unknown } else Modifier,
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    places?.let {
+                        ExamIconLabel(Icons.Outlined.Groups, it, iconDescription = t(UiKey.UIS_EXAM_REGISTERED_PLACES))
+                    }
                 }
                 if (tiles) {
                     room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
                     form?.let { ExamIconLabel(Icons.Outlined.Edit, it) }
                     if (registered && registrationAction == null) ExamRegistrationStatus(registered = true, compact = true)
                 } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
-                        form?.let { ExamIconLabel(Icons.Outlined.Edit, it) }
+                    val metadata: @Composable () -> Unit = {
+                        FlowRow(Modifier.testTag("exam-agenda-metadata"),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
+                            form?.let { ExamIconLabel(Icons.Outlined.Edit, it) }
+                        }
+                    }
+                    if (registered) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Bottom) {
+                            Column(Modifier.weight(1f, fill = false).width(IntrinsicSize.Max),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                metadata()
+                                Box(Modifier.fillMaxWidth().heightIn(min = if (registrationAction == null) 0.dp else 48.dp),
+                                    contentAlignment = Alignment.CenterStart) {
+                                    ExamRegistrationStatus(registered = true, compact = true, modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                            registrationAction?.invoke()
+                        }
+                    } else {
+                        metadata()
                     }
                 }
             }
         }
-        if (registered && registrationAction != null) {
+        if (tiles && registered && registrationAction != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Box(Modifier.weight(1f, fill = false)) { ExamRegistrationStatus(registered = true, compact = true) }
                 registrationAction()
             }
-        } else if (registered && !tiles) ExamRegistrationStatus(registered = true)
+        }
         footer()
     }
 }
 
 @Composable
-fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, compact: Boolean = false) {
+fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, compact: Boolean = false,
+    modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val green = Color(0xFF38A985)
     val background = if (registered) lerp(colors.surfaceVariant, green, .22f) else colors.surfaceVariant
     val shape = MaterialTheme.shapes.small
     val textColor = if (registered) readableAccentColor(green, background) else colors.onSurfaceVariant
-    val modifier = if (compact) Modifier.border(1.dp, textColor, shape) else Modifier.fillMaxWidth()
-    GlassSurface(modifier, shape = shape, tint = background) {
+    val style = if (compact) Modifier.border(1.dp, textColor, shape) else Modifier.fillMaxWidth()
+    GlassSurface(modifier.then(style).testTag("exam-registration-status"), shape = shape, tint = background) {
         Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             val label = t(if (registered) UiKey.UIS_EXAM_REGISTERED else UiKey.UIS_EXAM_REGISTER)
             ExamIconLabel(
@@ -181,9 +215,11 @@ fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, compact:
 @Composable
 private fun ExamIconLabel(
     icon: ImageVector, text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconDescription: String? = null,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(16.dp), tint = color)
+    Row(Modifier.semantics(mergeDescendants = iconDescription != null) {},
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, iconDescription, Modifier.size(16.dp), tint = color)
         Text(text, style = MaterialTheme.typography.bodySmall, color = color)
     }
 }

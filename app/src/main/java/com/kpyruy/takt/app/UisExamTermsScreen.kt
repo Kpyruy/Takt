@@ -2,11 +2,9 @@ package com.kpyruy.takt.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -201,17 +199,20 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
         }
     } else null
     ExamDateCard(term.start, term.end, term.displayRoom, label, layout,
-        Modifier.testTag("uis-exam-term-${term.id}"), registered = term.registered, registrationAction = cancelAction) {
+        Modifier.testTag("uis-exam-term-${term.id}"), registered = term.registered, registrationAction = cancelAction,
+        places = term.places) {
         when {
             term.registered -> Unit
-            term.canRegister -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            term.canRegister -> {
                 val shape = RoundedCornerShape(percent = 50)
                 TextButton(onClick = onAction, enabled = enabled, shape = shape,
-                    modifier = Modifier.testTag("uis-exam-register-${term.id}").glassSurface(shape),
-                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 6.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(t(UiKey.UIS_EXAM_REGISTER))
+                    modifier = Modifier.fillMaxWidth().testTag("uis-exam-register-${term.id}"),
+                    contentPadding = PaddingValues(0.dp)) {
+                    Row(Modifier.fillMaxWidth().glassSurface(shape).padding(horizontal = 13.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp))
+                        Text(t(UiKey.UIS_EXAM_REGISTER))
+                    }
                 }
             }
             else -> {
