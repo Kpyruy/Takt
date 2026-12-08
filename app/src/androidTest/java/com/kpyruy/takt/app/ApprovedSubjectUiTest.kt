@@ -99,6 +99,31 @@ class ApprovedSubjectUiTest {
         compose.onNodeWithText("Доступно на екзамені").assertExists()
         compose.onNodeWithText("Як досягти оцінки").assertDoesNotExist()
     }
+
+    @Test fun overviewStartsAtFullPotentialWithNoPointBearingWork() {
+        val data = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TaktApplication).dataContainer
+        val courseId = runBlocking { data.studyPlanRepository.addCourse("No points", "EMPTYPTS", 1, 1) }
+        try {
+            compose.setContent {
+                TaktTheme {
+                    SubjectDetailScreen(data.studyPlanRepository, data.gradeRepository, data.scheduleRepository,
+                        data.settingsRepository, data.studyContentRepository, data.examRepository, data.documentStore,
+                        courseId = courseId, onBack = {})
+                }
+            }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("0/0").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("100%").assertIsDisplayed()
+            runBlocking {
+                data.gradeRepository.upsertItem(GradeItem("scored-loss", courseId, "Scored work", GradeItemType.TEST,
+                    7.0, 10.0, completed = true))
+            }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("70%").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("7/10").assertIsDisplayed()
+        } finally {
+            runBlocking { data.database.courseDao().deleteById(courseId) }
+        }
+    }
+
     private fun showSubject(tab: String, failedWork: Boolean) {
         val data = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TaktApplication).dataContainer
         data.database.clearAllTables()
