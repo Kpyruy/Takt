@@ -79,8 +79,8 @@ android {
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("dev")) { variant ->
     variant.outputs.forEach { output ->
-        output.versionName.set("0.5.0+dev")
-        output.versionCode.set(22)
+        output.versionName.set("0.6.0+dev")
+        output.versionCode.set(23)
     }
 }
 
