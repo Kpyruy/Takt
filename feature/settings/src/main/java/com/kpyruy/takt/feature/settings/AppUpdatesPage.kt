@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
@@ -27,14 +28,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import com.kpyruy.takt.core.ui.components.TaktPrimaryButton as Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import com.kpyruy.takt.core.ui.components.TaktIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,6 +67,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AppUpdatesPage(repository: AppReleaseRepository, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
@@ -83,10 +87,28 @@ internal fun AppUpdatesPage(repository: AppReleaseRepository, onBack: () -> Unit
             TaktIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t(UiKey.ACTION_BACK), onBack)
         })
         SectionCard {
-            UpdateVersionRow(Icons.Outlined.School, t(UiKey.TEXT_INSTALLED_VERSION), "Takt " + state.installedVersion.ifBlank { t(UiKey.TEXT_UNKNOWN) })
-            if (notesVersion != null) {
-                TextButton(onClick = { showWhatsNew = true },
-                    modifier = Modifier.testTag("settings-whats-new")) { Text(t(UiKey.WHATS_NEW_TITLE)) }
+            UpdateVersionRow(
+                Icons.Outlined.School,
+                t(UiKey.TEXT_INSTALLED_VERSION),
+                "Takt " + state.installedVersion.ifBlank { t(UiKey.TEXT_UNKNOWN) },
+            ) {
+                if (notesVersion != null) {
+                    val title = t(UiKey.WHATS_NEW_TITLE)
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberRichTooltipPositionProvider(),
+                        tooltip = {
+                            GlassSurface {
+                                Text(title, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                        },
+                        state = rememberTooltipState(),
+                        focusable = false,
+                    ) {
+                        TaktIconButton(Icons.Outlined.NewReleases, title, { showWhatsNew = true },
+                            modifier = Modifier.testTag("settings-whats-new"))
+                    }
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
             UpdateVersionRow(Icons.Outlined.CloudDownload, t(UiKey.TEXT_LATEST_GITHUB_RELEASE), state.latest?.tag ?: t(UiKey.TEXT_NOT_CHECKED_YET))
@@ -173,7 +195,12 @@ private fun AppReleaseError.message(): String = when (this) {
 }
 
 @Composable
-private fun UpdateVersionRow(icon: ImageVector, label: String, value: String) {
+private fun UpdateVersionRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    trailing: @Composable () -> Unit = {},
+) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         GlassSurface(Modifier.size(46.dp), tint = MaterialTheme.colorScheme.primaryContainer) {
@@ -185,5 +212,6 @@ private fun UpdateVersionRow(icon: ImageVector, label: String, value: String) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.titleLarge)
         }
+        trailing()
     }
 }
