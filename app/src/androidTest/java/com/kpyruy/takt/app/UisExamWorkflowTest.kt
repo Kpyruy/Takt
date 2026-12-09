@@ -29,6 +29,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.CONFIRMED
 import com.kpyruy.takt.core.data.AndroidReminderPermissions
 import com.kpyruy.takt.core.data.PlanningSnapshot
+import com.kpyruy.takt.core.data.UisAutoExamPlan
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.data.uis.UisResult
@@ -175,6 +176,38 @@ class UisExamWorkflowTest {
             assertEquals(30 * 60_000L, job.intervalMillis)
         } finally {
             UisChangeCheckService.schedule(context, enabled = false)
+        }
+    }
+
+    @Test fun androidKeepsOnePersistentAutoExamCheckForTheEarliestPlan() {
+        Fixture().use { fixture ->
+            val term = runBlocking { fixture.connectedAccount().loadExamTerms(course).terms.single() }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val context = instrumentation.targetContext
+            val scheduler = context.getSystemService(JobScheduler::class.java)
+            val later = UisAutoExamPlan(course.id, term, System.currentTimeMillis() + 120_000L)
+            val sooner = later.copy(courseId = "other", nextCheckMillis = later.nextCheckMillis - 60_000L)
+            fun job() = scheduler.allPendingJobs.single { it.service.className == UisAutoExamJob::class.java.name }
+            fun schedule(vararg plans: UisAutoExamPlan) = instrumentation.runOnMainSync {
+                UisAutoExamJob.rearm(context, plans.toList())
+            }
+            try {
+                schedule(later)
+                val initial = job()
+                assertTrue(initial.isPersisted)
+                assertFalse(initial.isPeriodic)
+                assertNotNull(initial.requiredNetwork)
+                assertTrue(initial.minLatencyMillis in 110_000L..120_000L)
+                schedule(later, sooner)
+                val rearmed = job()
+                assertEquals(initial.id, rearmed.id)
+                assertTrue(rearmed.minLatencyMillis in 50_000L..60_000L)
+                schedule(sooner, later)
+                assertEquals(rearmed, job())
+            } finally {
+                schedule()
+            }
+            assertTrue(scheduler.allPendingJobs.none { it.service.className == UisAutoExamJob::class.java.name })
         }
     }
 

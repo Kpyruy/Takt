@@ -56,8 +56,8 @@ class TaktApplication : Application(), ReminderCoordinatorOwner {
             combine(account.hasAccount, account.session.state) { saved, state -> saved && state == UisResult.CONNECTED }
                 .distinctUntilChanged().collect { UisChangeCheckService.schedule(this@TaktApplication, it) }
         }
-        scope.launch {
-            dataContainer.universityAccountRepository.autoExamPlans.collect { UisAutoExamAlarm.rearm(this@TaktApplication, it) }
+        scope.launch(Dispatchers.Main) {
+            dataContainer.universityAccountRepository.autoExamPlans.collect { UisAutoExamJob.rearm(this@TaktApplication, it) }
         }
         scope.launch {
             dataContainer.universityAccountRepository.session.state.collect {
