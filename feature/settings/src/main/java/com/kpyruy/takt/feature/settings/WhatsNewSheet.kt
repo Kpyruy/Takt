@@ -1,5 +1,6 @@
 package com.kpyruy.takt.feature.settings
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.ui.components.TaktFullSheet
 import com.kpyruy.takt.core.ui.components.TaktPrimaryButton
 import com.kpyruy.takt.core.ui.i18n.t
+import com.kpyruy.takt.core.ui.motion.TaktMotion
 import kotlinx.coroutines.launch
 
 private enum class WhatsNewPage(val title: String, val detail: String) {
@@ -74,7 +76,10 @@ fun WhatsNewSheet(version: String, onDismiss: () -> Unit) {
                 Text("Takt $version", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            HorizontalPager(pager, Modifier.fillMaxWidth().testTag("whats-new-pages"), verticalAlignment = Alignment.Top) { index ->
+            HorizontalPager(
+                pager, Modifier.fillMaxWidth().animateContentSize(TaktMotion.content()).testTag("whats-new-pages"),
+                verticalAlignment = Alignment.Top,
+            ) { index ->
                 val page = pages[index]
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     WhatsNewVisual(page)
