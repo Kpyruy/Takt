@@ -260,7 +260,6 @@ object UiKey {
     const val WHATS_NEW_SAMPLE_MATH = "whats_new.sample_math"
     const val WHATS_NEW_SAMPLE_PHYSICS = "whats_new.sample_physics"
     const val WHATS_NEW_SAMPLE_TASK = "whats_new.sample_task"
-    const val WHATS_NEW_GRADE_ACTION = "whats_new.grade_action"
     const val TEXT_EVEN_THE_MAXIMUM_POINTS_ARE_INSUFFICIENT = "text.even_the_maximum_points_are_insufficient"
     const val TEXT_OVERDUE = "text.overdue"
     const val TEXT_ADD_LINK = "text.add_link"

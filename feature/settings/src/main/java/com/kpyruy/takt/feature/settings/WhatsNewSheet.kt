@@ -1,6 +1,5 @@
 package com.kpyruy.takt.feature.settings
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -21,19 +19,19 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -69,6 +67,8 @@ fun WhatsNewSheet(version: String, onDismiss: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Outlined.NewReleases, contentDescription = null, modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.primary)
                 Text(t(UiKey.WHATS_NEW_TITLE), modifier = Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall)
                 Text("Takt $version", style = MaterialTheme.typography.labelSmall,
@@ -122,18 +122,16 @@ fun WhatsNewSheet(version: String, onDismiss: () -> Unit) {
 @Composable
 private fun WhatsNewVisual(page: WhatsNewPage) {
     val density = LocalDensity.current
+    val frame = if (page == WhatsNewPage.EXAMS) Modifier else {
+        Modifier.heightIn(max = 264.dp).aspectRatio(1.43f).clip(MaterialTheme.shapes.large)
+    }
     Box(
-        Modifier.fillMaxWidth().heightIn(max = 264.dp).aspectRatio(1.43f)
-            .clip(MaterialTheme.shapes.large).clearAndSetSemantics { },
+        Modifier.fillMaxWidth().then(frame).clearAndSetSemantics { },
     ) {
         // Treat the sample interface like an illustration. The accompanying copy scales with the user's font setting.
         CompositionLocalProvider(LocalDensity provides Density(density.density)) {
             when (page) {
-                WhatsNewPage.EXAMS -> Image(
-                    painterResource(R.drawable.whats_new_exam_registration), contentDescription = null,
-                    modifier = Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -.82f),
-                    contentScale = ContentScale.Crop,
-                )
+                WhatsNewPage.EXAMS -> ExamsReleaseVisual()
                 WhatsNewPage.DAYS_OFF -> DayOffReleaseVisual()
                 WhatsNewPage.TASKS -> TaskReleaseVisual()
                 WhatsNewPage.RESTORE -> RestoreReleaseVisual()

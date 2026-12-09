@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Coffee
@@ -25,9 +27,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.model.UiKey
+import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.ui.components.EntityIconTile
+import com.kpyruy.takt.core.ui.components.ExamDateCard
+import com.kpyruy.takt.core.ui.components.ExamRegistrationStatus
+import com.kpyruy.takt.core.ui.components.ExamStatusBadge
 import com.kpyruy.takt.core.ui.components.GlassSurface
 import com.kpyruy.takt.core.ui.i18n.t
+import java.time.LocalDateTime
+
+private val sampleExamStart = LocalDateTime.of(2027, 1, 15, 9, 0)
+
+@Composable
+internal fun ExamsReleaseVisual() {
+    ExamDateCard(start = sampleExamStart, end = sampleExamStart.plusHours(1), room = "T-201",
+        form = t(UiKey.UIS_EXAM_WRITTEN), layout = ExamLayout.DATE_TILES, places = "2/25") {
+        ExamStatusBadge(Icons.AutoMirrored.Filled.ArrowForward, t(UiKey.UIS_EXAM_REGISTER))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            ExamRegistrationStatus(registered = true, modifier = Modifier.weight(1f))
+            GlassSurface(shape = MaterialTheme.shapes.small) {
+                Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Outlined.ExitToApp, null, Modifier.size(16.dp))
+                    Text(t(UiKey.UIS_EXAM_UNREGISTER), style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f, fill = false))
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun DayOffReleaseVisual() {
@@ -87,9 +116,9 @@ internal fun TaskReleaseVisual() {
             tint = MaterialTheme.colorScheme.surfaceVariant) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(t(UiKey.WHATS_NEW_GRADE_ACTION), style = MaterialTheme.typography.labelMedium)
+                Text(t(UiKey.TEXT_EDIT), style = MaterialTheme.typography.labelMedium)
                 HorizontalDivider()
-                Text(t(UiKey.WORK_EDIT_TASK), style = MaterialTheme.typography.labelSmall)
+                Text(t(UiKey.TEXT_DELETE), style = MaterialTheme.typography.labelMedium)
             }
         }
     }
