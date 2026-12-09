@@ -24,7 +24,8 @@ internal class UisExamRepository(
     private var historyLoaded = false
     private val generation = MutableStateFlow(0L)
     val accountGeneration = generation.asStateFlow()
-    @Volatile private var termsCache: List<UisExamTerm>? = null
+    private val termsCache = MutableStateFlow<List<UisExamTerm>?>(null)
+    val examTerms = termsCache.asStateFlow()
 
     suspend fun cachedExamTerms(course: Course, courses: List<Course>): List<UisExamTerm> =
         readTermsCache().forCourse(course, courses).ifEmpty { registrations.value.forCourse(course, courses) }
@@ -74,7 +75,7 @@ internal class UisExamRepository(
         editor.remove(TERMS).remove(REGISTRATIONS).remove(ATTEMPTS)
 
     fun clearMemory() {
-        termsCache = emptyList()
+        termsCache.value = emptyList()
         registrations.value = emptyList()
         attempts.value = emptyList()
         historyLoaded = true
@@ -119,7 +120,9 @@ internal class UisExamRepository(
         filter { it.findCourse(courses)?.id == course.id }
 
     private suspend fun readTermsCache(): List<UisExamTerm> =
-        termsCache ?: withContext(Dispatchers.IO) { termsCache ?: readCache(TERMS) }
+        termsCache.value ?: withContext(Dispatchers.IO) {
+            termsCache.value ?: readCache(TERMS).ifEmpty { registrations.value }.also { termsCache.value = it }
+        }
 
     private fun withKnownDurations(terms: List<UisExamTerm>, previous: List<UisExamTerm>): List<UisExamTerm> {
         val cachedTerms = previous.associateBy { it.id }
@@ -151,7 +154,7 @@ internal class UisExamRepository(
         val registered = terms.filter { it.registered }
         val history = archiveExamAttempts(attempts.value, registrations.value, terms, uisExamNow(), cancelledId)
         if (terms == previous && registered == registrations.value && history == attempts.value) {
-            termsCache = terms
+            termsCache.value = terms
             return
         }
         withContext(Dispatchers.IO) {
@@ -159,7 +162,7 @@ internal class UisExamRepository(
                 .putString(REGISTRATIONS, Json.encodeToString(registered))
                 .apply { if (history != attempts.value) putString(ATTEMPTS, Json.encodeToString(history)) }
                 .commit())
-            termsCache = terms
+            termsCache.value = terms
             attempts.value = history
             registrations.value = registered
         }

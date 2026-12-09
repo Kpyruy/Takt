@@ -180,20 +180,29 @@ fun ExamDateCard(
 
 @Composable
 fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, modifier: Modifier = Modifier) {
+    val label = t(if (registered) UiKey.UIS_EXAM_REGISTERED else UiKey.UIS_EXAM_REGISTER)
+    ExamStatusBadge(if (registered) Icons.Outlined.Check else Icons.Outlined.Lock,
+        if (detail == null) label else "$label $detail",
+        modifier.testTag("exam-registration-status"), confirmed = registered)
+}
+
+@Composable
+fun ExamStatusBadge(icon: ImageVector, label: String, modifier: Modifier = Modifier,
+    detail: String? = null, confirmed: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val green = Color(0xFF38A985)
-    val background = if (registered) lerp(colors.surfaceVariant, green, .22f) else colors.surfaceVariant
+    val background = if (confirmed) lerp(colors.surfaceVariant, green, .22f) else colors.surfaceVariant
     val shape = MaterialTheme.shapes.small
-    val textColor = if (registered) readableAccentColor(green, background) else colors.onSurfaceVariant
-    val border = if (registered) Modifier.border(1.dp, textColor, shape) else Modifier
-    GlassSurface(modifier.fillMaxWidth().then(border).testTag("exam-registration-status"), shape = shape, tint = background) {
-        Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            val label = t(if (registered) UiKey.UIS_EXAM_REGISTERED else UiKey.UIS_EXAM_REGISTER)
-            ExamIconLabel(
-                if (registered) Icons.Outlined.Check else Icons.Outlined.Lock,
-                if (detail == null) label else "$label $detail",
-                textColor,
-            )
+    val textColor = if (confirmed) readableAccentColor(green, background) else colors.onSurfaceVariant
+    val border = if (confirmed) Modifier.border(1.dp, textColor, shape) else Modifier
+    GlassSurface(modifier.fillMaxWidth().then(border), shape = shape, tint = background) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(16.dp), tint = textColor)
+            Column {
+                Text(label, style = MaterialTheme.typography.bodySmall, color = textColor)
+                detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = textColor) }
+            }
         }
     }
 }

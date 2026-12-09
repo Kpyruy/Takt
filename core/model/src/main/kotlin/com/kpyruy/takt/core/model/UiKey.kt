@@ -353,7 +353,7 @@ object UiKey {
     const val UIS_AUTO_EXAM_SUCCESS = "uis.auto_exam.success"
     const val UIS_AUTO_EXAM_MISSED = "uis.auto_exam.missed"
     const val UIS_AUTO_EXAM_SAVE_FAILED = "uis.auto_exam.save_failed"
-    const val UIS_AUTO_EXAM_EXACT = "uis.auto_exam.exact"
+    const val UIS_AUTO_EXAM_SIGN_IN_SHORT = "uis.auto_exam.sign_in_short"
     const val UIS_EXAM_HISTORY = "uis.exam_history"
     const val UIS_EXAM_ATTEMPT_NUMBER = "uis.exam_attempt_number"
     const val UIS_CHANGES_CHANNEL = "uis.changes_channel"

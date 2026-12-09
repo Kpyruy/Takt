@@ -115,6 +115,7 @@ class UniversityAccountRepository(
     private val exams = UisExamRepository(preferences, session) { hasAccount.value }
     private val autoExams = UisAutoExamRegistration(preferences, session, exams, hasAccount.value, autoExamClock)
     val autoExamPlans = autoExams.plans
+    val examTerms = exams.examTerms
     val examRegistrations = exams.examRegistrations
     val examAttempts = exams.examAttempts
     val examAccountGeneration = exams.accountGeneration

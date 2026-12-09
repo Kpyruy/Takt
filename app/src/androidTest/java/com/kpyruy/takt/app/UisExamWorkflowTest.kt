@@ -79,23 +79,47 @@ import org.junit.Test
 class UisExamWorkflowTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun examCardArmsAndCancelsThePlanWithoutWritingToUis() {
+    @Test fun examCardShowsOnePlanControlAndUpdatesAfterBackgroundRegistration() {
         Fixture().use { fixture ->
+            fixture.registrationOffered = false
             val account = fixture.connectedAccount()
+            val layout = mutableStateOf(ExamLayout.AGENDA)
             compose.setContent {
                 TaktTheme {
-                    UisExamTermsScreen(course, listOf(course), account, ExamLayout.AGENDA,
+                    UisExamTermsScreen(course, listOf(course), account, layout.value,
                         authenticateDevice = null, onBack = {}, onOpenUisSettings = {})
                 }
             }
-            val button = "uis-auto-exam-200"
-            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(button)).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag(button).performScrollTo().performClick()
-            compose.waitUntil(5_000) { account.autoExamPlans.value.isNotEmpty() }
-            assertEquals("200", account.autoExamPlans.value.single().term.id)
-            compose.onNodeWithTag(button).performScrollTo().performClick()
-            compose.waitUntil(5_000) { account.autoExamPlans.value.isEmpty() }
+            val arm = "uis-auto-exam-200"
+            val planned = "uis-auto-exam-planned-200"
+            val cancel = "uis-auto-exam-cancel-200"
+            fun awaitArm() = compose.waitUntil(5_000) {
+                compose.onAllNodes(hasTestTag(arm) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            for (mode in ExamLayout.entries) {
+                compose.runOnIdle { layout.value = mode }
+                awaitArm()
+                compose.onNodeWithTag("exam-registration-status").assertDoesNotExist()
+                compose.onNodeWithTag(arm).assertTouchHeightIsEqualTo(48.dp)
+                compose.onNodeWithTag(arm).performScrollTo().performClick()
+                compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(planned)).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals("200", account.autoExamPlans.value.single().term.id)
+                compose.onNodeWithTag(arm).assertDoesNotExist()
+                compose.onNodeWithTag(cancel).assertTouchHeightIsEqualTo(48.dp)
+                compose.onNodeWithTag(cancel).performScrollTo().performClick()
+                awaitArm()
+                assertTrue(account.autoExamPlans.value.isEmpty())
+            }
             assertEquals(0, fixture.writes.get())
+            compose.onNodeWithTag(arm).performClick()
+            compose.waitUntil(5_000) { account.autoExamPlans.value.isNotEmpty() }
+            fixture.registrationOffered = true
+            fixture.autoExamNow = account.autoExamPlans.value.single().opensAt
+            runBlocking { account.checkAutoExams(false) { _, _, _ -> true } }
+            compose.onNodeWithTag("uis-exam-cancel-200").assertIsEnabled()
+            compose.onNodeWithTag(cancel).assertDoesNotExist()
+            compose.onNodeWithTag(arm).assertDoesNotExist()
+            assertEquals(1, fixture.writes.get())
         }
     }
 
@@ -523,13 +547,15 @@ class UisExamWorkflowTest {
         val detailsRequests = AtomicInteger()
         val writes = AtomicInteger()
         @Volatile var registered = false
+        @Volatile var registrationOffered = true
         @Volatile var sittingDate = "01/15/2099"
         @Volatile var openingDate = "01/10/2099"
         @Volatile var autoExamNow: Instant? = null
         @Volatile var result = ""
         @Volatile var detailsResponse: () -> MockResponse = { MockResponse().setResponseCode(503) }
         @Volatile var listResponse: () -> MockResponse = {
-            authenticated(sittings(registered, offered = !registered, date = sittingDate, opening = openingDate))
+            authenticated(sittings(registered, offered = !registered, date = sittingDate, opening = openingDate,
+                actionOffered = registrationOffered))
         }
         init {
             uis.server.dispatcher = object : Dispatcher() {
@@ -595,15 +621,18 @@ class UisExamWorkflowTest {
         fun loginPage() = MockResponse().setBody("<form><input name='credential_1'></form>")
         fun duration(minutes: Int) = authenticated("<table><tr><td>Duration of event:</td><td>$minutes minutes</td></tr></table>")
 
-        fun sittings(registered: Boolean, offered: Boolean, date: String = "01/15/2099", opening: String = "01/10/2099"): String {
+        fun sittings(registered: Boolean, offered: Boolean, date: String = "01/15/2099", opening: String = "01/10/2099",
+            actionOffered: Boolean = true): String {
             val action = if (registered) "odhlasit_ihned" else "prihlasit_ihned"
             val label = if (registered) "Unregister from an exam date now" else "Register for an exam date now"
+            val actionLink = if (registered || actionOffered)
+                "<a href='$examList?termin=200;$study;$action=1' title='$label'>Action</a>" else ""
             val row = """
                 <tr><td>XYZ_6B</td><td><a href='/auth/katalog/syllabus.pl?predmet=235'>Course</a></td>
                 <td>$date 09:00</td><td>T-201</td><td>examination<br>(written and oral)</td><td>${if (registered) 1 else 0}/25</td>
                 <td>$opening 08:00<br>01/14/2099 23:00<br>01/14/2099 23:00</td>
                 <td><a href='terminy_info.pl?termin=200;$study'>Details</a></td>
-                <td><a href='$examList?termin=200;$study;$action=1' title='$label'>Action</a></td></tr>
+                <td>$actionLink</td></tr>
             """.trimIndent()
             return """
                 <form><input name='studium' value='12'><input name='obdobi' value='34'>
