@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -20,6 +21,16 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_document_paths" />
         </provider>
         <receiver android:name="com.kpyruy.takt.core.data.ReminderAlarmReceiver" android:exported="false" />
+        <service android:name=".app.UisChangeCheckService"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
+        <service android:name=".app.UisAutoExamJob"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
+        <receiver android:name=".app.UisAutoExamReschedule" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
         <receiver android:name="com.kpyruy.takt.core.data.ReminderRefreshReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

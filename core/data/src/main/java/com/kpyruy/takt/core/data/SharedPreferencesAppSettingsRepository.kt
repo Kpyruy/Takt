@@ -109,10 +109,18 @@ class SharedPreferencesAppSettingsRepository(
         change({ putString(KEY_EXAM_LAYOUT, layout.name) }) { it.copy(examLayout = layout) }
     override suspend fun setHomeWorkFilter(filter: HomeWorkFilter) =
         change({ putString(KEY_HOME_WORK_FILTER, HomeWorkFilterCodec.encode(filter)) }) { it.copy(homeWorkFilter = filter) }
-    override suspend fun setSemesterPeriods(periods: Map<Int, SemesterPeriod>) {
-        require(periods.all { (semester, period) -> semester > 0 && period.hasValidDates() })
-        val clean = periods.filterValues { !it.isEmpty }
-        change({ putString(KEY_SEMESTER_PERIODS, SemesterPeriodsCodec.encode(clean)) }) { it.copy(semesterPeriods = clean) }
+    override suspend fun setSemesterPeriods(periods: Map<Int, SemesterPeriod>) = updateSemesterPeriods { periods }
+    override suspend fun updateSemesterPeriods(transform: (Map<Int, SemesterPeriod>) -> Map<Int, SemesterPeriod>) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { synchronized(writer) {
+            check(!restoring && !recoveryBlocked) { "Backup restore is in progress" }
+            val periods = transform(state.value.semesterPeriods)
+            require(periods.all { (semester, period) -> semester > 0 && period.hasValidDates() })
+            val clean = periods.filterValues { !it.isEmpty }
+            if (clean != state.value.semesterPeriods) {
+                check(preferences.edit().putString(KEY_SEMESTER_PERIODS, SemesterPeriodsCodec.encode(clean)).commit())
+                state.value = state.value.copy(semesterPeriods = clean)
+            }
+        } }
     }
     override suspend fun setCurrentSemester(semester: Int?) {
         require(semester == null || semester > 0)

@@ -111,7 +111,7 @@ internal fun CourseOverviewTab(
                     OverviewMetric(t(UiKey.TEXT_EARNED), "${earned.displayNumber()}/${maximum.displayNumber()}", earnedProgress,
                         Modifier.weight(1f))
                     VerticalDivider(Modifier.height(74.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    val potential = projection.percentage(projection.maximumPossiblePoints)
+                    val potential = if (maximum == 0.0) 100.0 else projection.percentage(projection.maximumPossiblePoints)
                     OverviewMetric(t(UiKey.TEXT_POTENTIAL), "${potential.displayNumber()}%", potential / 100,
                         Modifier.weight(1f))
                 }

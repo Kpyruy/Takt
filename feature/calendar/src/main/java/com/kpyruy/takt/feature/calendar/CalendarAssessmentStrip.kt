@@ -43,7 +43,7 @@ internal fun CalendarAssessmentStrip(item: GradeItem, courseTitle: String, onCli
 
 @Composable
 internal fun CalendarExamStrip(exam: CalendarExam, courseTitle: String, onClick: () -> Unit) {
-    val time = exam.start?.let { start -> exam.end?.let { "$start–$it" } ?: start.toString() }
+    val time = exam.start?.toString()
     CalendarWorkStrip(exam.courseId, "calendar-exam-${exam.id}", courseTitle,
         listOfNotNull(t(UiKey.TEXT_EXAM), time, exam.room).joinToString(" · "),
         Icons.Outlined.School, null, onClick)

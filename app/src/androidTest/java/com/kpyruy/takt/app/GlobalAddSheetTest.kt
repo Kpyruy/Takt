@@ -19,7 +19,7 @@ import org.junit.Test
 class GlobalAddSheetTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun reminderSpansTheAddMenuWidthWithAis() {
+    @Test fun reminderSpansTheAddMenuWidthWithUis() {
         compose.setContent {
             TaktI18n.use(AppLanguage.SLOVAK)
             MaterialTheme {
@@ -32,7 +32,7 @@ class GlobalAddSheetTest {
         val reminder = compose.onNodeWithTag("global-add-REMINDER").performScrollTo().getUnclippedBoundsInRoot()
         assertEquals(lesson.left, reminder.left)
         assertEquals(task.right, reminder.right)
-        compose.onNodeWithTag("global-add-EXAM").performScrollTo().assertTextContains("Termíny v AIS")
+        compose.onNodeWithTag("global-add-EXAM").performScrollTo().assertTextContains("Termíny v UIS")
     }
 
     @Test fun allAddActionsAreVisibleAndTestOpensItsForm() {

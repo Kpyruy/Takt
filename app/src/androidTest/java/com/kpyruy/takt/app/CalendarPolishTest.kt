@@ -171,25 +171,39 @@ class CalendarPolishTest {
         }
     }
 
-    @Test fun examDateEnteredOnSubjectAppearsInDayAndMonthWithoutGradeItem() {
+    @Test fun examOnlyDateUsesTheScheduleInDayWeekListAndMonth() {
         val data = (compose.activity.application as TaktApplication).dataContainer
-        val today = LocalDate.now()
+        val date = LocalDate.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY))
         val courseId = runBlocking { data.studyPlanRepository.observeCourses().first().first().id }
         val previous = runBlocking { data.examRepository.observeExamInfo(courseId).first() }
+        val originalLayout = runBlocking { data.settingsRepository.settings.first().weekLayout }
+        val examTag = hasTestTag("calendar-exam-$courseId")
+        val timeline = hasAnyAncestor(hasTestTag("day-timeline"))
         try {
             runBlocking {
-                data.examRepository.upsertExamInfo(ExamInfo(courseId, null, today,
+                data.settingsRepository.setWeekLayout(WeekLayout.COMPACT_LIST)
+                data.examRepository.upsertExamInfo(ExamInfo(courseId, null, date,
                     LocalTime.of(13, 0), LocalTime.of(14, 0), "Exam room"))
             }
             compose.onNodeWithText("Календар").performClick()
-            val exam = compose.onNodeWithTag("calendar-exam-$courseId")
-            exam.assertTextContains("13:00–14:00", substring = true)
-            exam.assertTextContains("Exam room", substring = true)
+            compose.onNodeWithTag("calendar-day-${date.toEpochDay()}").performClick()
+            compose.onNode(examTag and timeline).assertIsDisplayed()
+                .assertTextContains("Екзамен · 13:00–14:00 · Exam room")
+            compose.onNodeWithTag("calendar-empty-day").assertDoesNotExist()
+
+            compose.onNodeWithTag("calendar-view-week").performClick()
+            val weekDay = hasAnyAncestor(hasTestTag("week-list-day-${date.toEpochDay()}"))
+            compose.onNode(examTag and weekDay).performScrollTo().assertIsDisplayed()
+                .assertTextContains("Екзамен", substring = true)
+            compose.onNode(hasText("Пар немає") and weekDay).assertDoesNotExist()
+
             compose.onNodeWithTag("calendar-view-month").performClick()
-            compose.onNodeWithTag("month-marker-exam-${today.toEpochDay()}", useUnmergedTree = true).assertExists()
-            exam.assertExists()
+            compose.onNodeWithTag("month-marker-exam-${date.toEpochDay()}", useUnmergedTree = true).assertExists()
+            compose.onNode(examTag and timeline).performScrollTo().assertIsDisplayed().performClick()
+            compose.onNodeWithTag("subject-exam-date").assertExists()
         } finally {
             runBlocking {
+                data.settingsRepository.setWeekLayout(originalLayout)
                 if (previous == null) data.database.examDao().deleteExamInfo(courseId)
                 else data.examRepository.upsertExamInfo(previous)
             }

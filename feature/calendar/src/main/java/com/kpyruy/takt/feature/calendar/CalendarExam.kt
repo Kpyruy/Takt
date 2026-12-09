@@ -37,8 +37,12 @@ internal fun calendarExams(manual: List<ExamInfo>, registered: List<UisExamTerm>
 
 internal fun CalendarExam.timetableBlock(courseTitle: String): ResolvedScheduleEvent? {
     if (start == null || end == null || end <= start) return null
-    return ResolvedScheduleEvent("calendar-exam:$id", courseId, courseTitle, date, start, end, room,
+    return ResolvedScheduleEvent("$examEventPrefix$id", courseId, courseTitle, date, start, end, room,
         ScheduleEventStatus.NORMAL)
 }
 
-internal fun ResolvedScheduleEvent.isTimetableExam(): Boolean = id.startsWith("calendar-exam:")
+private const val examEventPrefix = "calendar-exam:"
+
+internal fun ResolvedScheduleEvent.isTimetableExam(): Boolean = id.startsWith(examEventPrefix)
+
+internal fun ResolvedScheduleEvent.calendarExamTag(): String = "calendar-exam-${id.removePrefix(examEventPrefix)}"

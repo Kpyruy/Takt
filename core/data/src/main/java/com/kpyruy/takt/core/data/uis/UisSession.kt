@@ -80,13 +80,13 @@ class UisSession {
         catch (expired: com.kpyruy.takt.core.data.TeachingAuthenticationRequired) { if (client === current) disconnect(); throw expired }
     }
 
-    internal suspend fun readStudyPlan(): UisStudyPlan = withOperation("readStudyPlan") {
+    internal suspend fun readStudyPlan(includeSlovakNames: Boolean = true): UisStudyPlan = withOperation("readStudyPlan") {
         val current = client ?: error("UIS session is not connected")
         check(mutableState.value == UisResult.CONNECTED)
-        return@withOperation request(current) { current.readStudyPlan() }
+        return@withOperation request(current) { current.readStudyPlan(includeSlovakNames) }
     }
 
-    internal suspend fun readStudyResults(studyId: String, periodId: String): Map<String, UisStudyResult> = withOperation("readStudyResults") {
+    internal suspend fun readStudyResults(studyId: String, periodId: String): UisStudyResults = withOperation("readStudyResults") {
         val current = client ?: error("UIS session is not connected")
         check(mutableState.value == UisResult.CONNECTED)
         return@withOperation request(current) { current.readStudyResults(studyId, periodId) }
@@ -146,7 +146,7 @@ class UisSession {
         periodId: String,
         calendar: Boolean,
         timetable: Boolean,
-    ): Pair<SemesterPeriod?, List<UisTimetableItem>?> = withOperation("readSelectedContext") {
+    ): Pair<SemesterPeriod?, UisPersonalTimetable?> = withOperation("readSelectedContext") {
         if (!calendar && !timetable) return@withOperation null to null
         val current = client ?: error("UIS session is not connected")
         check(mutableState.value == UisResult.CONNECTED)

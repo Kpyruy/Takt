@@ -21,7 +21,7 @@ class AppSettingsTest {
             .effectiveCurrentSemester(listOf(retake)))
     }
 
-    @Test fun legacyAisRestoreUsesDatedPeriodAndNeverGuessesFromTheCoursePlan() {
+    @Test fun legacyUisRestoreUsesDatedPeriodAndNeverGuessesFromTheCoursePlan() {
         val imported = listOf(Course("uis:101:500", "RET", "Retake", 5, 5, CourseStatus.ENROLLED))
         val period = SemesterPeriod(studyStart = oddDate.minusWeeks(1), studyEnd = oddDate.plusWeeks(1))
         assertEquals(3, AppSettings(currentSemester = 5, semesterPeriods = mapOf(3 to period))

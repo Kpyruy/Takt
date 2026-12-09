@@ -10,10 +10,15 @@ import com.kpyruy.takt.core.data.GitHubReleaseClient
 import com.kpyruy.takt.core.data.SharedPreferencesAppReleaseStore
 import com.kpyruy.takt.core.data.AndroidReminderNotificationDelivery
 import com.kpyruy.takt.core.data.ReminderCoordinatorOwner
+import com.kpyruy.takt.core.data.uis.UisResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class TaktApplication : Application(), ReminderCoordinatorOwner {
     override val reminderCoordinator get() = dataContainer.reminderCoordinator
@@ -39,11 +44,52 @@ class TaktApplication : Application(), ReminderCoordinatorOwner {
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
         })
-        val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        val installed = packageManager.getPackageInfo(packageName, 0)
         val releaseClient = GitHubReleaseClient.forPublicReleases()
-        appReleaseRepository = AppReleaseRepository(installedVersion, SharedPreferencesAppReleaseStore(this), releaseClient::latest)
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        appReleaseRepository = AppReleaseRepository(installed.versionName.orEmpty(),
+            SharedPreferencesAppReleaseStore(this), releaseClient::latest,
+            isUpdate = installed.lastUpdateTime > installed.firstInstallTime)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
             dataContainer.documentStore.startAutoSync(this)
+        }
+        scope.launch {
+            val account = dataContainer.universityAccountRepository
+            combine(account.hasAccount, account.session.state) { saved, state -> saved && state == UisResult.CONNECTED }
+                .distinctUntilChanged().collect { UisChangeCheckService.schedule(this@TaktApplication, it) }
+        }
+        scope.launch(Dispatchers.Main) {
+            dataContainer.universityAccountRepository.autoExamPlans.collect { UisAutoExamJob.rearm(this@TaktApplication, it) }
+        }
+        scope.launch {
+            dataContainer.universityAccountRepository.session.state.collect {
+                if (it == UisResult.CONNECTED) checkAutoExams(resumedSession = true)
+            }
+        }
+    }
+
+    suspend fun checkAutoExams(resumedSession: Boolean = false) = withContext(Dispatchers.IO) {
+        try {
+            dataContainer.universityAccountRepository.checkAutoExams(resumedSession) { id, courseCode, message ->
+                UisChangeCheckService.notifyAutoExam(this@TaktApplication,
+                    dataContainer.settingsRepository.settings.value.language, id, courseCode, message)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The kept plan provides the retry point after a storage or scheduling failure.
+        }
+    }
+
+    suspend fun checkUisChanges() = withContext(Dispatchers.IO) {
+        try {
+            dataContainer.universityAccountRepository.checkStudyChanges {
+                UisChangeCheckService.notifyChanges(this@TaktApplication, dataContainer.settingsRepository.settings.value.language)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A network or session failure is retried by the next regular check.
         }
     }
 }

@@ -45,6 +45,16 @@ data class HomeWorkFilter(
     val courseIds: Set<String> = emptySet(),
 ) {
     val selectedCourseIds: Set<String> get() = courseIds.ifEmpty { courseId?.let(::setOf).orEmpty() }
+
+    fun includesDate(date: LocalDate?, today: LocalDate): Boolean = when {
+        date == null -> includeUndated
+        else -> when (period) {
+            HomeWorkPeriod.SEVEN_DAYS -> date >= today && date < today.plusDays(7)
+            HomeWorkPeriod.FOURTEEN_DAYS -> date >= today && date < today.plusDays(14)
+            HomeWorkPeriod.ALL -> true
+            HomeWorkPeriod.CUSTOM -> (fromDate == null || date >= fromDate) && (toDate == null || date <= toDate)
+        }
+    }
 }
 
 object HomeWorkPlanner {
@@ -67,22 +77,20 @@ object HomeWorkPlanner {
         filter: HomeWorkFilter,
     ): List<HomeWorkEntry> {
         return entries(tasks, assessments).filter { entry ->
-            (filter.includeCompleted || (!entry.awaitingResult && (!entry.completed ||
-                (entry.requiredForExam && !entry.meetsAdmissionRequirement)))) &&
+            !entry.awaitingResult && (filter.includeCompleted || !entry.completed ||
+                (entry.requiredForExam && !entry.meetsAdmissionRequirement)) &&
                 matchesCourseAndType(entry, filter) &&
-                when (val date = entry.dueDate) {
-                    null -> filter.includeUndated
-                    else -> when (filter.period) {
-                        HomeWorkPeriod.SEVEN_DAYS -> date >= today && date < today.plusDays(7)
-                        HomeWorkPeriod.FOURTEEN_DAYS -> date >= today && date < today.plusDays(14)
-                        HomeWorkPeriod.ALL -> true
-                        HomeWorkPeriod.CUSTOM ->
-                            (filter.fromDate == null || date >= filter.fromDate) &&
-                                (filter.toDate == null || date <= filter.toDate)
-                    }
-                }
+                filter.includesDate(entry.dueDate, today)
         }.sortedWith(entryOrder)
     }
+
+    fun awaitingResults(assessments: List<GradeItem>, filter: HomeWorkFilter): List<HomeWorkEntry.Graded> =
+        CourseWork.actionable(assessments).asSequence()
+            .filter { it.isAwaitingResult }
+            .map { HomeWorkEntry.Graded(it) }
+            .filter { matchesCourseAndType(it, filter) }
+            .sortedWith(entryOrder)
+            .toList()
 
     private fun entries(tasks: List<StudyTask>, assessments: List<GradeItem>) = buildList {
         CourseWork.tasksNotRepresentedByAssessments(tasks, assessments)

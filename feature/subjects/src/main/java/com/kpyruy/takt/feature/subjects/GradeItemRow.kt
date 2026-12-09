@@ -2,8 +2,7 @@ package com.kpyruy.takt.feature.subjects
 
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.model.UiKey
-import com.kpyruy.takt.core.ui.components.TaktChoiceMenu
-import com.kpyruy.takt.core.ui.components.TaktChoiceMenuItem
+import com.kpyruy.takt.core.ui.components.WorkActionsMenu
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,10 +84,7 @@ fun GradeItemRow(item: GradeItem, onEdit: () -> Unit, onDelete: () -> Unit, toda
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Default.MoreVert, contentDescription = t(UiKey.TEXT_ASSESSMENT_ACTIONS))
                     }
-                    TaktChoiceMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        TaktChoiceMenuItem(text = { Text(t(UiKey.TEXT_EDIT)) }, onClick = { menuOpen = false; onEdit() })
-                        TaktChoiceMenuItem(text = { Text(t(UiKey.TEXT_DELETE)) }, onClick = { menuOpen = false; onDelete() })
-                    }
+                    WorkActionsMenu(menuOpen, { menuOpen = false }, onEdit, onDelete)
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),

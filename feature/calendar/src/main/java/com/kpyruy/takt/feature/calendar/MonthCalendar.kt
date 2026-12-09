@@ -1,5 +1,11 @@
 package com.kpyruy.takt.feature.calendar
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Coffee
+import androidx.compose.material3.Icon
+import com.kpyruy.takt.core.model.AcademicDayOffKind
+import com.kpyruy.takt.core.ui.components.label
+
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.ui.i18n.t
 
@@ -107,6 +113,7 @@ internal fun MonthCalendar(
     markersForDate: (LocalDate) -> CalendarDayMarkers,
     lessonsAreMuted: (LocalDate) -> Boolean,
     onSelect: (LocalDate) -> Unit,
+    dayOffForDate: (LocalDate) -> AcademicDayOffKind? = { null },
 ) {
     val weeks = remember(month) { CalendarMonthGrid.days(month).chunked(7) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -138,6 +145,7 @@ internal fun MonthCalendar(
                         val inMonth = YearMonth.from(date) == month
                         val isToday = date == today
                         val markers = markersForDate(date)
+                        val dayOff = dayOffForDate(date)
 
                         Surface(
                             modifier = Modifier
@@ -153,6 +161,7 @@ internal fun MonthCalendar(
                                         if (markers.lessons) add(t(UiKey.TEXT_CLASSES_7B3BB6B0))
                                         if (markers.work) add(t(UiKey.TEXT_TASKS_08515408))
                                         if (markers.exams) add(t(UiKey.TEXT_EXAM_5E89E9D8))
+                                        dayOff?.let { add(t(it.label)) }
                                     }.joinToString(", ")
                                 }
                                 .clickable { onSelect(date) },
@@ -205,6 +214,9 @@ internal fun MonthCalendar(
                                         "month-marker-work-${date.toEpochDay()}", isSelected)
                                     if (markers.exams) MonthMarkerDot(MaterialTheme.colorScheme.error,
                                         "month-marker-exam-${date.toEpochDay()}", isSelected)
+                                    if (dayOff != null) Icon(Icons.Outlined.Coffee, null, Modifier.size(9.dp)
+                                        .testTag("month-marker-day-off-${date.toEpochDay()}"),
+                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

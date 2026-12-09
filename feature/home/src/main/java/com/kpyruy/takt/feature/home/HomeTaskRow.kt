@@ -34,7 +34,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun HomeTaskRow(task: StudyTask, courseCode: String, onCompletedChange: (Boolean) -> Unit) {
+fun HomeTaskRow(task: StudyTask, courseCode: String, modifier: Modifier = Modifier, onCompletedChange: (Boolean) -> Unit) {
     val today = LocalDate.now()
     val due = task.dueDate?.let { when (it) {
         today -> t(UiKey.TEXT_TODAY)
@@ -45,6 +45,7 @@ fun HomeTaskRow(task: StudyTask, courseCode: String, onCompletedChange: (Boolean
     SwipeCompletionBox(completed = task.completed, onCompletedChange = onCompletedChange) {
         Row(Modifier.fillMaxWidth().testTag("home-task-${task.id}").animateContentSize()
             .glassSurface(tint = if (overdue) MaterialTheme.colorScheme.errorContainer else androidx.compose.ui.graphics.Color.Unspecified)
+            .then(modifier)
             .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             EntityIconTile(com.kpyruy.takt.core.ui.theme.taktSubjectColor(task.courseId), Modifier.size(46.dp)) { foreground ->

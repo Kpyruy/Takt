@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
@@ -119,12 +120,16 @@ internal fun GuidedTourScreen(
     // Register after feature-screen handlers, so system Back always asks before leaving the tour.
     BackHandler { confirmExit = true }
     if (confirmExit) {
+        val shape = RoundedCornerShape(28.dp)
         AlertDialog(onDismissRequest = { confirmExit = false },
             title = { Text(t(UiKey.TEXT_EXIT_THE_TOUR)) },
             text = { Text(t(UiKey.TEXT_YOU_CAN_RETURN_ANYTIME_SETTINGS_HELP_TOUR_OF_TAKT)) },
             confirmButton = { TextButton(onClick = onFinish, modifier = Modifier.testTag("tour-exit-confirm")) { Text(t(UiKey.TEXT_YES_EXIT)) } },
             dismissButton = { TextButton(onClick = { confirmExit = false }, modifier = Modifier.testTag("tour-exit-cancel")) { Text(t(UiKey.TEXT_CONTINUE_TOUR)) } },
-            modifier = Modifier.glassSurface(RoundedCornerShape(28.dp)), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+            modifier = Modifier.glassSurface(shape, extendBackdrop = true),
+            shape = shape,
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp)
     }
 }
 

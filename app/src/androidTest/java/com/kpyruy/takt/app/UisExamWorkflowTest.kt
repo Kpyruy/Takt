@@ -1,27 +1,55 @@
 package com.kpyruy.takt.app
 
 import android.content.Context
+import android.app.job.JobScheduler
+import android.app.NotificationManager
 import android.content.ContextWrapper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.CONFIRMED
+import com.kpyruy.takt.core.data.AndroidReminderPermissions
+import com.kpyruy.takt.core.data.PlanningSnapshot
+import com.kpyruy.takt.core.data.UisAutoExamPlan
+import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.CourseStatus
 import com.kpyruy.takt.core.model.ExamLayout
+import com.kpyruy.takt.core.model.AppSettings
+import com.kpyruy.takt.core.model.AppLanguage
+import com.kpyruy.takt.core.model.GradeItem
+import com.kpyruy.takt.core.model.GradeItemType
+import com.kpyruy.takt.core.model.GradeLetter
+import com.kpyruy.takt.core.model.HomeWorkFilter
+import com.kpyruy.takt.core.model.HomeWorkPeriod
 import com.kpyruy.takt.core.ui.theme.TaktTheme
+import com.kpyruy.takt.feature.home.HomeScreen
+import com.kpyruy.takt.feature.subjects.SubjectDetailScreen
 import java.security.KeyStore
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,6 +62,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
@@ -42,11 +73,331 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
 class UisExamWorkflowTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun examCardShowsOnePlanControlAndUpdatesAfterBackgroundRegistration() {
+        Fixture().use { fixture ->
+            fixture.registrationOffered = false
+            val account = fixture.connectedAccount()
+            val layout = mutableStateOf(ExamLayout.AGENDA)
+            compose.setContent {
+                TaktTheme {
+                    UisExamTermsScreen(course, listOf(course), account, layout.value,
+                        authenticateDevice = null, onBack = {}, onOpenUisSettings = {})
+                }
+            }
+            val arm = "uis-auto-exam-200"
+            val planned = "uis-auto-exam-planned-200"
+            val cancel = "uis-auto-exam-cancel-200"
+            fun awaitArm() = compose.waitUntil(5_000) {
+                compose.onAllNodes(hasTestTag(arm) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            for (mode in ExamLayout.entries) {
+                compose.runOnIdle { layout.value = mode }
+                awaitArm()
+                compose.onNodeWithTag("exam-registration-status").assertDoesNotExist()
+                compose.onNodeWithTag(arm).assertTouchHeightIsEqualTo(48.dp)
+                compose.onNodeWithTag(arm).performScrollTo().performClick()
+                compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag(planned)).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals("200", account.autoExamPlans.value.single().term.id)
+                compose.onNodeWithTag(arm).assertDoesNotExist()
+                compose.onNodeWithTag(cancel).assertTouchHeightIsEqualTo(48.dp)
+                compose.onNodeWithTag(cancel).performScrollTo().performClick()
+                awaitArm()
+                assertTrue(account.autoExamPlans.value.isEmpty())
+            }
+            assertEquals(0, fixture.writes.get())
+            compose.onNodeWithTag(arm).performClick()
+            compose.waitUntil(5_000) { account.autoExamPlans.value.isNotEmpty() }
+            fixture.registrationOffered = true
+            fixture.autoExamNow = account.autoExamPlans.value.single().opensAt
+            runBlocking { account.checkAutoExams(false) { _, _, _ -> true } }
+            compose.onNodeWithTag("uis-exam-cancel-200").assertIsEnabled()
+            compose.onNodeWithTag(cancel).assertDoesNotExist()
+            compose.onNodeWithTag(arm).assertDoesNotExist()
+            assertEquals(1, fixture.writes.get())
+        }
+    }
+
+    @Test fun plannedRegistrationFollowsOpeningChangesAndResumesAfterSignIn() = runBlocking {
+        Fixture().use { fixture ->
+            val zone = ZoneId.of("Europe/Bratislava")
+            fun at(day: Int, hour: Int) = LocalDateTime.of(2099, 1, day, hour, 0).atZone(zone).toInstant()
+            fixture.autoExamNow = at(1, 8)
+            val initial = fixture.connectedAccount()
+            val term = initial.loadExamTerms(course).terms.single()
+            initial.scheduleAutoExam(course, term)
+            assertEquals(at(2, 8).toEpochMilli(), initial.autoExamPlans.value.single().nextCheckMillis)
+
+            val account = fixture.connectedAccount()
+            val notices = mutableListOf<String>()
+            val notify: (String, String, String) -> Boolean = { id, _, message ->
+                notices += "$id:$message"
+                true
+            }
+            fixture.openingDate = "01/11/2099"
+            fixture.autoExamNow = at(10, 8)
+            account.checkAutoExams(false, notify)
+            assertEquals(at(11, 8), account.autoExamPlans.value.single().opensAt)
+            assertEquals(at(10, 9).toEpochMilli(), account.autoExamPlans.value.single().nextCheckMillis)
+            assertEquals(0, fixture.writes.get())
+
+            account.session.disconnect()
+            fixture.autoExamNow = at(10, 9)
+            account.checkAutoExams(false, notify)
+            fixture.autoExamNow = at(11, 8)
+            account.checkAutoExams(false, notify)
+            assertEquals(listOf("signin:${com.kpyruy.takt.core.model.UiKey.UIS_AUTO_EXAM_SIGN_IN}"), notices)
+            assertEquals(0, fixture.writes.get())
+            assertTrue(account.autoExamPlans.value.single().needsSignIn)
+
+            fixture.connect(account)
+            account.checkAutoExams(true, notify)
+            account.checkAutoExams(true, notify)
+            assertEquals(1, fixture.writes.get())
+            assertEquals("200:${com.kpyruy.takt.core.model.UiKey.UIS_AUTO_EXAM_SUCCESS}", notices.last())
+            assertTrue(account.autoExamPlans.value.isEmpty())
+            assertEquals("200", account.examRegistrations.value.single().id)
+        }
+    }
+
+    @Test fun androidAcceptsThePeriodicUisCheck() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        try {
+            UisChangeCheckService.schedule(context, enabled = true)
+            val job = scheduler.allPendingJobs.single { it.service.className == UisChangeCheckService::class.java.name }
+            assertTrue(job.isPeriodic)
+            assertEquals(30 * 60_000L, job.intervalMillis)
+        } finally {
+            UisChangeCheckService.schedule(context, enabled = false)
+        }
+    }
+
+    @Test fun androidKeepsOnePersistentAutoExamCheckForTheEarliestPlan() {
+        Fixture().use { fixture ->
+            val term = runBlocking { fixture.connectedAccount().loadExamTerms(course).terms.single() }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val context = instrumentation.targetContext
+            val scheduler = context.getSystemService(JobScheduler::class.java)
+            val later = UisAutoExamPlan(course.id, term, System.currentTimeMillis() + 120_000L)
+            val sooner = later.copy(courseId = "other", nextCheckMillis = later.nextCheckMillis - 60_000L)
+            fun job() = scheduler.allPendingJobs.single { it.service.className == UisAutoExamJob::class.java.name }
+            fun schedule(vararg plans: UisAutoExamPlan) = instrumentation.runOnMainSync {
+                UisAutoExamJob.rearm(context, plans.toList())
+            }
+            try {
+                schedule(later)
+                val initial = job()
+                assertTrue(initial.isPersisted)
+                assertFalse(initial.isPeriodic)
+                assertNotNull(initial.requiredNetwork)
+                assertTrue(initial.minLatencyMillis in 110_000L..120_000L)
+                schedule(later, sooner)
+                val rearmed = job()
+                assertEquals(initial.id, rearmed.id)
+                assertTrue(rearmed.minLatencyMillis in 50_000L..60_000L)
+                schedule(sooner, later)
+                assertEquals(rearmed, job())
+            } finally {
+                schedule()
+            }
+            assertTrue(scheduler.allPendingJobs.none { it.service.className == UisAutoExamJob::class.java.name })
+        }
+    }
+
+    @Test fun androidPostsTheUisUpdateNotification() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue(AndroidReminderPermissions.read(context).notificationsAllowed)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        try {
+            UisChangeCheckService.notifyChanges(context, AppLanguage.ENGLISH)
+            compose.waitUntil(5_000) {
+                manager.activeNotifications.any { it.notification.channelId == "takt_uis_updates_v1" }
+            }
+            val posted = manager.activeNotifications.single { it.notification.channelId == "takt_uis_updates_v1" }
+            assertNotNull(posted.notification.contentIntent)
+        } finally {
+            manager.activeNotifications.filter { it.notification.channelId == "takt_uis_updates_v1" }
+                .forEach { manager.cancel(it.id) }
+        }
+    }
+
+    @Test fun todayShowsExamActionsAndOnlySeparatesWaitingWhenOtherWorkIsVisible() {
+        Fixture().use { fixture ->
+            fixture.registered = true
+            val account = fixture.connectedAccount()
+            val term = runBlocking { account.loadExamTerms(course).terms.single() }
+            val data = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TaktApplication).dataContainer
+            val waiting = GradeItem("awaiting", course.id, "Waiting quiz", GradeItemType.TEST,
+                0.0, 20.0, completed = false, awaitingResult = true)
+            val plan = MutableStateFlow<PlanningSnapshot?>(PlanningSnapshot(
+                courses = listOf(course), absences = emptyList(), rules = emptyList(), oneOffEvents = emptyList(),
+                exceptions = emptyList(), tasks = emptyList(), assessments = listOf(waiting),
+                settings = AppSettings(homeWorkFilter = HomeWorkFilter(period = HomeWorkPeriod.ALL)),
+            ))
+            val exams = androidx.compose.runtime.mutableStateOf(emptyList<com.kpyruy.takt.core.data.UisExamTerm>())
+            var destination: String? = null
+            var cancellation: String? = null
+            compose.setContent {
+                TaktTheme {
+                    HomeScreen(plan, data.studyContentRepository, data.settingsRepository, {}, {},
+                        onOpenCourse = {}, onOpenAssessment = {}, onEventLongClick = {},
+                        registeredExams = exams.value, onOpenExamTerms = { destination = it.id },
+                        onCancelExam = { cancellation = it.id })
+                }
+            }
+            compose.onNodeWithTag("home-awaiting-heading").assertExists()
+            compose.onNodeWithTag("home-work-period").assertDoesNotExist()
+            compose.onNodeWithTag("home-awaiting-divider").assertDoesNotExist()
+            compose.runOnIdle { exams.value = listOf(term) }
+            compose.onNodeWithTag("home-work-period").assertExists()
+            compose.onNodeWithTag("home-awaiting-divider").assertExists()
+            val row = compose.onNodeWithTag("home-exam-200")
+            row.performScrollTo().performTouchInput { longClick() }
+            compose.onNodeWithText("Відкрити терміни").performClick()
+            compose.runOnIdle { assertEquals(course.id, destination) }
+            row.performTouchInput { longClick() }
+            compose.onNodeWithText("Скасувати реєстрацію").performClick()
+            compose.runOnIdle { assertEquals(term.id, cancellation) }
+            assertEquals(0, fixture.writes.get())
+        }
+    }
+
+    @Test fun finishedExamSurvivesItsRemovalAndShowsTheGradeWhenUisPublishesIt() {
+        Fixture().use { fixture ->
+            fixture.sittingDate = "12/08/2020"
+            fixture.registered = true
+            fixture.detailsResponse = { duration(60) }
+            val account = fixture.connectedAccount()
+            val data = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TaktApplication).dataContainer
+            val plan = MutableStateFlow<PlanningSnapshot?>(PlanningSnapshot(
+                courses = listOf(course), absences = emptyList(), rules = emptyList(), oneOffEvents = emptyList(),
+                exceptions = emptyList(), tasks = emptyList(), assessments = emptyList(), settings = AppSettings(),
+            ))
+            runBlocking { account.loadExamTerms(course) }
+            fixture.listResponse = { authenticated(sittings(registered = false, offered = false)) }
+            var notifications = 0
+            runBlocking { account.checkStudyChanges { notifications++ } }
+            assertEquals(0, notifications)
+            assertTrue(account.examRegistrations.value.isEmpty())
+            assertEquals("200", account.examAttempts.value.single().term.id)
+
+            val screen = mutableStateOf("home")
+            val planning = plan.value
+            val subjectRepository = object : StudyPlanRepository by data.studyPlanRepository {
+                override fun observeCourse(courseId: String) = flowOf(course)
+            }
+            compose.setContent {
+                TaktTheme {
+                    val attempts = account.examAttempts.collectAsStateWithLifecycle().value
+                    when (screen.value) {
+                        "terms" -> UisExamTermsScreen(course, listOf(course), account, ExamLayout.AGENDA,
+                            authenticateDevice = null, onBack = {}, onOpenUisSettings = {})
+                        "subject" -> SubjectDetailScreen(subjectRepository, data.gradeRepository, data.scheduleRepository,
+                            data.settingsRepository, data.studyContentRepository, data.examRepository, data.documentStore,
+                            courseId = course.id, onBack = {}, initialTab = "exam", planning = planning,
+                            examAttempts = attempts, onOpenExamTerms = { screen.value = "terms" })
+                        else -> HomeScreen(plan, data.studyContentRepository, data.settingsRepository, {}, {},
+                            onOpenCourse = {}, onOpenAssessment = {}, onEventLongClick = {},
+                            examAttempts = attempts, onOpenExamTerms = { screen.value = "terms" })
+                    }
+                }
+            }
+            compose.onNodeWithTag("home-awaiting-heading").assertExists()
+            compose.onNodeWithTag("home-awaiting-divider").assertDoesNotExist()
+            compose.onNodeWithTag("home-exam-200").performScrollTo().performClick()
+            compose.onNodeWithTag("uis-exam-history").assertExists()
+            compose.onNodeWithText("Спроба 1").assertExists()
+            compose.onNodeWithText("Очікую оцінку").assertExists()
+            compose.onNodeWithTag("uis-exam-cancel-200").assertDoesNotExist()
+
+            fixture.result = "good (C)"
+            check(fixture.preferences.edit().remove("uis_course_watch_checked_at").commit())
+            runBlocking {
+                account.checkStudyChanges { notifications++ }
+                account.checkStudyChanges { notifications++ }
+                val reopened = fixture.reopen()
+                assertEquals(GradeLetter.C, withTimeout(5_000) {
+                    reopened.examAttempts.first { it.isNotEmpty() }.single().grade
+                })
+            }
+            assertEquals(1, notifications)
+            assertEquals(0, fixture.writes.get())
+            compose.onNodeWithText("Очікую оцінку").assertDoesNotExist()
+            compose.onNodeWithText("C").assertExists()
+            compose.runOnIdle { screen.value = "home" }
+            compose.onNodeWithTag("home-exam-200").assertDoesNotExist()
+            compose.runOnIdle { screen.value = "subject" }
+            compose.onNodeWithTag("subject-exam-date").assertTextContains("C")
+        }
+    }
+
+    @Test fun cancelAsksFirstThenOffersRegistrationForTheSameSitting() {
+        Fixture().use { fixture ->
+            fixture.registered = true
+            val account = fixture.connectedAccount()
+            val layout = mutableStateOf(ExamLayout.DATE_TILES)
+            compose.setContent {
+                TaktTheme {
+                    UisExamTermsScreen(course, listOf(course), account, layout.value,
+                        authenticateDevice = null, onBack = {}, onOpenUisSettings = {})
+                }
+            }
+            val cancel = "uis-exam-cancel-200"
+            val register = "uis-exam-register-200"
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasTestTag(cancel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            for (mode in ExamLayout.entries) {
+                compose.runOnIdle { layout.value = mode }
+                val places = compose.onNodeWithText("1/25").getUnclippedBoundsInRoot()
+                val term = compose.onNodeWithTag("uis-exam-term-200").getUnclippedBoundsInRoot()
+                compose.onNodeWithText("Зареєстровано в UIS").assertExists()
+                val registered = compose.onNodeWithTag("exam-registration-status").getUnclippedBoundsInRoot()
+                val cancelButton = compose.onNodeWithTag(cancel)
+                val cancelBounds = cancelButton.getUnclippedBoundsInRoot()
+                cancelButton.assertTouchHeightIsEqualTo(48.dp)
+                val startInset = if (mode == ExamLayout.AGENDA) 34.dp else 16.dp
+                assertTrue(kotlin.math.abs((registered.left - term.left - startInset).value) <= 1f)
+                assertTrue(kotlin.math.abs((cancelBounds.left - registered.right - 8.dp).value) <= 1f)
+                assertTrue(kotlin.math.abs((term.right - cancelBounds.right - 16.dp).value) <= 1f)
+                assertTrue(kotlin.math.abs((places.right - cancelBounds.right).value) <= 1f)
+            }
+            compose.onNodeWithTag(cancel).performClick()
+            compose.onNodeWithTag("uis-exam-cancel-confirmation").assertExists()
+            assertEquals(0, fixture.writes.get())
+            compose.onNodeWithText("Залишити реєстрацію").performClick()
+            compose.onNodeWithTag("uis-exam-cancel-confirmation").assertDoesNotExist()
+            assertEquals(0, fixture.writes.get())
+            compose.onNodeWithTag(cancel).performClick()
+            compose.onNodeWithTag("uis-exam-confirm-cancel").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasTestTag(register) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(1, fixture.writes.get())
+            assertTrue(account.examRegistrations.value.isEmpty())
+            val registerButton = compose.onNodeWithTag(register)
+            val card = compose.onNodeWithTag("uis-exam-term-200").getUnclippedBoundsInRoot()
+            val button = registerButton.getUnclippedBoundsInRoot()
+            val buttonStartInset = if (layout.value == ExamLayout.AGENDA) 34.dp else 16.dp
+            assertTrue(kotlin.math.abs((button.left - card.left - buttonStartInset).value) <= 1f)
+            assertTrue(kotlin.math.abs((card.right - button.right - 16.dp).value) <= 1f)
+            registerButton.assertTouchHeightIsEqualTo(48.dp)
+            compose.onNodeWithText("0/25").assertExists()
+            registerButton.performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasTestTag(cancel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals("200", account.examRegistrations.value.single().id)
+            assertEquals(2, fixture.writes.get())
+        }
+    }
 
     @Test fun expiredDetailsKeepConfirmedSittingAndRequireRefreshBeforeActions() {
         Fixture().use { fixture ->
@@ -67,7 +418,7 @@ class UisExamWorkflowTest {
             assertEquals(UisResult.DISCONNECTED, account.session.state.value)
             compose.onNodeWithTag("uis-exam-term-200").assertExists()
             compose.onNodeWithText(signInMessage).assertExists()
-            compose.onNodeWithText(unregisterLabel).assertIsNotEnabled()
+            compose.onNodeWithTag("uis-exam-cancel-200").assertIsNotEnabled()
             val persisted = fixture.reopen()
             assertEquals("200", account.examRegistrations.value.single().id)
             assertEquals(account.examRegistrations.value, persisted.examRegistrations.value)
@@ -75,14 +426,14 @@ class UisExamWorkflowTest {
 
             fixture.detailsResponse = { duration(60) }
             fixture.connect(account)
-            compose.onNodeWithText(unregisterLabel).assertIsNotEnabled()
+            compose.onNodeWithTag("uis-exam-cancel-200").assertIsNotEnabled()
             compose.onNodeWithContentDescription("Оновити терміни").performClick()
             compose.waitUntil(5_000) {
-                compose.onAllNodes(hasText(unregisterLabel) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasTestTag("uis-exam-cancel-200") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(60, account.examRegistrations.value.single().durationMinutes)
             compose.onNodeWithText(signInMessage).assertDoesNotExist()
-            compose.onNodeWithText(unregisterLabel).assertIsEnabled()
+            compose.onNodeWithTag("uis-exam-cancel-200").assertIsEnabled()
             assertEquals(0, fixture.writes.get())
         }
     }
@@ -229,8 +580,16 @@ class UisExamWorkflowTest {
         val detailsRequests = AtomicInteger()
         val writes = AtomicInteger()
         @Volatile var registered = false
+        @Volatile var registrationOffered = true
+        @Volatile var sittingDate = "01/15/2099"
+        @Volatile var openingDate = "01/10/2099"
+        @Volatile var autoExamNow: Instant? = null
+        @Volatile var result = ""
         @Volatile var detailsResponse: () -> MockResponse = { MockResponse().setResponseCode(503) }
-        @Volatile var listResponse: () -> MockResponse = { authenticated(sittings(registered, offered = !registered)) }
+        @Volatile var listResponse: () -> MockResponse = {
+            authenticated(sittings(registered, offered = !registered, date = sittingDate, opening = openingDate,
+                actionOffered = registrationOffered))
+        }
         init {
             uis.server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
@@ -239,7 +598,23 @@ class UisExamWorkflowTest {
                         registered = true
                         authenticated("")
                     }
+                    "$examList?termin=200;$study;odhlasit_ihned=1" -> {
+                        writes.incrementAndGet()
+                        registered = false
+                        authenticated("")
+                    }
                     "$examList?$study;zalozka=1;lang=en" -> listResponse()
+                    "/auth/studijni/studijni_povinnosti.pl?$study;lang=en" -> authenticated("""
+                        <form name="formular"><input name="obdobi" value="34">
+                        <select name="studium"><option value="12" selected>Study</option></select></form>
+                        <table id="tmtab_1"><tr><td colspan="6">1st semester</td></tr>
+                        <tr><td><a href="/auth/katalog/syllabus.pl?predmet=235">XYZ_6B</a></td>
+                        <td>Synthetic UIS course</td><td>exm</td><td>5</td><td>1x</td><td>ENROLLED</td></tr></table>
+                    """.trimIndent())
+                    "/auth/student/pruchod_studiem.pl?$study;vyber=podrobne_vybrane_obdobi;lang=en" -> authenticated("""
+                        <table><tr><th>Code</th><th>Result</th><th>Entered</th></tr>
+                        <tr><td>XYZ_6B</td><td>$result</td><td>12/09/2020 (fulfilled: 08.12.2020)</td></tr></table>
+                    """.trimIndent())
                     "/auth/student/terminy_info.pl?termin=200;$study;lang=en" -> {
                         detailsRequests.incrementAndGet()
                         detailsResponse()
@@ -252,7 +627,7 @@ class UisExamWorkflowTest {
         }
 
         fun reopen(): UniversityAccountRepository =
-            UniversityAccountRepository(context, studentScope = scope)
+            UniversityAccountRepository(context, studentScope = scope, autoExamClock = { autoExamNow ?: Instant.now() })
 
         fun connectedAccount(): UniversityAccountRepository = reopen().also(::connect)
 
@@ -274,21 +649,23 @@ class UisExamWorkflowTest {
         const val study = "studium=12;obdobi=34"
         const val examList = "/auth/student/terminy_seznam.pl"
         const val signInMessage = "Увійди в UIS або підтвердь код у налаштуваннях."
-        const val unregisterLabel = "Скасувати реєстрацію"
 
         fun authenticated(html: String) = MockResponse().setBody("<a href='/system/logout.pl'>Logout</a>$html")
         fun loginPage() = MockResponse().setBody("<form><input name='credential_1'></form>")
         fun duration(minutes: Int) = authenticated("<table><tr><td>Duration of event:</td><td>$minutes minutes</td></tr></table>")
 
-        fun sittings(registered: Boolean, offered: Boolean): String {
+        fun sittings(registered: Boolean, offered: Boolean, date: String = "01/15/2099", opening: String = "01/10/2099",
+            actionOffered: Boolean = true): String {
             val action = if (registered) "odhlasit_ihned" else "prihlasit_ihned"
             val label = if (registered) "Unregister from an exam date now" else "Register for an exam date now"
+            val actionLink = if (registered || actionOffered)
+                "<a href='$examList?termin=200;$study;$action=1' title='$label'>Action</a>" else ""
             val row = """
                 <tr><td>XYZ_6B</td><td><a href='/auth/katalog/syllabus.pl?predmet=235'>Course</a></td>
-                <td>01/15/2099 09:00 (Thu)</td><td>T-201</td><td>examination<br>(written)</td><td>1/25</td>
-                <td>01/10/2099 08:00<br>01/14/2099 23:00<br>01/14/2099 23:00</td>
+                <td>$date 09:00</td><td>T-201</td><td>examination<br>(written and oral)</td><td>${if (registered) 1 else 0}/25</td>
+                <td>$opening 08:00<br>01/14/2099 23:00<br>01/14/2099 23:00</td>
                 <td><a href='terminy_info.pl?termin=200;$study'>Details</a></td>
-                <td><a href='$examList?termin=200;$study;$action=1' title='$label'>Action</a></td></tr>
+                <td>$actionLink</td></tr>
             """.trimIndent()
             return """
                 <form><input name='studium' value='12'><input name='obdobi' value='34'>

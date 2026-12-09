@@ -1,6 +1,7 @@
 package com.kpyruy.takt.core.data.uis
 
 import com.kpyruy.takt.core.data.UisExamRegistrationOutcome.*
+import com.kpyruy.takt.core.data.UisExamRefusal
 import com.kpyruy.takt.core.data.findCourse
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.CourseStatus
@@ -180,6 +181,36 @@ class UisExamRegistrationTest {
         assertEquals(listOf(list, list, "$UIS_EXAM_LIST?termin=200;$context;prihlasit_ihned=1", list), paths(4))
     }
 
+    @Test fun recognizesScopedApplicationLinkAndReportsRefusalAfterOneSubmissionAndReadBack() {
+        connect()
+        val application = "$UIS_EXAM_APPLICATION?termin=200;$context;lang=en"
+        val link = """<a href="$application">Go to application Register for an exam date</a>"""
+        val offered = sittings("", "", actions = row("200", "XYZ_6B", "235", action = link))
+        enqueue(offered)
+        val selected = client.readExamTerms().single()
+        assertTrue(selected.canRegister)
+        enqueue(offered)
+        enqueue("""
+            <form method="post" action="$UIS_EXAM_APPLICATION">
+              <input type="hidden" name="termin" value="200"><input type="hidden" name="studium" value="12">
+              <input type="hidden" name="obdobi" value="34"><input type="hidden" name="lang" value="en">
+              <input type="submit" name="prihlasit" value="Register for an exam date">
+            </form>
+        """)
+        enqueue("""<p class="error">There are no free places for this exam date.</p>""")
+        enqueue(offered)
+        val result = client.setExamRegistration(selected, true)
+        assertEquals(NOT_CONFIRMED, result.outcome)
+        assertEquals(UisExamRefusal.FULL, result.refusal)
+        assertFalse(result.terms.single().registered)
+        assertEquals(listOf(list, list, application), paths(3))
+        val write = requireNotNull(server.takeRequest(1, TimeUnit.SECONDS))
+        assertEquals(UIS_EXAM_APPLICATION, write.path)
+        assertEquals("POST", write.method)
+        assertTrue(write.body.readUtf8().contains("termin=200"))
+        assertEquals(listOf(list), paths(1))
+    }
+
     @Test fun readBackDoesNotConfirmADifferentSittingWithTheSameId() {
         connect()
         val eligible = sittings("", row("200", "XYZ_6B", "235", action = register("200")))
@@ -220,12 +251,12 @@ class UisExamRegistrationTest {
     private fun detail(id: String) = "$UIS_EXAM_DETAILS?termin=$id;$context;lang=en"
     private val duration = "<table><tr><td>Duration of event:</td><td>60 minutes</td></tr></table>"
 
-    private fun sittings(registered: String, offered: String): String = """
+    private fun sittings(registered: String, offered: String, actions: String = ""): String = """
         <form><input name="studium" value="12"><input name="obdobi" value="34">
         <select name="filtr_predmet"><option value="0" selected>All</option></select></form>
         ${table("table_1", "Log out", registered)}
         ${table("table_2", "Register", offered)}
-        ${table("table_3", "Actions", "")}
+        ${table("table_3", "Actions", actions)}
     """
 
     private fun table(id: String, action: String, rows: String) = """

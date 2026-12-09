@@ -35,7 +35,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun HomeAssessmentRow(item: GradeItem, courseCode: String, onClick: () -> Unit) {
+internal fun HomeAssessmentRow(item: GradeItem, courseCode: String, modifier: Modifier) {
     val subjectColor = taktSubjectColor(item.courseId)
     val icon = when (item.type) {
         GradeItemType.TEST, GradeItemType.MIDTERM -> Icons.Outlined.Quiz
@@ -43,7 +43,7 @@ internal fun HomeAssessmentRow(item: GradeItem, courseCode: String, onClick: () 
         GradeItemType.LAB -> Icons.Outlined.Science
         else -> Icons.Outlined.Assignment
     }
-    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("home-assessment-${item.id}")) {
+    Surface(modifier = Modifier.fillMaxWidth().testTag("home-assessment-${item.id}").then(modifier)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -61,7 +61,6 @@ internal fun HomeAssessmentRow(item: GradeItem, courseCode: String, onClick: () 
                     contributesToGrade = item.contributesToGrade,
                     tagPrefix = "home-assessment-${item.id}",
                 )
-                if (item.isAwaitingResult) Text(t(UiKey.TEXT_AWAITING_GRADE), style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.padding(end = 7.dp), horizontalAlignment = Alignment.End) {
                 Text(

@@ -48,6 +48,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.data.UisExamTerm
+import com.kpyruy.takt.core.data.UisExamAttempt
+import com.kpyruy.takt.core.data.attemptNumber
+import com.kpyruy.takt.core.data.uisExamNow
+import com.kpyruy.takt.core.ui.components.ExamAttemptResult
 import com.kpyruy.takt.core.ui.components.TaktIconButton
 import java.time.LocalDate
 import com.kpyruy.takt.core.model.ExamEligibility
@@ -82,6 +86,7 @@ internal fun CourseExamTab(
     onSaveExamInfo: (ExamInfo) -> Unit,
     onAdmission: () -> Unit,
     registeredExams: List<UisExamTerm>,
+    examAttempts: List<UisExamAttempt>,
     onOpenExamTerms: (() -> Unit)?,
 ) {
     var showEditor by remember { mutableStateOf(false) }
@@ -103,13 +108,20 @@ internal fun CourseExamTab(
     val nextAssessment = datedAssessments.filter { it.dueDate?.isBefore(today) == false }.minByOrNull { requireNotNull(it.dueDate) }
         ?: datedAssessments.maxByOrNull { requireNotNull(it.dueDate) }
     val scheduled = examInfo ?: nextAssessment?.let { ExamInfo(courseId, it.id, it.dueDate, null, null, null) }
+    val latest = remember(registeredExams, examAttempts) {
+        val records = examAttempts + registeredExams.map { UisExamAttempt(it) }
+        records.filter { it.term.isExam }.maxByOrNull { it.term.start } ?: records.maxByOrNull { it.term.start }
+    }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        if (registeredExams.isNotEmpty() && onOpenExamTerms != null) {
-            registeredExams.forEach { term ->
-                val time = term.start.toLocalTime().toString() + (term.end?.let { "–${it.toLocalTime()}" } ?: "–…")
-                SubjectExamDateCard(term.start.toLocalDate(), t(UiKey.UIS_EXAM_REGISTERED_DATE),
-                    listOfNotNull(time, term.displayRoom).joinToString(" · "), onOpenExamTerms)
-            }
+        if (latest != null && onOpenExamTerms != null) {
+            val term = latest.term
+            val finished = term.hasEnded(uisExamNow())
+            val time = term.start.toLocalTime().toString() + (term.end?.let { "–${it.toLocalTime()}" } ?: "–…")
+            SubjectExamDateCard(term.start.toLocalDate(),
+                t(if (finished) UiKey.TEXT_EXAM else UiKey.UIS_EXAM_REGISTERED_DATE),
+                listOfNotNull(time, term.displayRoom).joinToString(" · "), onOpenExamTerms,
+                caption = if (term.isExam) t(uiMessage(UiKey.UIS_EXAM_ATTEMPT_NUMBER, examAttempts.attemptNumber(term))) else null,
+                result = if (finished && term.isExam) ({ ExamAttemptResult(latest.grade) }) else null)
         } else {
             val time = scheduled?.startTime?.let { start ->
                 scheduled.endTime?.let { "$start–$it" } ?: start.toString()
@@ -176,7 +188,7 @@ internal fun CourseExamTab(
         }
         CompactAdmission(eligibility, tasks.firstOrNull { it.requiredForExam && !it.meetsAdmissionRequirement }?.title
             ?: gradeItems.firstOrNull { it.requiredForExam && !it.meetsAdmissionRequirement }?.title, onAdmission)
-        if (registeredExams.isEmpty()) examInfo?.notes?.takeIf { it.isNotBlank() }?.let { SmallText(it) }
+        if (latest == null) examInfo?.notes?.takeIf { it.isNotBlank() }?.let { SmallText(it) }
         Spacer(Modifier.height(12.dp))
     }
 
@@ -202,6 +214,7 @@ private fun SubjectExamDateCard(
     onClick: () -> Unit,
     caption: String? = null,
     onEdit: (() -> Unit)? = null,
+    result: (@Composable () -> Unit)? = null,
 ) {
     GlassSurface(Modifier.fillMaxWidth().testTag("subject-exam-date").clickable(role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(22.dp)) {
@@ -214,6 +227,7 @@ private fun SubjectExamDateCard(
                 date?.let { SmallText(it.format(DateTimeFormatter.ofPattern("MMM yyyy", TaktI18n.locale)).uppercase(TaktI18n.locale)) }
                 if (details.isNotBlank()) Text(details, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                 caption?.let { SmallText(it) }
+                result?.invoke()
             }
             if (onEdit == null) Icon(Icons.Default.CalendarMonth, null, Modifier.size(20.dp))
             else TaktIconButton(Icons.Default.Edit, t(UiKey.TEXT_EDIT_EXAM_DATA), onEdit)

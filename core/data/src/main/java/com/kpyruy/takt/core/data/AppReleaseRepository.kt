@@ -9,13 +9,15 @@ import kotlinx.coroutines.sync.Mutex
 
 /** Device-local update preferences; deliberately absent from study-data backup. */
 data class AppReleasePreferences(val automaticChecks: Boolean = true, val latest: AppRelease? = null,
-    val lastSuccessfulCheck: Long? = null, val dismissedVersion: String? = null, val retryAfter: Long? = null)
+    val lastSuccessfulCheck: Long? = null, val dismissedVersion: String? = null, val retryAfter: Long? = null,
+    val seenWhatsNewVersion: String? = null)
 interface AppReleasePreferenceStore { fun read(): AppReleasePreferences; fun write(value: AppReleasePreferences) }
 enum class AppReleaseError { NETWORK, RATE_LIMITED, INVALID_RESPONSE, UNAVAILABLE }
 class AppReleaseException(val reason: AppReleaseError, val retryAt: Long? = null) : Exception(reason.name)
 data class AppReleaseState(val installedVersion: String, val automaticChecks: Boolean = true,
     val latest: AppRelease? = null, val lastSuccessfulCheck: Long? = null, val dismissedVersion: String? = null,
-    val checking: Boolean = false, val error: AppReleaseError? = null) {
+    val checking: Boolean = false, val error: AppReleaseError? = null,
+    val whatsNewVersion: String? = null, val showWhatsNew: Boolean = false) {
     val availableUpdate: AppRelease? get() = latest?.takeIf { it.isNewerThan(installedVersion) }
     val promptUpdate: AppRelease? get() = availableUpdate?.takeIf {
         automaticChecks && AppVersion.parse(it.tag) != dismissedVersion?.let(AppVersion::parse)
@@ -23,15 +25,36 @@ data class AppReleaseState(val installedVersion: String, val automaticChecks: Bo
 }
 
 class AppReleaseRepository(private val installedVersion: String, private val store: AppReleasePreferenceStore,
-    private val fetchLatest: suspend () -> AppRelease, private val clock: () -> Long = System::currentTimeMillis) {
+    private val fetchLatest: suspend () -> AppRelease, private val clock: () -> Long = System::currentTimeMillis,
+    private val isUpdate: Boolean = false) {
+    private val whatsNewVersion = WHATS_NEW_VERSION.takeIf { AppVersion.parse(it) == AppVersion.parse(installedVersion) }
     private var preferences = store.read()
+
+    init {
+        // A fresh install has already started on this release, including if it is later reinstalled over itself.
+        if (!isUpdate && whatsNewVersion != null && preferences.seenWhatsNewVersion == null) {
+            preferences = preferences.copy(seenWhatsNewVersion = whatsNewVersion)
+            store.write(preferences)
+        }
+    }
+
     private val mutableState = MutableStateFlow(snapshot())
     val state = mutableState.asStateFlow()
     private val checkMutex = Mutex()
     private var nextAutomaticAttempt = preferences.retryAfter ?: 0L
 
     private fun snapshot() = AppReleaseState(installedVersion, preferences.automaticChecks,
-        preferences.latest, preferences.lastSuccessfulCheck, preferences.dismissedVersion)
+        preferences.latest, preferences.lastSuccessfulCheck, preferences.dismissedVersion,
+        whatsNewVersion = whatsNewVersion,
+        showWhatsNew = isUpdate && whatsNewVersion != null && preferences.seenWhatsNewVersion != whatsNewVersion)
+
+    @Synchronized fun dismissWhatsNew() {
+        val version = whatsNewVersion ?: return
+        if (!mutableState.value.showWhatsNew) return
+        preferences = preferences.copy(seenWhatsNewVersion = version)
+        store.write(preferences)
+        mutableState.value = mutableState.value.copy(showWhatsNew = false)
+    }
 
     suspend fun check(force: Boolean = false) {
         // Foreground and Settings may request together. The active check supplies both consumers.
@@ -83,6 +106,7 @@ class AppReleaseRepository(private val installedVersion: String, private val sto
     }
 
     companion object {
+        private const val WHATS_NEW_VERSION = "0.6.0"
         private const val CHECK_INTERVAL = 86_400_000L
         private const val FAILURE_RETRY_INTERVAL = 300_000L
     }

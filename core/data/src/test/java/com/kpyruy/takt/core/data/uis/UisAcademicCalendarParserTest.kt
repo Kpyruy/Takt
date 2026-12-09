@@ -1,6 +1,8 @@
 package com.kpyruy.takt.core.data.uis
 
 import java.time.LocalDate
+import com.kpyruy.takt.core.model.AcademicDayOff
+import com.kpyruy.takt.core.model.AcademicDayOffKind.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -20,7 +22,30 @@ class UisAcademicCalendarParserTest {
         assertEquals(LocalDate.of(2026, 12, 12), result.studyEnd)
         assertEquals(LocalDate.of(2026, 12, 14), result.examStart)
         assertEquals(LocalDate.of(2027, 2, 13), result.examEnd)
+        assertEquals(listOf(AcademicDayOff(LocalDate.of(2026, 12, 21), LocalDate.of(2027, 1, 2),
+            CHRISTMAS_BREAK)), result.daysOff)
         val duringExams = UisAcademicCalendarParser.parse(html, LocalDate.of(2027, 1, 10))
         assertEquals(result, duringExams)
+    }
+
+    @Test fun recognizesExplicitDaysOffWithoutInferringThemFromEmptyOrWeekendDates() {
+        val html = """
+            <table>
+              <tr><td>21. 9. 2026 – 12. 12. 2026</td><td>Výučba</td></tr>
+              <tr><td>1. 11. 2026</td><td>Deň pracovného pokoja</td></tr>
+              <tr><td>11/17/2026</td><td>Rector’s day off</td></tr>
+              <tr><td>11/18/2026</td><td>Dean’s day off</td></tr>
+              <tr><td>11/19/2026 – 11/20/2026</td><td>Break between lectures</td></tr>
+              <tr><td>2. 11. 2026</td><td>Imatrikulácia</td></tr>
+              <tr><td>11/23/2026 12:00 – 11/23/2026 23:59</td><td>Rector's day off</td></tr>
+              <tr><td>2. 11. 2027</td><td>Rektorské voľno</td></tr>
+            </table>
+        """
+        val result = UisAcademicCalendarParser.parse(html, LocalDate.of(2026, 11, 1))
+        assertEquals(listOf(
+            AcademicDayOff(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 1), PUBLIC_HOLIDAY),
+            AcademicDayOff(LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 17), RECTOR),
+            AcademicDayOff(LocalDate.of(2026, 11, 18), LocalDate.of(2026, 11, 18), DEAN),
+        ), result.daysOff)
     }
 }

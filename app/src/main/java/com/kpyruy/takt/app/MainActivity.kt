@@ -128,6 +128,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     repository.refreshStudentHubInBackground()
+                    taktApplication.checkUisChanges()
                 }
             }
 
@@ -196,6 +197,7 @@ class MainActivity : FragmentActivity() {
                             universityAccountRepository = dataContainer.universityAccountRepository,
                             authenticateDevice = ::authenticateForAccount,
                             appReleaseRepository = taktApplication.appReleaseRepository,
+                            canShowReleaseNotes = restoreStatus == BackupRestoreStatus.READY && !showRecovery,
                             onStartTour = { showGuidedTour = true },
                             onFirstContent = { firstFrameReady = true },
                         )

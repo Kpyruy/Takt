@@ -311,7 +311,7 @@ internal fun AppSettings.toBackup() = BackupSettings(
 )
 
 internal fun BackupPayload.restoredSettings(local: AppSettings, wallpaper: String?) =
-    settings.toModel(local.uisCurrentSemester ?: aisCurrentSemester, wallpaper)
+    settings.toModel(local.uisCurrentSemester ?: uisCurrentSemester, wallpaper)
 
 internal fun BackupSettings.toModel(localUisCurrentSemester: Int? = null, localWallpaper: String? = null) = AppSettings(
     addButtonPlacement = com.kpyruy.takt.core.model.AddButtonPlacement.valueOf(addButtonPlacement),
@@ -365,8 +365,14 @@ internal fun BackupSettings.toModel(localUisCurrentSemester: Int? = null, localW
 
 internal fun Map<Int, SemesterPeriod>.toBackup(): List<BackupSemesterPeriod> = entries.sortedBy { it.key }.map { (semester, period) ->
     BackupSemesterPeriod(semester, period.studyStart?.toString(), period.studyEnd?.toString(),
-        period.examStart?.toString(), period.examEnd?.toString(), period.assessmentMode.name)
+        period.examStart?.toString(), period.examEnd?.toString(), period.assessmentMode.name,
+        period.daysOff.map { BackupAcademicDayOff(it.start.toString(), it.end.toString(), it.kind.name) },
+        period.timetableDaysOff.sorted().map(LocalDate::toString))
 }
+
+internal fun BackupAcademicDayOff.toModel() = com.kpyruy.takt.core.model.AcademicDayOff(
+    LocalDate.parse(start), LocalDate.parse(end), com.kpyruy.takt.core.model.AcademicDayOffKind.valueOf(kind),
+)
 
 internal fun List<BackupSemesterPeriod>.toModel(): Map<Int, SemesterPeriod> = mapNotNull { saved ->
     runCatching {
@@ -377,6 +383,8 @@ internal fun List<BackupSemesterPeriod>.toModel(): Map<Int, SemesterPeriod> = ma
             examEnd = saved.examEnd?.let(LocalDate::parse),
             assessmentMode = runCatching { AssessmentPhaseMode.valueOf(saved.assessmentMode) }
                 .getOrDefault(AssessmentPhaseMode.AUTO),
+            daysOff = saved.daysOff.map(BackupAcademicDayOff::toModel),
+            timetableDaysOff = saved.timetableDaysOff.mapTo(mutableSetOf(), LocalDate::parse),
         )
         (saved.semester to period).takeIf { saved.semester > 0 && period.hasValidDates() }
     }.getOrNull()

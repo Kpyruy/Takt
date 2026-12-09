@@ -11,6 +11,31 @@ class AppReleaseRepositoryTest {
         override fun read() = snapshot
         override fun write(value: AppReleasePreferences) { snapshot = value }
     }
+
+    @Test fun upgradeOffersNotesOfflineUntilDismissed() {
+        val store = Store(AppReleasePreferences(automaticChecks = false))
+        fun open() = AppReleaseRepository("0.6.0+dev", store, { error("Offline") }, isUpdate = true)
+
+        assertNull(AppReleaseRepository("0.5.0", store, { release }, isUpdate = true).state.value.whatsNewVersion)
+        val upgraded = open()
+        assertEquals("0.6.0", upgraded.state.value.whatsNewVersion)
+        assertTrue(upgraded.state.value.showWhatsNew)
+        assertTrue(open().state.value.showWhatsNew)
+        upgraded.dismissWhatsNew()
+        assertFalse(open().state.value.showWhatsNew)
+        assertEquals("0.6.0", open().state.value.whatsNewVersion)
+        assertFalse(AppReleaseRepository("0.6.0", store, { release }, isUpdate = true).state.value.showWhatsNew)
+    }
+
+    @Test fun freshInstallDoesNotOfferNotesThenOrOnSameReleaseReinstall() {
+        val store = Store()
+        val fresh = AppReleaseRepository("0.6.0", store, { release })
+
+        assertFalse(fresh.state.value.showWhatsNew)
+        assertEquals("0.6.0", fresh.state.value.whatsNewVersion)
+        assertFalse(AppReleaseRepository("0.6.0", store, { release }, isUpdate = true).state.value.showWhatsNew)
+        assertNull(AppReleaseRepository("0.7.0", store, { release }, isUpdate = true).state.value.whatsNewVersion)
+    }
     @Test fun successfulCheckIsCachedForOneDayAndManualCheckForcesRefresh() = runBlocking {
         var calls = 0
         var now = 1000L

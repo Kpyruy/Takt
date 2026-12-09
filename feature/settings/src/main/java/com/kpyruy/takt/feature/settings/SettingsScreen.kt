@@ -69,6 +69,7 @@ import com.kpyruy.takt.core.data.TaktDocumentStore
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.model.AppSettings
+import com.kpyruy.takt.core.model.SemesterPeriod
 import com.kpyruy.takt.core.ui.components.ScreenHeader
 import com.kpyruy.takt.core.ui.components.SectionCard
 import java.time.LocalDate
@@ -123,7 +124,13 @@ fun SettingsScreen(
     }
     val page = if (backupReview == null) route.reviewOrigin ?: route else route
     var routeChanges by remember { mutableStateOf(0) }
-    var periodDrafts by remember(settings.semesterPeriods) { mutableStateOf(settings.semesterPeriods) }
+    val editablePeriods = remember(settings.semesterPeriods) {
+        settings.semesterPeriods.mapValues { (_, period) ->
+            period.copy(daysOff = emptyList(), timetableDaysOff = emptySet())
+        }
+            .filterValues { !it.isEmpty }
+    }
+    var periodDrafts by remember(editablePeriods) { mutableStateOf(editablePeriods) }
     fun navigate(next: SettingsRoute) {
         routeChanges++
         route = next
@@ -312,15 +319,22 @@ fun SettingsScreen(
         SemesterPeriodsPage(
             semesters = (courses.map { it.semester } + settings.semesterPeriods.keys + listOfNotNull(currentSemester)).distinct().sorted(),
             currentSemester = currentSemester,
-            settings = settings,
+            savedPeriods = editablePeriods,
             drafts = periodDrafts,
             onDraftChange = { periodDrafts = it },
             onBack = {
-                periodDrafts = settings.semesterPeriods
+                periodDrafts = editablePeriods
                 navigate(SettingsRoute.ROOT)
             },
             message = backupMessage,
-            onSave = { periods -> settingsRepository.setSemesterPeriods(periods) },
+            onSave = { periods -> settingsRepository.updateSemesterPeriods { current ->
+                (current.keys + periods.keys).associateWith { semester ->
+                    (periods[semester] ?: SemesterPeriod()).copy(
+                        daysOff = current[semester]?.daysOff.orEmpty(),
+                        timetableDaysOff = current[semester]?.timetableDaysOff.orEmpty(),
+                    )
+                }
+            } },
             onReviewDocuments = if (documentStore.isConnected) {
                 { reviewDocuments(setOf(BackupSection.PERIODS)) }
             } else null,

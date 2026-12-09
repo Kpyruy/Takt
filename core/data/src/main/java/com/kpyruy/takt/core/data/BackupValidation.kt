@@ -15,7 +15,7 @@ internal fun BackupPayload.validated(): BackupPayload {
         require(version in 1..BackupPayload.CURRENT_VERSION) { "Unsupported Takt backup version: $version" }
     }
     section("studentHub") { studentHub?.validated() }
-    section("aisCurrentSemester") { require(aisCurrentSemester == null || aisCurrentSemester in 1..30) }
+    section("uisCurrentSemester") { require(uisCurrentSemester == null || uisCurrentSemester in 1..30) }
     val courseIds = courses.map { it.id }.toSet()
     section("courses") {
         unique(courses.map { it.id })
@@ -208,7 +208,8 @@ private fun BackupSettings.validate(courseIds: Set<String>) {
     semesterPeriods.forEach {
         require(it.semester > 0) { "Invalid semester" }
         val period = SemesterPeriod(it.studyStart?.let(LocalDate::parse), it.studyEnd?.let(LocalDate::parse),
-            it.examStart?.let(LocalDate::parse), it.examEnd?.let(LocalDate::parse), enumValue(it.assessmentMode))
+            it.examStart?.let(LocalDate::parse), it.examEnd?.let(LocalDate::parse), enumValue(it.assessmentMode),
+            it.daysOff.map(BackupAcademicDayOff::toModel), it.timetableDaysOff.mapTo(mutableSetOf(), LocalDate::parse))
         require(period.hasValidDates()) { "Invalid semester dates" }
     }
     homeWorkFilter.let {

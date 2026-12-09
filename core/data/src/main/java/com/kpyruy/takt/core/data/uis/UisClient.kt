@@ -116,13 +116,14 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         }
     }
 
-    fun readStudyPlan(): UisStudyPlan {
+    fun readStudyPlan(includeSlovakNames: Boolean = true): UisStudyPlan {
         val target = primaryStudyContext?.let { (id, period) -> "auth/studijni/studijni_povinnosti.pl?studium=$id;obdobi=$period;lang=en" } ?: "auth/studijni/studijni_povinnosti.pl?lang=en"
         val page = exchange(origin.resolve(target)!!)
         check(isAuthenticated(page)) { "UIS session expired while reading the study plan" }
         val english = UisStudyPlanParser.parse(page.html)
         primaryStudyContext = english.studyId to english.periodId
         teachingPlan = english
+        if (!includeSlovakNames) return english
         val slovakPage = exchange(origin.resolve("auth/studijni/studijni_povinnosti.pl?studium=${english.studyId};obdobi=${english.periodId};lang=sk")!!)
         check(isAuthenticated(slovakPage)) { "UIS session expired while reading Slovak course names" }
         val slovak = UisStudyPlanParser.slovakTitles(slovakPage.html)
@@ -170,7 +171,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         val slovakPage = exchange(origin.resolve("auth/studijni/studijni_povinnosti.pl?studium=${study.id};obdobi=${plan.periodId};lang=sk")!!)
         if (!isAuthenticated(slovakPage)) throw com.kpyruy.takt.core.data.TeachingAuthenticationRequired()
         val slovakTitles = UisStudyPlanParser.slovakTitles(slovakPage.html)
-        val results = readStudyResults(study.id,plan.periodId)
+        val results = readStudyResults(study.id,plan.periodId).official
         val courses = plan.courses.map { c ->
             val r=results[c.code]
             val cached=study.courses.firstOrNull { it.id=="uis:${study.id}:${c.subjectId}" }
@@ -234,35 +235,38 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         if (!allowed) return UisExamUpdate(terms, ACTION_UNAVAILABLE)
 
         val link = if (register) target.register else target.cancel
-        if (link != null) {
+        val refusal = if (link != null) {
             submitExamAction(link)
         } else {
             val form = target.registrationForm ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE)
             val page = exchange(form)
             if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
             val submission = UisExamParser.registrationSubmission(page.html, page.url, target)
-                ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE)
+                ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE, refusal = UisExamParser.actionRefusal(page.html))
             submitExamAction(submission.url, page.url, submission.fields)
         }
         val updated = readExamTerms()
         val readBack = updated.firstOrNull { it.id == selected.id }
         val confirmed = if (readBack == null) !register else matchesSelected(readBack) && readBack.registered == register
-        return UisExamUpdate(updated, if (confirmed) CONFIRMED else NOT_CONFIRMED)
+        return UisExamUpdate(updated, if (confirmed) CONFIRMED else NOT_CONFIRMED,
+            refusal = refusal.takeUnless { confirmed })
     }
 
-    private fun submitExamAction(url: HttpUrl, referer: HttpUrl? = null, fields: List<Pair<String, String>>? = null) {
+    private fun submitExamAction(url: HttpUrl, referer: HttpUrl? = null, fields: List<Pair<String, String>>? = null):
+        com.kpyruy.takt.core.data.UisExamRefusal? =
         try {
-            exchange(url, referer = referer, repeatedFields = fields, examWrite = true, destinationAllowed = { next ->
+            val response = exchange(url, referer = referer, repeatedFields = fields, examWrite = true, destinationAllowed = { next ->
                 next.encodedPath in setOf(UIS_EXAM_LIST, UIS_EXAM_APPLICATION) &&
                     next.encodedQuery.orEmpty().split(';', '&').all { part ->
                         part.isEmpty() || part.substringBefore('=') in setOf("studium", "obdobi", "termin", "zalozka", "lang")
                     }
             })
+            UisExamParser.actionRefusal(response.html)
         } catch (failure: Exception) {
-            // AIS may have received the request. Read it back before reporting the result.
+            // UIS may have received the request. Read it back before reporting the result.
             if (failure !is IOException && failure !is HttpFailure && failure !is ProtocolFailure) throw failure
+            null
         }
-    }
 
     private fun readExamList(): List<UisExamParser.Sitting> {
         val (study, period) = primaryStudyContext ?: readStudyPlan().let { it.studyId to it.periodId }
@@ -273,13 +277,13 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         return UisExamParser.list(page.html, page.url, study, period, LocalDate.now(ZoneId.of("Europe/Bratislava")))
     }
 
-    fun readStudyResults(studyId: String, periodId: String): Map<String, UisStudyResult> {
+    fun readStudyResults(studyId: String, periodId: String): UisStudyResults {
         require(studyId.all(Char::isDigit) && periodId.all(Char::isDigit))
         val page = exchange(origin.resolve(
             "auth/student/pruchod_studiem.pl?studium=$studyId;obdobi=$periodId;vyber=podrobne_vybrane_obdobi;lang=en")!!)
         check(isAuthenticated(page)) { "UIS session expired while reading study results" }
         rememberTeachingSyllabi(studyId, periodId, page.html)
-        return UisStudyResultsParser.parse(page.html)
+        return UisStudyResultsParser.parseReport(page.html)
     }
 
     fun readCourseTeachers(
@@ -542,7 +546,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         return UisAcademicCalendarParser.parse(page.html, today)
     }
 
-    fun readTimetable(url: HttpUrl): List<UisTimetableItem> {
+    fun readTimetable(url: HttpUrl): UisPersonalTimetable {
         val page = exchange(url)
         check(isAuthenticated(page)) { "UIS session expired while reading timetable" }
         val doc = Jsoup.parse(page.html, page.url.toString())
@@ -561,7 +565,8 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         fields["zobraz2"] = "Display"
         val listPage = exchange(target, fields, referer = page.url)
         check(isAuthenticated(listPage)) { "UIS session expired while reading timetable list" }
-        return UisTimetableParser.parse(listPage.html)
+        val daysOff = UisTimetableParser.daysOff(doc.text()) + UisTimetableParser.daysOff(Jsoup.parse(listPage.html).text())
+        return UisPersonalTimetable(UisTimetableParser.parse(listPage.html), daysOff)
     }
 
     fun readCourseLessons(code: String): List<UisTimetableItem> {

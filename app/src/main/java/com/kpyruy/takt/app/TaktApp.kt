@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import com.kpyruy.takt.core.ui.motion.TaktMotion
 import com.kpyruy.takt.core.model.ResolvedScheduleEvent
+import com.kpyruy.takt.core.model.HomeWorkEntry
 import com.kpyruy.takt.feature.calendar.ScheduleEventEditor
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -59,6 +60,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.kpyruy.takt.core.data.AppReleaseRepository
 import com.kpyruy.takt.feature.settings.AppUpdatePrompt
+import com.kpyruy.takt.feature.settings.WhatsNewSheet
 import com.kpyruy.takt.core.data.AppSettingsRepository
 import com.kpyruy.takt.core.data.BackupRepository
 import com.kpyruy.takt.core.data.TaktDocumentStore
@@ -72,6 +74,8 @@ import com.kpyruy.takt.core.data.ScheduleRepository
 import com.kpyruy.takt.core.data.StudyContentRepository
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.data.UniversityAccountRepository
+import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
+import com.kpyruy.takt.core.data.TeachingSessionUnavailable
 import com.kpyruy.takt.feature.settings.DeviceAuthenticationRequest
 import com.kpyruy.takt.core.ui.components.LocalCourseColorKeys
 import com.kpyruy.takt.core.ui.components.TaktFloatingAddFab
@@ -79,6 +83,9 @@ import com.kpyruy.takt.core.ui.components.TaktAddFab
 import com.kpyruy.takt.core.ui.components.TaktBottomNavigation
 import com.kpyruy.takt.core.ui.components.TaktNavItem
 import com.kpyruy.takt.core.ui.components.TaktIcons
+import com.kpyruy.takt.core.ui.components.SaveErrorDialog
+import com.kpyruy.takt.core.ui.components.rememberSaveAction
+import com.kpyruy.takt.core.ui.motion.rememberTaktHaptics
 import com.kpyruy.takt.feature.calendar.CalendarScreen
 import com.kpyruy.takt.feature.home.HomeScreen
 import com.kpyruy.takt.feature.settings.SettingsScreen
@@ -86,7 +93,10 @@ import com.kpyruy.takt.feature.studyplan.StudiesScreen
 import androidx.compose.ui.platform.LocalContext
 import com.kpyruy.takt.feature.subjects.SubjectDetailScreen
 import com.kpyruy.takt.feature.subjects.SubjectsScreen
+import com.kpyruy.takt.feature.subjects.AddGradeItemSheet
+import com.kpyruy.takt.feature.subjects.AddTaskSheet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
@@ -118,6 +128,7 @@ fun TaktApp(
     universityAccountRepository: UniversityAccountRepository,
     authenticateDevice: DeviceAuthenticationRequest,
     appReleaseRepository: AppReleaseRepository,
+    canShowReleaseNotes: Boolean,
     onStartTour: () -> Unit = {},
     onFirstContent: () -> Unit,
 ) {
@@ -268,7 +279,10 @@ fun TaktApp(
         )
     }
 
-    if (currentRoute != SETTINGS_ROUTE) {
+    val notesVersion = releaseState.whatsNewVersion
+    if (notesVersion != null && releaseState.showWhatsNew) {
+        if (canShowReleaseNotes) WhatsNewSheet(notesVersion, onDismiss = appReleaseRepository::dismissWhatsNew)
+    } else if (currentRoute != SETTINGS_ROUTE) {
         releaseState.promptUpdate?.let { release ->
             AppUpdatePrompt(release = release, onDismiss = appReleaseRepository::dismissUpdate)
         }
@@ -317,6 +331,15 @@ fun TaktApp(
                 .consumeWindowInsets(padding).captureTaktContentBackdrop(enabled = showRootNavigation).testTag("root-content"),
         ) {
             composable(Destination.HOME.route) {
+                val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
+                val examAttempts by universityAccountRepository.examAttempts.collectAsStateWithLifecycle()
+                val examAccountGeneration by universityAccountRepository.examAccountGeneration.collectAsStateWithLifecycle()
+                var cancelExamId by remember(examAccountGeneration) { mutableStateOf<String?>(null) }
+                var cancellingExam by remember { mutableStateOf(false) }
+                var editingTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+                var editingAssessmentId by rememberSaveable { mutableStateOf<String?>(null) }
+                val saves = rememberSaveAction()
+                val haptics = rememberTaktHaptics()
                 HomeScreen(
                     planningSnapshot = planningSnapshot,
                     studyContentRepository = studyContentRepository,
@@ -325,17 +348,91 @@ fun TaktApp(
                     onAddCourse = { startCreate(CreateItemType.COURSE) },
                     allowCourseCreation = !uisAccount,
                     onOpenCourse = ::openCourse,
-                    onOpenAssessment = { item ->
-                        navController.navigate("subject/${Uri.encode(item.courseId)}?tab=tasks")
-                    },
+                    onOpenAssessment = { editingAssessmentId = it.id },
                     onEventLongClick = { actionEvent = it },
+                    onEditTask = { editingTaskId = it.id },
+                    registeredExams = if (uisAccount) examRegistrations else emptyList(),
+                    examAttempts = if (uisAccount) examAttempts else emptyList(),
+                    onOpenExamTerms = { course -> startCreate(CreateItemType.EXAM, course.id) },
+                    onCancelExam = { term -> if (!cancellingExam) cancelExamId = term.id },
+                    onDeleteWork = { entry -> saves.queue {
+                        when (entry) {
+                            is HomeWorkEntry.Task -> studyContentRepository.deleteTask(entry.value.id)
+                            is HomeWorkEntry.Graded -> gradeRepository.deleteItem(entry.value.id)
+                        }
+                    } },
                 )
+                val cancelTerm = examRegistrations.firstOrNull { it.id == cancelExamId && it.registered && it.canCancel }
+                val cancelCourse = cancelTerm?.findCourse(courses)
+                if (uisAccount && cancelTerm != null && cancelCourse != null) {
+                    UisExamCancellationDialog(cancelCourse, cancelTerm, onDismiss = { cancelExamId = null }, onConfirm = {
+                        cancelExamId = null
+                        cancellingExam = true
+                        scope.launch {
+                            val message = try {
+                                val result = withExamDeviceAuthentication(authenticateDevice) {
+                                    universityAccountRepository.setExamRegistration(cancelCourse, cancelTerm, register = false)
+                                }
+                                result.errorLabel().also { if (it == null) haptics.confirm() }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: TeachingAuthenticationRequired) {
+                                UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS
+                            } catch (_: TeachingSessionUnavailable) {
+                                UiKey.TEXT_SIGN_IN_TO_UIS_OR_ENTER_THE_VERIFICATION_CODE_IN_SETTINGS
+                            } catch (_: Exception) {
+                                UiKey.UIS_EXAM_NOT_CONFIRMED
+                            } finally {
+                                cancellingExam = false
+                            }
+                            if (message != null) snackbarHostState.showSnackbar(t(message), withDismissAction = true)
+                        }
+                    })
+                }
+                SaveErrorDialog(saves)
+                if (editingTaskId != null) {
+                    snapshotState.value?.tasks?.firstOrNull { it.id == editingTaskId }?.let { task ->
+                        AddTaskSheet(task.courseId, task,
+                            onDismiss = { editingTaskId = null },
+                            onSave = { updated -> saves.launch {
+                                studyContentRepository.upsertTask(updated)
+                                haptics.confirm()
+                                editingTaskId = null
+                            } },
+                        )
+                    }
+                }
+                if (editingAssessmentId != null) {
+                    val planning = snapshotState.value
+                    val assessment = planning?.assessments?.firstOrNull { it.id == editingAssessmentId }
+                    val course = assessment?.let { item -> courses.firstOrNull { it.id == item.courseId } }
+                    if (assessment != null && course != null) {
+                        val settings = planning.settings
+                        AddGradeItemSheet(
+                            courseId = course.id,
+                            academicSemester = settings.academicSemester(course, settings.effectiveCurrentSemester(courses)),
+                            scheduleRepository = scheduleRepository,
+                            settingsRepository = settingsRepository,
+                            initialItem = assessment,
+                            onDismiss = { editingAssessmentId = null },
+                            onSave = { updated -> saves.launch {
+                                gradeRepository.upsertItem(updated)
+                                haptics.confirm()
+                                editingAssessmentId = null
+                            } },
+                        )
+                    }
+                }
             }
             composable(Destination.CALENDAR.route) {
                 val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
+                val examAttempts by universityAccountRepository.examAttempts.collectAsStateWithLifecycle()
+                val calendarExams = remember(examRegistrations, examAttempts) {
+                    (examRegistrations + examAttempts.map { it.term }).distinctBy { it.id }
+                }
                 CalendarScreen(
                     planningSnapshot = planningSnapshot,
-                    registeredExams = examRegistrations,
+                    registeredExams = calendarExams,
                     onOpenExam = { courseId -> navController.navigate("subject/${Uri.encode(courseId)}?tab=exam") },
                     studyContentRepository = studyContentRepository,
                     onOpenCourse = ::openCourse,
@@ -405,8 +502,12 @@ fun TaktApp(
                     .collectAsStateWithLifecycle(initialValue = null)
                 val resolvedId = resolvedCourse?.id ?: courseId
                 val examRegistrations by universityAccountRepository.examRegistrations.collectAsStateWithLifecycle()
+                val examAttempts by universityAccountRepository.examAttempts.collectAsStateWithLifecycle()
                 val subjectExams = remember(examRegistrations, courses, resolvedId) {
                     examRegistrations.filter { it.findCourse(courses)?.id == resolvedId }
+                }
+                val subjectAttempts = remember(examAttempts, courses, resolvedId) {
+                    examAttempts.filter { it.term.findCourse(courses)?.id == resolvedId }
                 }
                 // Keep this entry's saved tab and open draft; old route arguments resolve through durable aliases.
                 SubjectDetailScreen(
@@ -420,6 +521,7 @@ fun TaktApp(
                     uisManaged = uisAccount,
                     courseId = resolvedId,
                     registeredExams = subjectExams,
+                    examAttempts = subjectAttempts,
                     planning = snapshotState.value,
                     onOpenExamTerms = if (uisAccount && resolvedCourse?.supportsUisExams() == true) {
                         { startCreate(CreateItemType.EXAM, resolvedId) }

@@ -5,6 +5,12 @@ import java.time.LocalDate
 enum class AssessmentPhase { STUDY, EXAM }
 enum class AssessmentPhaseMode { AUTO, STUDY, EXAM }
 
+enum class AcademicDayOffKind { RECTOR, DEAN, PUBLIC_HOLIDAY, CHRISTMAS_BREAK, TEACHING_FREE }
+
+data class AcademicDayOff(val start: LocalDate, val end: LocalDate, val kind: AcademicDayOffKind) {
+    init { require(start <= end) }
+}
+
 fun CourseGradingType.forPhase(phase: AssessmentPhase): CourseGradingType = when {
     this == CourseGradingType.PASS_FAIL -> CourseGradingType.PASS_FAIL
     phase == AssessmentPhase.EXAM -> CourseGradingType.EXAM_LETTER
@@ -18,6 +24,8 @@ data class SemesterPeriod(
     val examStart: LocalDate? = null,
     val examEnd: LocalDate? = null,
     val assessmentMode: AssessmentPhaseMode = AssessmentPhaseMode.AUTO,
+    val daysOff: List<AcademicDayOff> = emptyList(),
+    val timetableDaysOff: Set<LocalDate> = emptySet(),
 ) {
     fun hasValidDates(): Boolean =
         (studyStart == null && studyEnd == null || studyStart != null && studyEnd != null && studyStart <= studyEnd) &&
@@ -43,5 +51,5 @@ data class SemesterPeriod(
     }
 
     val isEmpty: Boolean get() = studyStart == null && studyEnd == null && examStart == null && examEnd == null &&
-        assessmentMode == AssessmentPhaseMode.AUTO
+        assessmentMode == AssessmentPhaseMode.AUTO && daysOff.isEmpty() && timetableDaysOff.isEmpty()
 }

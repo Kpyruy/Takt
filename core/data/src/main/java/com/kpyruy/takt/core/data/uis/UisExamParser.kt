@@ -1,6 +1,7 @@
 package com.kpyruy.takt.core.data.uis
 
 import com.kpyruy.takt.core.data.UisExamTerm
+import com.kpyruy.takt.core.data.UisExamRefusal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -31,9 +32,31 @@ internal object UisExamParser {
     private val timestampFormat = DateTimeFormatter.ofPattern("M/d/uuuu H:mm", Locale.US)
         .withResolverStyle(ResolverStyle.STRICT)
     private val durationPattern = Regex("""^(\d{1,4}) minutes?$""")
-    private val registrationLabels = setOf("Register for an exam date now", "Register for exam date now",
-        "Register for an exam date", "Register for exam date")
-    private const val cancelLabel = "Unregister from an exam date now"
+    private val spaces = Regex("\\s+")
+    private val registrationLabels = setOf("register for an exam date now", "register for exam date now",
+        "register for an exam date", "register for exam date", "prihlásiť sa na termín", "prihlásiť sa na termín ihneď")
+    private val cancelLabels = setOf("unregister from an exam date now", "unregister from an exam date",
+        "odhlásiť sa z termínu ihneď", "odhlásiť sa z termínu")
+
+    fun actionRefusal(html: String): UisExamRefusal? {
+        val document = Jsoup.parse(html)
+        val errors = document.select("#error, .error, .chyba, .alert-danger, .message-error")
+        val feedback = (errors + document.select("[role=alert]")).map { normalizedLabel(it.text()) }
+        for (message in feedback) {
+            when {
+                listOf("capacity", "no free places", "is full", "kapacit", "obsadený").any(message::contains) ->
+                    return UisExamRefusal.FULL
+                listOf("deadline", "registration is closed", "registration has ended", "after the deadline",
+                    "po termíne", "už nie je možné", "prihlasovanie bolo ukončené").any(message::contains) ->
+                    return UisExamRefusal.WINDOW_CLOSED
+                listOf("not eligible", "not entitled", "prerequisite", "nemáte nárok", "nespĺňate", "podmienk")
+                    .any(message::contains) -> return UisExamRefusal.NOT_ELIGIBLE
+            }
+        }
+        return UisExamRefusal.REFUSED.takeIf { errors.any { it.text().isNotBlank() } }
+    }
+
+    private fun normalizedLabel(label: String) = label.replace(spaces, " ").trim().lowercase(Locale.ROOT)
 
     fun list(html: String, page: HttpUrl, study: String, period: String, today: LocalDate): List<Sitting> {
         val doc = Jsoup.parse(html, page.toString())
@@ -90,22 +113,23 @@ internal object UisExamParser {
             val actionLinks = cells[actionColumn].select("a[href]")
             fun exactAction(path: String, key: String, title: (String) -> Boolean): HttpUrl? =
                 actionLinks.mapNotNull { link ->
-                    val label = link.attr("title").ifBlank { link.selectFirst("[title]")?.attr("title").orEmpty() }
+                    val label = normalizedLabel(link.attr("title")
+                        .ifBlank { link.selectFirst("[title]")?.attr("title").orEmpty() }.ifBlank { link.text() })
                     if (!title(label)) return@mapNotNull null
                     page.resolve(link.attr("href"))?.takeIf {
                         sameOrigin(page, it) && it.encodedPath == path &&
-                            query(it) == mapOf("studium" to study, "obdobi" to period, "termin" to termId, key to "1")
+                            actionQuery(it) == mapOf("studium" to study, "obdobi" to period, "termin" to termId, key to "1")
                     }
                 }.singleOrNull()
-            val register = if (actionHeader != "Register") null else exactAction(UIS_EXAM_LIST, "prihlasit_ihned", registrationLabels::contains)
-            val cancel = if (enrolled) exactAction(UIS_EXAM_LIST, "odhlasit_ihned") { it == cancelLabel } else null
-            val registrationForm = if (actionHeader != "Register") null else actionLinks.mapNotNull { link ->
-                val label = link.attr("title").ifBlank { link.selectFirst("[title]")?.attr("title").orEmpty() }
-                    .replace(Regex("\\s+"), " ").trim()
-                if (label !in registrationLabels && label !in registrationLabels.map { "Go to application $it" }) return@mapNotNull null
+            val register = if (enrolled) null else exactAction(UIS_EXAM_LIST, "prihlasit_ihned", registrationLabels::contains)
+            val cancel = if (enrolled) exactAction(UIS_EXAM_LIST, "odhlasit_ihned", cancelLabels::contains) else null
+            val registrationForm = if (enrolled) null else actionLinks.mapNotNull { link ->
+                val label = normalizedLabel(link.attr("title")
+                    .ifBlank { link.selectFirst("[title]")?.attr("title").orEmpty() }.ifBlank { link.text() })
+                if (label.removePrefix("go to application ") !in registrationLabels) return@mapNotNull null
                 page.resolve(link.attr("href"))?.takeIf {
                     sameOrigin(page, it) && it.encodedPath == UIS_EXAM_APPLICATION &&
-                        query(it) == mapOf("studium" to study, "obdobi" to period, "termin" to termId)
+                        actionQuery(it) == mapOf("studium" to study, "obdobi" to period, "termin" to termId)
                 }
             }.singleOrNull()
             val starts = timestamps(cells[dateColumn].text()).single()
@@ -137,7 +161,7 @@ internal object UisExamParser {
             val submit = form.select("input[type=submit][name=prihlasit],button[type=submit][name=prihlasit]")
                 .singleOrNull()?.takeUnless { it.hasAttr("disabled") } ?: return@mapNotNull null
             val label = if (submit.tagName() == "button") submit.text() else submit.attr("value")
-            if (label !in registrationLabels) return@mapNotNull null
+            if (normalizedLabel(label) !in registrationLabels) return@mapNotNull null
             val fields = form.select("input[type=hidden][name]:not([disabled])").map { it.attr("name") to it.attr("value") }
             val values = fields.toMap()
             if (values.size != fields.size || values.filterKeys { it in identity } != identity ||
@@ -156,6 +180,10 @@ internal object UisExamParser {
             val parts = it.split('=', limit = 2)
             if (parts.size == 2) parts[0] to parts[1] else null
         }.let { pairs -> pairs.toMap().takeIf { it.size == pairs.size }.orEmpty() }
+
+    private fun actionQuery(url: HttpUrl) = query(url).let { values ->
+        if (values["lang"] in setOf("en", "sk")) values - "lang" else values
+    }
 
     private fun sameOrigin(a: HttpUrl, b: HttpUrl) =
         a.scheme == b.scheme && a.host == b.host && a.port == b.port && b.username.isEmpty() && b.password.isEmpty()

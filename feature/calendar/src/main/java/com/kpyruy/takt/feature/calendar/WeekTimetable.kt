@@ -1,5 +1,9 @@
 package com.kpyruy.takt.feature.calendar
 
+import androidx.compose.material.icons.outlined.Coffee
+import com.kpyruy.takt.core.model.AcademicDayOffKind
+import com.kpyruy.takt.core.ui.components.label
+
 import com.kpyruy.takt.core.model.UiKey
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -60,6 +64,7 @@ fun WeekTimetable(
     onEventLongClick: (ResolvedScheduleEvent) -> Unit,
     onSelectDate: (LocalDate) -> Unit = {},
     initiallyVisibleDate: LocalDate = clock.toLocalDate(),
+    dayOffForDate: (LocalDate) -> AcademicDayOffKind? = { null },
 ) {
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     val vertical = rememberScrollState()
@@ -67,7 +72,8 @@ fun WeekTimetable(
     val eventsByDate = dates.associateWith(eventsForDate)
     val allEvents = eventsByDate.values.flatten()
     val visibleDates = dates.filter {
-        it.dayOfWeek.value <= 5 || eventsByDate.getValue(it).isNotEmpty() || assessmentCountForDate(it) > 0
+        it.dayOfWeek.value <= 5 || eventsByDate.getValue(it).isNotEmpty() ||
+            assessmentCountForDate(it) > 0 || dayOffForDate(it) != null
     }
     val startHour = allEvents.minOfOrNull { it.startTime.hour } ?: 8
     val endHour = allEvents.maxOfOrNull { (it.endTime.hour * 60 + it.endTime.minute + 59) / 60 }
@@ -124,10 +130,15 @@ fun WeekTimetable(
                             modifier = Modifier.fillMaxWidth().height(headerHeight).clickable { onSelectDate(date) },
                             shape = MaterialTheme.shapes.small,
                         ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
                                 Text(date.format(timetableDayFormatter).replace(".", "").uppercase(TaktI18n.locale) +
                                     assessmentCountForDate(date).takeIf { it > 0 }?.let { " · $it" }.orEmpty(),
                                     style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                dayOffForDate(date)?.let { dayOff ->
+                                    Icon(Icons.Outlined.Coffee, t(dayOff.label), Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.tertiary)
+                                }
                             }
                         }
                         Box(Modifier.width(columnWidth).height(totalHeight)) {

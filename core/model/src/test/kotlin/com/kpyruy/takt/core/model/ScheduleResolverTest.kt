@@ -23,6 +23,29 @@ class ScheduleResolverTest {
         room = "T-aula",
     )
 
+    @Test fun officialDayOffRemovesOnlyRecurringOccurrencesOnThatDate() {
+        val course = Course("FYZI_6B", "FYZI_6B", "Fyzika", 5, 1, CourseStatus.ENROLLED)
+        val settings = AppSettings(semesterPeriods = mapOf(1 to SemesterPeriod(
+            daysOff = listOf(AcademicDayOff(date, date, AcademicDayOffKind.RECTOR)),
+            timetableDaysOff = setOf(date, date.plusWeeks(2)),
+        )))
+        val explicit = OneOffScheduleEvent("revision", course.id, "Revision", date,
+            LocalTime.of(12, 0), LocalTime.of(13, 0), null, OneOffScheduleEventType.EXTRA)
+        val timetable = Timetable(settings, listOf(course), date, listOf(physics),
+            emptyList(), listOf(explicit), emptyList())
+        assertEquals(AcademicDayOffKind.RECTOR, timetable.dayOffOn(date))
+        assertEquals(listOf(explicit.id), timetable.eventsOn(date).map { it.id })
+        val cancelled = timetable.cancelledLessonsOnDayOff(date).single()
+        assertEquals(physics.id, cancelled.id)
+        assertEquals(ScheduleEventStatus.CANCELLED, cancelled.status)
+        assertEquals(physics.startTime, cancelled.startTime)
+        assertEquals(listOf(physics.id), timetable.eventsOn(date.plusWeeks(1)).map { it.id })
+        assertTrue(timetable.cancelledLessonsOnDayOff(date.plusWeeks(1)).isEmpty())
+        assertEquals(AcademicDayOffKind.TEACHING_FREE, timetable.dayOffOn(date.plusWeeks(2)))
+        assertTrue(timetable.eventsOn(date.plusWeeks(2)).isEmpty())
+        assertNull(timetable.dayOffOn(date.plusDays(2)))
+    }
+
     @Test
     fun nextClassCanUseAnUnambiguousUnlinkedUisLesson() {
         val course = Course("uis:1:101", "PHY", "Fyzika", 5, 3, CourseStatus.ENROLLED, titleEn = "Physics")

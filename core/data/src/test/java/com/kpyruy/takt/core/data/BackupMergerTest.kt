@@ -286,10 +286,10 @@ class BackupMergerTest {
 
     @Test fun backupUisSemesterAloneDoesNotOfferCurrentSemester() {
         val review = prepareBackupRestoreReview(BackupPayloadCodec.encode(local),
-            BackupPayloadCodec.encode(local.copy(aisCurrentSemester = 3)))
+            BackupPayloadCodec.encode(local.copy(uisCurrentSemester = 3)))
 
         assertEquals(emptySet<BackupSection>(), review.differing)
-        assertNull(review.select(setOf(BackupSection.CURRENT_SEMESTER)).result.aisCurrentSemester)
+        assertNull(review.select(setOf(BackupSection.CURRENT_SEMESTER)).result.uisCurrentSemester)
     }
 
     @Test fun cannotPrepareSelectionWithConflictingCourseIds() {
@@ -306,7 +306,7 @@ class BackupMergerTest {
         val stored = local.copy(settings = local.settings.copy(homeWorkFilter = BackupHomeWorkFilter(period = "SEVEN_DAYS")))
 
         assertTrue(BackupMerger.sameRestoreResult(stored, selection.result))
-        assertFalse(BackupMerger.sameRestoreResult(stored.copy(aisCurrentSemester = 3), selection.result))
+        assertFalse(BackupMerger.sameRestoreResult(stored.copy(uisCurrentSemester = 3), selection.result))
     }
     @Test fun retryRecognizesTheSameWallpaperBytesButPreservesCatalogOrder() {
         val courses = local.courses + local.courses.single().copy(id = "math", code = "MAT")

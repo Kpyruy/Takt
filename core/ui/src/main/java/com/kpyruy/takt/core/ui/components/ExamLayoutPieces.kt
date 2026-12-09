@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Schedule
@@ -34,12 +35,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.model.ExamLayout
+import com.kpyruy.takt.core.model.GradeLetter
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.ui.i18n.TaktI18n
@@ -50,6 +53,15 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 private val ExamTileShape = RoundedCornerShape(8.dp)
+
+@Composable
+fun ExamAttemptResult(grade: GradeLetter?) {
+    if (grade == null) {
+        ExamIconLabel(Icons.Outlined.Schedule, t(UiKey.TEXT_AWAITING_GRADE))
+    } else {
+        Text(grade.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    }
+}
 
 @Composable
 fun TeachingWeekBadge(number: Int, layout: ExamLayout, modifier: Modifier = Modifier) {
@@ -99,6 +111,8 @@ fun ExamDateCard(
     layout: ExamLayout,
     modifier: Modifier = Modifier,
     registered: Boolean = false,
+    registrationAction: (@Composable () -> Unit)? = null,
+    places: String? = null,
     footer: @Composable () -> Unit = {},
 ) {
     val tiles = layout == ExamLayout.DATE_TILES
@@ -128,45 +142,67 @@ fun ExamDateCard(
                     else it.format(DateTimeFormatter.ofPattern("d MMM HH:mm", TaktI18n.locale))
                 }
                 val unknown = t(UiKey.UIS_EXAM_END_UNKNOWN)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Schedule, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("${start.format(time)}–${endText ?: "…"}",
-                        modifier = if (endText == null) Modifier.semantics { stateDescription = unknown } else Modifier,
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Schedule, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text("${start.format(time)}–${endText ?: "…"}",
+                            modifier = if (endText == null) Modifier.semantics { stateDescription = unknown } else Modifier,
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    places?.let {
+                        ExamIconLabel(Icons.Outlined.Groups, it, iconDescription = t(UiKey.UIS_EXAM_REGISTERED_PLACES))
+                    }
                 }
                 if (tiles) {
                     room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
                     form?.let { ExamIconLabel(Icons.Outlined.Edit, it) }
-                    if (registered) ExamRegistrationStatus(registered = true, compact = true)
                 } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         room?.let { ExamIconLabel(Icons.Outlined.LocationOn, it) }
                         form?.let { ExamIconLabel(Icons.Outlined.Edit, it) }
                     }
                 }
             }
         }
-        if (registered && !tiles) ExamRegistrationStatus(registered = true)
+        if (registered) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                ExamRegistrationStatus(registered = true, modifier = Modifier.weight(1f))
+                registrationAction?.invoke()
+            }
+        }
         footer()
     }
 }
 
 @Composable
-fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, compact: Boolean = false) {
+fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, modifier: Modifier = Modifier) {
+    val label = t(if (registered) UiKey.UIS_EXAM_REGISTERED else UiKey.UIS_EXAM_REGISTER)
+    ExamStatusBadge(if (registered) Icons.Outlined.Check else Icons.Outlined.Lock,
+        if (detail == null) label else "$label $detail",
+        modifier.testTag("exam-registration-status"), confirmed = registered)
+}
+
+@Composable
+fun ExamStatusBadge(icon: ImageVector, label: String, modifier: Modifier = Modifier,
+    detail: String? = null, confirmed: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val green = Color(0xFF38A985)
-    val background = if (registered) lerp(colors.surfaceVariant, green, .22f) else colors.surfaceVariant
+    val background = if (confirmed) lerp(colors.surfaceVariant, green, .22f) else colors.surfaceVariant
     val shape = MaterialTheme.shapes.small
-    val textColor = if (registered) readableAccentColor(green, background) else colors.onSurfaceVariant
-    val modifier = if (compact) Modifier.border(1.dp, textColor, shape) else Modifier.fillMaxWidth()
-    GlassSurface(modifier, shape = shape, tint = background) {
-        Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            val label = t(if (registered) UiKey.UIS_EXAM_REGISTERED else UiKey.UIS_EXAM_REGISTER)
-            ExamIconLabel(
-                if (registered) Icons.Outlined.Check else Icons.Outlined.Lock,
-                if (detail == null) label else "$label $detail",
-                textColor,
-            )
+    val textColor = if (confirmed) readableAccentColor(green, background) else colors.onSurfaceVariant
+    val border = if (confirmed) Modifier.border(1.dp, textColor, shape) else Modifier
+    GlassSurface(modifier.fillMaxWidth().then(border), shape = shape, tint = background) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(16.dp), tint = textColor)
+            Column {
+                Text(label, style = MaterialTheme.typography.bodySmall, color = textColor)
+                detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = textColor) }
+            }
         }
     }
 }
@@ -174,9 +210,11 @@ fun ExamRegistrationStatus(registered: Boolean, detail: String? = null, compact:
 @Composable
 private fun ExamIconLabel(
     icon: ImageVector, text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconDescription: String? = null,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(16.dp), tint = color)
+    Row(Modifier.semantics(mergeDescendants = iconDescription != null) {},
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, iconDescription, Modifier.size(16.dp), tint = color)
         Text(text, style = MaterialTheme.typography.bodySmall, color = color)
     }
 }

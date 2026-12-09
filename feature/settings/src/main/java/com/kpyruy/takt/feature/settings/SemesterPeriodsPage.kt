@@ -48,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.AssessmentPhase
 import com.kpyruy.takt.core.model.AssessmentPhaseMode
 import com.kpyruy.takt.core.model.SemesterPeriod
@@ -63,7 +62,7 @@ import kotlinx.coroutines.launch
 internal fun SemesterPeriodsPage(
     semesters: List<Int>,
     currentSemester: Int?,
-    settings: AppSettings,
+    savedPeriods: Map<Int, SemesterPeriod>,
     drafts: Map<Int, SemesterPeriod>,
     onDraftChange: (Map<Int, SemesterPeriod>) -> Unit,
     message: String?,
@@ -82,7 +81,7 @@ internal fun SemesterPeriodsPage(
         if (index >= 0) semesterListState.scrollToItem(index)
     }
     val draft = drafts[selectedSemester] ?: SemesterPeriod()
-    val changed = drafts != settings.semesterPeriods
+    val changed = drafts != savedPeriods
     val valid = drafts.values.all(SemesterPeriod::hasValidDates)
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()

@@ -25,7 +25,7 @@ object BackupMerger {
 
     // Exports use Room query order and the stored form of legacy settings.
     internal fun sameRestoreResult(current: BackupPayload, result: BackupPayload): Boolean =
-        current.aisCurrentSemester == result.aisCurrentSemester &&
+        current.uisCurrentSemester == result.uisCurrentSemester &&
             current.courseIdAliases.toSet() == result.courseIdAliases.toSet() &&
             current.courseImportDecisions.toSet() == result.courseImportDecisions.toSet() &&
             current.courseDocuments.orEmpty() == result.courseDocuments.orEmpty() &&

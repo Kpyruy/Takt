@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -20,9 +21,10 @@ internal fun HomeWorkTitle(
     courseCode: String,
     completed: Boolean = false,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    startInset: Dp = 8.dp,
 ) {
     // Match the visible 17 dp glyph centered in each 32 dp requirement button.
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = startInset)) {
         Text(title, Modifier.weight(1f, fill = false).alignByBaseline(),
             style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, lineHeight = 21.sp), color = titleColor,
             textDecoration = if (completed) TextDecoration.LineThrough else TextDecoration.None,

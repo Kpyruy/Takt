@@ -140,9 +140,34 @@ class Timetable(
     }
     // Match the resolver's first exception if legacy data contains duplicate entries.
     private val exceptionsByOccurrence = exceptions.asReversed().associateBy { it.ruleId to it.date }
+    private val academicDaysOff = settings.semesterPeriods.values.flatMap { it.daysOff }
+        .distinct().sortedBy { it.kind }
+    private val timetableDaysOff = settings.semesterPeriods.values.flatMap { it.timetableDaysOff }.toSet()
+
+    fun dayOffOn(date: LocalDate): AcademicDayOffKind? =
+        academicDaysOff.firstOrNull { date >= it.start && date <= it.end }?.kind
+            ?: AcademicDayOffKind.TEACHING_FREE.takeIf { date in timetableDaysOff }
 
     fun eventsOn(date: LocalDate): List<ResolvedScheduleEvent> {
-        val events = ScheduleResolver.eventsForDate(
+        val events = resolveEvents(date)
+        val scheduled = if (dayOffOn(date) == null) events
+            else events.filterNot { it.status == ScheduleEventStatus.NORMAL }
+        return settings.filterScheduleEvents(scheduled)
+    }
+
+    fun cancelledLessonsOnDayOff(date: LocalDate): List<ResolvedScheduleEvent> {
+        if (dayOffOn(date) == null) return emptyList()
+        return resolveEvents(date).mapNotNull { event ->
+            when (event.status) {
+                ScheduleEventStatus.NORMAL -> event.copy(status = ScheduleEventStatus.CANCELLED)
+                ScheduleEventStatus.CANCELLED -> event
+                ScheduleEventStatus.MOVED, ScheduleEventStatus.ONE_OFF -> null
+            }
+        }
+    }
+
+    private fun resolveEvents(date: LocalDate): List<ResolvedScheduleEvent> =
+        ScheduleResolver.eventsForDate(
             rules = rules,
             exceptions = exceptions,
             oneOffEvents = oneOffEvents,
@@ -153,8 +178,6 @@ class Timetable(
                 settings.allowsRecurringLesson(rule, courseSemesters, occurrenceDate)
             },
         )
-        return settings.filterScheduleEvents(events)
-    }
 
     /** A saved link can name the original occurrence date or the day it was moved to. */
     fun lessonForTest(

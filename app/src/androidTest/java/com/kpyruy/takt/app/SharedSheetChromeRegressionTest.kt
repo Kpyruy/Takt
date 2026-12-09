@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.graphics.Color
@@ -22,6 +23,7 @@ import com.kpyruy.takt.core.model.AppThemeMode
 import com.kpyruy.takt.core.ui.components.TaktFullSheet
 import com.kpyruy.takt.core.ui.i18n.TaktI18n
 import com.kpyruy.takt.core.ui.theme.TaktTheme
+import com.kpyruy.takt.feature.settings.WhatsNewSheet
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -32,6 +34,36 @@ class SharedSheetChromeRegressionTest {
 
     @Test fun darkSheetDimsBackdrop() = assertScrimDims(AppThemeMode.DARK)
     @Test fun lightSheetDimsBackdrop() = assertScrimDims(AppThemeMode.LIGHT)
+
+    @Test fun releaseNotesKeepFooterStillWhenSwipesReverse() {
+        compose.setContent {
+            TaktTheme(AppSettings()) { WhatsNewSheet("0.6.0", onDismiss = {}) }
+        }
+        val pages = compose.onNodeWithTag("whats-new-pages")
+        val footer = compose.onNodeWithTag("whats-new-next")
+        footer.assertIsDisplayed()
+        val initialFooter = footer.fetchSemanticsNode().boundsInWindow
+        compose.mainClock.autoAdvance = false
+        try {
+            repeat(3) {
+                for (direction in listOf(-1f, 1f)) {
+                    pages.performTouchInput {
+                        swipe(center - Offset(width * .36f * direction, 0f),
+                            center + Offset(width * .36f * direction, height * .04f), durationMillis = 72)
+                    }
+                    repeat(4) {
+                        compose.mainClock.advanceTimeByFrame()
+                        val bounds = footer.fetchSemanticsNode().boundsInWindow
+                        assertEquals(initialFooter.top, bounds.top, 1f)
+                        assertEquals(initialFooter.bottom, bounds.bottom, 1f)
+                    }
+                    compose.onNodeWithTag("whats-new-page-${if (direction < 0f) 1 else 0}").assertIsSelected()
+                }
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
 
     private fun assertScrimDims(mode: AppThemeMode) {
         val open = mutableStateOf(false)
