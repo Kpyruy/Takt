@@ -26,15 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -44,14 +40,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.ui.components.TaktFullSheet
 import com.kpyruy.takt.core.ui.components.TaktPrimaryButton
 import com.kpyruy.takt.core.ui.i18n.t
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private enum class WhatsNewPage(val title: String, val detail: String) {
@@ -65,7 +58,6 @@ private enum class WhatsNewPage(val title: String, val detail: String) {
 fun WhatsNewSheet(version: String, onDismiss: () -> Unit) {
     val pages = WhatsNewPage.entries
     val pager = rememberPagerState { pages.size }
-    val pageHeights = remember { mutableStateMapOf<Int, Int>() }
     val scope = rememberCoroutineScope()
     val onLastPage = pager.currentPage == pages.lastIndex
     TaktFullSheet(onDismissRequest = onDismiss) {
@@ -85,24 +77,12 @@ fun WhatsNewSheet(version: String, onDismiss: () -> Unit) {
             }
             HorizontalPager(
                 state = pager,
-                modifier = Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
-                    val content = measurable.measure(constraints)
-                    val page = pager.currentPage
-                    val offset = pager.currentPageOffsetFraction
-                    val neighbor = if (offset < 0f) page - 1 else page + 1
-                    val currentHeight = pageHeights[page] ?: content.height
-                    val nextHeight = pageHeights[neighbor] ?: currentHeight
-                    // Finish resizing with the horizontal scroll, before the sheet settles its drag anchor.
-                    val height = constraints.constrainHeight(
-                        (currentHeight + (nextHeight - currentHeight) * abs(offset)).roundToInt(),
-                    )
-                    layout(content.width, height) { content.placeRelative(0, height - content.height) }
-                }.testTag("whats-new-pages"),
-                beyondViewportPageCount = 1,
-                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.fillMaxWidth().testTag("whats-new-pages"),
+                // Measure all four pages so swipes cannot resize the sheet or move its footer.
+                beyondViewportPageCount = pages.lastIndex,
             ) { index ->
                 val page = pages[index]
-                Column(Modifier.fillMaxWidth().onSizeChanged { pageHeights[index] = it.height },
+                Column(Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     WhatsNewVisual(page)
                     Column(Modifier.heightIn(min = 60.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -140,7 +120,16 @@ fun WhatsNewSheet(version: String, onDismiss: () -> Unit) {
                         else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                     },
                     modifier = Modifier.testTag("whats-new-next"),
-                ) { Text(t(if (onLastPage) UiKey.WHATS_NEW_DISMISS else UiKey.TEXT_NEXT)) }
+                ) {
+                    val next = t(UiKey.TEXT_NEXT)
+                    val dismiss = t(UiKey.WHATS_NEW_DISMISS)
+                    Box(contentAlignment = Alignment.Center) {
+                        // Reserve space for both labels so the footer never reflows on the last page.
+                        Text(if (onLastPage) next else dismiss,
+                            Modifier.alpha(0f).clearAndSetSemantics { })
+                        Text(if (onLastPage) dismiss else next)
+                    }
+                }
             }
         }
     }
