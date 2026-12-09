@@ -65,19 +65,31 @@ class UisChangeCheckService : JobService() {
 
         @android.annotation.SuppressLint("MissingPermission") // Android can revoke permission between check and delivery.
         fun notifyChanges(context: Context, language: AppLanguage) {
-            if (!AndroidReminderPermissions.read(context).notificationsAllowed) return
-            val manager = context.getSystemService(NotificationManager::class.java)
             val title = TaktI18n.text(UiKey.UIS_CHANGES_CHANNEL, language)
-            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, title, NotificationManager.IMPORTANCE_DEFAULT))
+            post(context, title, title, TaktI18n.text(UiKey.UIS_CHANGES_NOTIFICATION, language), tag = null)
+        }
+
+        fun notifyAutoExam(context: Context, language: AppLanguage, id: String, courseCode: String, message: String): Boolean {
+            val channel = TaktI18n.text(UiKey.UIS_CHANGES_CHANNEL, language)
+            val title = if (id == "signin") TaktI18n.text(UiKey.UIS_AUTO_EXAM_TITLE, language) else courseCode
+            return post(context, channel, title, TaktI18n.text(message, language), tag = "auto-exam:$id")
+        }
+
+        @android.annotation.SuppressLint("MissingPermission")
+        private fun post(context: Context, channel: String, title: String, body: String, tag: String?): Boolean {
+            if (!AndroidReminderPermissions.read(context).notificationsAllowed) return false
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, channel, NotificationManager.IMPORTANCE_DEFAULT))
+            if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
             val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val target = PendingIntent.getActivity(context, JOB_ID, intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val notification = Notification.Builder(context, CHANNEL_ID)
                 .setSmallIcon(com.kpyruy.takt.core.data.R.drawable.takt_reminder_small)
-                .setContentTitle(title).setContentText(TaktI18n.text(UiKey.UIS_CHANGES_NOTIFICATION, language))
+                .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(target).setAutoCancel(true)
                 .build()
-            try { manager.notify(JOB_ID, notification) } catch (_: SecurityException) { }
+            return try { manager.notify(tag, JOB_ID, notification); true } catch (_: SecurityException) { false }
         }
     }
 }

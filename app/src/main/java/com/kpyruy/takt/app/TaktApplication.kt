@@ -56,6 +56,27 @@ class TaktApplication : Application(), ReminderCoordinatorOwner {
             combine(account.hasAccount, account.session.state) { saved, state -> saved && state == UisResult.CONNECTED }
                 .distinctUntilChanged().collect { UisChangeCheckService.schedule(this@TaktApplication, it) }
         }
+        scope.launch {
+            dataContainer.universityAccountRepository.autoExamPlans.collect { UisAutoExamAlarm.rearm(this@TaktApplication, it) }
+        }
+        scope.launch {
+            dataContainer.universityAccountRepository.session.state.collect {
+                if (it == UisResult.CONNECTED) checkAutoExams(resumedSession = true)
+            }
+        }
+    }
+
+    suspend fun checkAutoExams(resumedSession: Boolean = false) = withContext(Dispatchers.IO) {
+        try {
+            dataContainer.universityAccountRepository.checkAutoExams(resumedSession) { id, courseCode, message ->
+                UisChangeCheckService.notifyAutoExam(this@TaktApplication,
+                    dataContainer.settingsRepository.settings.value.language, id, courseCode, message)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The kept plan provides the retry point after a storage or scheduling failure.
+        }
     }
 
     suspend fun checkUisChanges() = withContext(Dispatchers.IO) {

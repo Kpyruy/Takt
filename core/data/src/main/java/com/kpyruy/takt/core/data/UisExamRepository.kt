@@ -35,9 +35,18 @@ internal class UisExamRepository(
         refreshDurations: Boolean = false,
     ): UisExamTerms = reconcile(session.readExamTerms(), course, courses, refreshDurations)
 
-    suspend fun refreshRegistrations() {
+    suspend fun refreshRegistrations(): List<UisExamTerm> {
         val previous = readTermsCache()
-        persist(previous, withKnownDurations(session.readExamTerms(), previous))
+        val current = withKnownDurations(session.readExamTerms(), previous)
+        persist(previous, current)
+        return current
+    }
+
+    suspend fun submitAutoRegistration(term: UisExamTerm): UisExamUpdate {
+        val update = session.setExamRegistration(term, register = true)
+        val previous = readTermsCache()
+        persist(previous, withKnownDurations(update.terms, previous))
+        return update
     }
 
     suspend fun recordGrades(studyId: String, periodId: String, grades: Map<String, List<UisReportedGrade>>): Boolean {

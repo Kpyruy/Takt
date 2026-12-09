@@ -1,6 +1,8 @@
 package com.kpyruy.takt.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,8 @@ import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
 import com.kpyruy.takt.core.data.TeachingSessionUnavailable
 import com.kpyruy.takt.core.data.UisExamTerm
 import com.kpyruy.takt.core.data.UisExamAttempt
+import com.kpyruy.takt.core.data.UisAutoExamPlan
+import com.kpyruy.takt.core.data.AndroidReminderPermissions
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.data.attemptNumber
 import com.kpyruy.takt.core.data.findCourse
@@ -78,6 +82,9 @@ internal fun UisExamTermsScreen(
     val scope = rememberCoroutineScope()
     val haptics = rememberTaktHaptics()
     val examAttempts by account.examAttempts.collectAsStateWithLifecycle()
+    val autoPlans by account.autoExamPlans.collectAsStateWithLifecycle()
+    val planned = autoPlans.firstOrNull { it.courseId == course.id }
+    val context = LocalContext.current
     var terms by remember(course.id, account) { mutableStateOf(emptyList<UisExamTerm>()) }
     var fresh by remember(course.id, account) { mutableStateOf(false) }
     var error by remember(course.id) { mutableStateOf<String?>(null) }
@@ -85,6 +92,23 @@ internal fun UisExamTermsScreen(
     var busy by remember(course.id) { mutableStateOf(false) }
     var applying by remember(course.id) { mutableStateOf(false) }
     var confirm by remember(course.id) { mutableStateOf<UisExamTerm?>(null) }
+    var permissions by remember(context) { mutableStateOf(AndroidReminderPermissions.read(context)) }
+    LifecycleResumeEffect(context) {
+        permissions = AndroidReminderPermissions.read(context)
+        onPauseOrDispose {}
+    }
+
+    fun changePlan(term: UisExamTerm, cancel: Boolean) {
+        scope.launch {
+            try {
+                if (cancel) account.cancelAutoExam(term.id) else account.scheduleAutoExam(course, term)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = UiKey.UIS_AUTO_EXAM_SAVE_FAILED
+            }
+        }
+    }
 
     suspend fun load(refreshDurations: Boolean = false) {
         if (busy) return
@@ -147,6 +171,20 @@ internal fun UisExamTermsScreen(
             action = { TaktIconButton(Icons.Outlined.Refresh, t(UiKey.UIS_EXAM_REFRESH),
                 onClick = { scope.launch { load(refreshDurations = true) } }, enabled = !busy) })
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (planned != null && (!permissions.exactAlarmsAllowed || !permissions.notificationsAllowed)) {
+            SectionCard {
+                if (!permissions.exactAlarmsAllowed) {
+                    TextButton(onClick = { context.startActivity(AndroidReminderPermissions.exactAlarmSettingsIntent(context)) }) {
+                        Text(t(UiKey.UIS_AUTO_EXAM_EXACT))
+                    }
+                }
+                if (!permissions.notificationsAllowed) {
+                    TextButton(onClick = { context.startActivity(AndroidReminderPermissions.notificationSettingsIntent(context)) }) {
+                        Text(t(UiKey.TEXT_ALLOW_NOTIFICATIONS))
+                    }
+                }
+            }
+        }
         if (error != null || requiresSignIn) {
             SectionCard {
                 error?.let { Text(t(it), color = MaterialTheme.colorScheme.error) }
@@ -165,15 +203,19 @@ internal fun UisExamTermsScreen(
             val saved = pastAttempts.filter { it.term.findCourse(courses)?.id == course.id }
             (saved + ended).distinctBy { it.term.id }.sortedByDescending { it.term.start }
         }
-        val ordered = remember(terms, history) {
+        val ordered = remember(terms, history, planned) {
             val pastIds = history.mapTo(mutableSetOf()) { it.term.id }
-            terms.filterNot { it.id in pastIds }.sortedBy { it.start }
+            (terms + listOfNotNull(planned?.term)).distinctBy { it.id }
+                .filterNot { it.id in pastIds }.sortedBy { it.start }
         }
         val enabled = fresh && !busy
         val termContent: @Composable (UisExamTerm) -> Unit = { term ->
-            ExamTermCard(term, layout, enabled, onAction = {
-                if (term.registered) confirm = term else changeRegistration(term)
-            })
+            val plan = planned?.takeIf { it.term.id == term.id }
+            val canPlan = enabled && planned == null && term.isExam && !term.conflictsWithRegistration &&
+                !term.registered && term.registrationOpens?.isAfter(now) == true
+            ExamTermCard(term, layout, enabled && terms.any { it.id == term.id },
+                plan = plan, onPlan = if (plan != null || canPlan) ({ changePlan(term, cancel = plan != null) }) else null,
+                onAction = { if (term.registered) confirm = term else changeRegistration(term) })
         }
         LazyColumn(Modifier.weight(1f).testTag("uis-exam-terms"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (fresh && ordered.isEmpty() && history.isEmpty()) item { Text(t(UiKey.UIS_EXAM_NO_TERMS)) }
@@ -209,7 +251,8 @@ internal fun UisExamTermsScreen(
 
 @Composable
 private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean,
-    number: Int? = null, grade: GradeLetter? = null, onAction: () -> Unit = {}) {
+    number: Int? = null, grade: GradeLetter? = null, plan: UisAutoExamPlan? = null,
+    onPlan: (() -> Unit)? = null, onAction: () -> Unit = {}) {
     val form = when (term.form?.lowercase()) {
         "written" -> t(UiKey.UIS_EXAM_WRITTEN)
         "oral" -> t(UiKey.UIS_EXAM_ORAL)
@@ -260,6 +303,17 @@ private fun ExamTermCard(term: UisExamTerm, layout: ExamLayout, enabled: Boolean
                     Text(t(if (term.conflictsWithRegistration) UiKey.UIS_EXAM_CONFLICT else UiKey.UIS_EXAM_UNAVAILABLE),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        }
+        if (onPlan != null) {
+            if (plan != null) {
+                val date = requireNotNull(plan.term.registrationOpens)
+                    .format(DateTimeFormatter.ofPattern("d MMM · HH:mm", TaktI18n.locale))
+                Text(if (plan.needsSignIn) t(UiKey.UIS_AUTO_EXAM_SIGN_IN) else t(uiMessage(UiKey.UIS_AUTO_EXAM_PLANNED, date)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onPlan, modifier = Modifier.fillMaxWidth().testTag("uis-auto-exam-${term.id}")) {
+                Text(t(if (plan == null) UiKey.UIS_AUTO_EXAM_SCHEDULE else UiKey.UIS_AUTO_EXAM_CANCEL))
             }
         }
     }

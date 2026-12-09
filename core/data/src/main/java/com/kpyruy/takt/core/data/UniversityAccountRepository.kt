@@ -37,6 +37,7 @@ import com.kpyruy.takt.core.model.SemesterPeriod
 import com.kpyruy.takt.core.model.PassFailResult
 import java.io.IOException
 import java.time.LocalDate
+import java.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -104,6 +105,7 @@ class UniversityAccountRepository(
     studentHubStore: StudentHubStore = InMemoryStudentHubStore(),
     documentsStore: CourseDocumentsStore = InMemoryCourseDocumentsStore(),
     private val studentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    autoExamClock: () -> Instant = Instant::now,
 ) {
     val session = com.kpyruy.takt.core.data.uis.UisSession()
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -111,6 +113,8 @@ class UniversityAccountRepository(
     private val activeState = MutableStateFlow(preferences.contains(CIPHERTEXT))
     val hasAccount = activeState.asStateFlow()
     private val exams = UisExamRepository(preferences, session) { hasAccount.value }
+    private val autoExams = UisAutoExamRegistration(preferences, session, exams, hasAccount.value, autoExamClock)
+    val autoExamPlans = autoExams.plans
     val examRegistrations = exams.examRegistrations
     val examAttempts = exams.examAttempts
     val examAccountGeneration = exams.accountGeneration
@@ -136,7 +140,23 @@ class UniversityAccountRepository(
         val courses = examCourses(course)
         require(course.supportsUisExams() && term.findCourse(courses)?.id == course.id)
         ensureExamSession()
-        exams.setExamRegistration(course, courses, term, register)
+        exams.setExamRegistration(course, courses, term, register).also {
+            if (it.outcome == UisExamRegistrationOutcome.CONFIRMED) autoExams.cancel(term.id)
+        }
+    }
+
+    suspend fun scheduleAutoExam(course: Course, term: UisExamTerm) = withAccountSession {
+        val courses = examCourses(course)
+        require(hasAccount.value && course.supportsUisExams() && term.findCourse(courses)?.id == course.id)
+        val known = exams.cachedExamTerms(course, courses)
+            .single { it.sameSittingAs(term) && it.registrationOpens == term.registrationOpens }
+        autoExams.schedule(course.id, known)
+    }
+
+    suspend fun cancelAutoExam(termId: String) = withAccountSession { autoExams.cancel(termId) }
+
+    suspend fun checkAutoExams(resumedSession: Boolean, notify: (String, String, String) -> Boolean) = withAccountSession {
+        if (hasAccount.value) autoExams.check(resumedSession, notify)
     }
 
     private suspend fun examCourses(course: Course): List<Course> =
@@ -930,14 +950,17 @@ class UniversityAccountRepository(
                 studentHubRepository.clear()
                 teachingCache.clear()
                 documentsCache.clear()
-                exams.clearFrom(edit).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
+                autoExams.clearFrom(exams.clearFrom(edit)).remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
                     .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).remove(ACADEMIC_CALENDAR_CHECKED)
                     .remove(PERSONAL_DAYS_OFF_IMPORTED).remove(COURSE_WATCH).remove(COURSE_WATCH_CHECKED_AT)
                 UisSyncSection.entries.forEach { edit.remove("uis_auto_last_${it.name}") }
             }
             edit.putString("student_owner_key",studentOwnerKey(cleanLogin))
             check(edit.commit()) { "Could not save UIS credentials" }
-            if (!sameAccount) exams.clearMemory()
+            if (!sameAccount) {
+                exams.clearMemory()
+                autoExams.clearMemory()
+            }
             if (!sameAccount) documentsCache.clear() // Publish the new owner after its durable preference commit.
             if (!sameAccount) settingsRepository?.setUisCurrentSemester(null)
             activeState.value = true
@@ -976,7 +999,7 @@ class UniversityAccountRepository(
         mutablePreview.value = null
         mutableSyncAction.value = UisSyncActionState()
         mutableLastCheckOutcome.value = null
-        check(exams.clearFrom(preferences.edit()).remove(CIPHERTEXT).remove(IV).remove("student_owner_key")
+        check(autoExams.clearFrom(exams.clearFrom(preferences.edit())).remove(CIPHERTEXT).remove(IV).remove("student_owner_key")
             .remove(EARNED_CREDITS).remove(REQUIRED_CREDITS).remove(INITIAL_IMPORT_DONE)
             .remove(PROGRESS_BASELINE).remove(AUTO_INVALID_DAY).remove(ACADEMIC_CALENDAR_CHECKED).apply {
                 remove(PERSONAL_DAYS_OFF_IMPORTED)
@@ -985,6 +1008,7 @@ class UniversityAccountRepository(
                 UisSyncSection.entries.forEach { remove("uis_auto_last_${it.name}") }
             }.commit()) { UiKey.TEXT_COULD_NOT_REMOVE_UIS_CREDENTIALS }
         exams.clearMemory()
+        autoExams.clearMemory()
         keyStore.deleteEntry(KEY_ALIAS)
         settingsRepository?.setUisCurrentSemester(null)
         activeState.value = false

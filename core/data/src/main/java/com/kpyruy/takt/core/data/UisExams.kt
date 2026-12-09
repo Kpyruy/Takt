@@ -44,6 +44,9 @@ data class UisExamTerm internal constructor(
         if (durationMinutes != null || cached?.durationMinutes == null) return this
         return if (sameSittingAs(cached) && form == cached.form) copy(durationMinutes = cached.durationMinutes) else this
     }
+
+    internal fun withAutoOpening(saved: UisExamTerm): UisExamTerm =
+        if (opensAt == null) copy(opensAt = saved.opensAt) else this
 }
 
 @Serializable
