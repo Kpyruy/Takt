@@ -18,6 +18,7 @@ class SharedPreferencesAppReleaseStore(context: Context) : AppReleasePreferenceS
             lastSuccessfulCheck = if (latest != null && preferences.contains("checked_at")) preferences.getLong("checked_at", 0) else null,
             dismissedVersion = preferences.getString("dismissed", null),
             retryAfter = if (preferences.contains("retry_after")) preferences.getLong("retry_after", 0L) else null,
+            seenWhatsNewVersion = preferences.getString("seen_whats_new_version", null),
         )
     }
 
@@ -25,6 +26,7 @@ class SharedPreferencesAppReleaseStore(context: Context) : AppReleasePreferenceS
         preferences.edit().putBoolean("automatic", value.automaticChecks)
             .putString("latest_tag", value.latest?.tag).putString("latest_page", value.latest?.releaseUrl)
             .putString("latest_apk", value.latest?.apkUrl).putString("dismissed", value.dismissedVersion)
+            .putString("seen_whats_new_version", value.seenWhatsNewVersion)
             .apply { value.retryAfter?.let { putLong("retry_after", it) } ?: remove("retry_after") }
             .apply { value.lastSuccessfulCheck?.let { putLong("checked_at", it) } ?: remove("checked_at") }
             .apply()

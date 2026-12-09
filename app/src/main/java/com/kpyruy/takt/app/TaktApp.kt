@@ -60,6 +60,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.kpyruy.takt.core.data.AppReleaseRepository
 import com.kpyruy.takt.feature.settings.AppUpdatePrompt
+import com.kpyruy.takt.feature.settings.WhatsNewSheet
 import com.kpyruy.takt.core.data.AppSettingsRepository
 import com.kpyruy.takt.core.data.BackupRepository
 import com.kpyruy.takt.core.data.TaktDocumentStore
@@ -127,6 +128,7 @@ fun TaktApp(
     universityAccountRepository: UniversityAccountRepository,
     authenticateDevice: DeviceAuthenticationRequest,
     appReleaseRepository: AppReleaseRepository,
+    canShowReleaseNotes: Boolean,
     onStartTour: () -> Unit = {},
     onFirstContent: () -> Unit,
 ) {
@@ -277,7 +279,10 @@ fun TaktApp(
         )
     }
 
-    if (currentRoute != SETTINGS_ROUTE) {
+    val notesVersion = releaseState.whatsNewVersion
+    if (notesVersion != null && releaseState.showWhatsNew) {
+        if (canShowReleaseNotes) WhatsNewSheet(notesVersion, onDismiss = appReleaseRepository::dismissWhatsNew)
+    } else if (currentRoute != SETTINGS_ROUTE) {
         releaseState.promptUpdate?.let { release ->
             AppUpdatePrompt(release = release, onDismiss = appReleaseRepository::dismissUpdate)
         }

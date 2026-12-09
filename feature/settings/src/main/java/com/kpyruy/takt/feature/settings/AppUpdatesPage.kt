@@ -41,10 +41,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kpyruy.takt.core.data.AppReleaseError
@@ -70,6 +72,11 @@ internal fun AppUpdatesPage(repository: AppReleaseRepository, onBack: () -> Unit
     val scope = rememberCoroutineScope()
     var openError by remember { mutableStateOf(false) }
     var manuallyChecked by remember { mutableStateOf(false) }
+    var showWhatsNew by rememberSaveable { mutableStateOf(false) }
+    val notesVersion = state.whatsNewVersion
+    if (showWhatsNew && notesVersion != null) {
+        WhatsNewSheet(notesVersion, onDismiss = { showWhatsNew = false })
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScreenHeader(title = t(UiKey.TEXT_APP_UPDATES), navigation = {
@@ -77,6 +84,10 @@ internal fun AppUpdatesPage(repository: AppReleaseRepository, onBack: () -> Unit
         })
         SectionCard {
             UpdateVersionRow(Icons.Outlined.School, t(UiKey.TEXT_INSTALLED_VERSION), "Takt " + state.installedVersion.ifBlank { t(UiKey.TEXT_UNKNOWN) })
+            if (notesVersion != null) {
+                TextButton(onClick = { showWhatsNew = true },
+                    modifier = Modifier.testTag("settings-whats-new")) { Text(t(UiKey.WHATS_NEW_TITLE)) }
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
             UpdateVersionRow(Icons.Outlined.CloudDownload, t(UiKey.TEXT_LATEST_GITHUB_RELEASE), state.latest?.tag ?: t(UiKey.TEXT_NOT_CHECKED_YET))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))

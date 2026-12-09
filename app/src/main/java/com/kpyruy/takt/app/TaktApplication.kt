@@ -44,9 +44,11 @@ class TaktApplication : Application(), ReminderCoordinatorOwner {
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
         })
-        val installedVersion = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        val installed = packageManager.getPackageInfo(packageName, 0)
         val releaseClient = GitHubReleaseClient.forPublicReleases()
-        appReleaseRepository = AppReleaseRepository(installedVersion, SharedPreferencesAppReleaseStore(this), releaseClient::latest)
+        appReleaseRepository = AppReleaseRepository(installed.versionName.orEmpty(),
+            SharedPreferencesAppReleaseStore(this), releaseClient::latest,
+            isUpdate = installed.lastUpdateTime > installed.firstInstallTime)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
             dataContainer.documentStore.startAutoSync(this)
