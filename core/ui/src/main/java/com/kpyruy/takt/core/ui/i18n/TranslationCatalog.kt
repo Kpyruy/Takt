@@ -4,6 +4,14 @@ import com.kpyruy.takt.core.model.UiKey
 
 /** Explicit values for every language; keys never double as display text. */
 internal val staticTranslations: Map<String, LocalizedText> = mapOf(
+    UiKey.SETUP_APPEARANCE to LocalizedText("Pick your language and make Takt yours.",
+        "Вибери мову й налаштуй вигляд Takt.", "Vyber si jazyk a prispôsob si Takt."),
+    UiKey.SETUP_UIS to LocalizedText("Sign in to import your subjects, timetable and grades.",
+        "Увійди, щоб завантажити предмети, розклад і оцінки.", "Prihlás sa a načítaj si predmety, rozvrh a známky."),
+    UiKey.SETUP_IMPORTED to LocalizedText("UIS data imported",
+        "Дані UIS завантажено", "Údaje z UIS sú načítané"),
+    UiKey.LOCAL_REMOVES_UIS to LocalizedText("Switching to local mode removes saved UIS credentials and scheduled registrations from this phone. Your registrations in UIS stay unchanged.",
+        "Перехід у локальний режим видалить із телефона збережені дані входу й плани автозапису. Реєстрації в UIS залишаться без змін.", "Prechod na lokálny režim odstráni z telefónu uložené prihlasovacie údaje a plány prihlasovania. Prihlásenia v UIS zostanú nezmenené."),
     UiKey.COURSE_LANGUAGE_FALLBACK to LocalizedText("UIS has no Ukrainian titles. Choose a language for course names.",
         "В UIS немає українських назв предметів. Вибери, якою мовою їх показувати.", "UIS nemá ukrajinské názvy predmetov. Vyber si jazyk názvov."),
     UiKey.ACCESS_BASICS to LocalizedText("Basics",
@@ -1624,7 +1632,7 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.QUANTITY_WEEK_MANY to LocalizedText("weeks", "тиж", "týždňov"),
     UiKey.FORMAT_EXPORT_ERROR to LocalizedText("Export error: __ARG0__", "Помилка експорту: __ARG0__", "Chyba exportu: __ARG0__"),
     UiKey.FORMAT_IMPORT_ERROR to LocalizedText("Import error: __ARG0__", "Помилка імпорту: __ARG0__", "Chyba importu: __ARG0__"),
-    UiKey.FORMAT_ONBOARDING_STEP to LocalizedText("TAKT  ·  __ARG0__ / 3", "TAKT  ·  __ARG0__ / 3", "TAKT  ·  __ARG0__ / 3"),
+    UiKey.FORMAT_ONBOARDING_STEP to LocalizedText("__ARG0__ / __ARG1__", "__ARG0__ / __ARG1__", "__ARG0__ / __ARG1__"),
     UiKey.COLOR_HEX to LocalizedText("HEX", "HEX", "HEX"),
     UiKey.WORK_EXCLUDED_FROM_GRADE_DESCRIPTION to LocalizedText("This work does not count toward the final grade.", "Ця робота не враховується в підсумковій оцінці.", "Táto práca sa nezapočítava do výslednej známky."),
     UiKey.WORK_REQUIRED_FOR_EXAM_DESCRIPTION to LocalizedText("Complete this work to qualify for the exam.", "Цю роботу потрібно виконати для допуску до іспиту.", "Túto prácu treba splniť na pripustenie ku skúške."),

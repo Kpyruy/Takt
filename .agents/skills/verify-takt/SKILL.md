@@ -21,7 +21,7 @@ Read [the feature map](features/README.md) and Takt's [verification chapter](../
    ```
 
 3. Use T3 `device_open` with `hostId` and the current `deviceId`. Copy its exact `agentDevice.command` into a shell variable named `takt_device`. Run `"$takt_device" apps` to check the installed packages. On a disposable target install with `"$takt_device" install com.kpyruy.takt.dev "$PWD/app/build/outputs/apk/dev/app-dev.apk"`, then `"$takt_device" open com.kpyruy.takt.dev`.
-4. On an empty emulator choose **Start locally**, select English in setup, choose **Next**, **Locally**, **Next**, and **Start without a tour**. Use `snapshot -i` between steps. Ready means the **Today** content and **Calendar** navigation are visible, with no pending setup or unlock prompt. With an authorized live UIS installation, if a device or UIS login gate blocks inspection, use the private secret workflow or let the owner unlock it. See [UIS exams](features/uis-exams.md).
+4. On an empty emulator choose **Start locally**, select English in setup, choose **Next** and **Start without a tour**. If the Android permissions guide appears, choose **Continue** to leave permissions unchanged. Use `snapshot -i` between steps. Ready means the **Today** content and **Calendar** navigation are visible, with no pending setup or unlock prompt. With an authorized live UIS installation, if a device or UIS login gate blocks inspection, use the private secret workflow or let the owner unlock it. See [UIS exams](features/uis-exams.md).
 
 ## Doctor
 

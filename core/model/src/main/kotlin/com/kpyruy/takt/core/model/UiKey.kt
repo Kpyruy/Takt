@@ -2,6 +2,10 @@ package com.kpyruy.takt.core.model
 
 /** Stable identifiers: translated display text belongs only in the UI catalogs. */
 object UiKey {
+    const val SETUP_APPEARANCE = "setup.appearance"
+    const val SETUP_UIS = "setup.uis"
+    const val SETUP_IMPORTED = "setup.imported"
+    const val LOCAL_REMOVES_UIS = "local.removes.uis"
     const val COURSE_LANGUAGE_FALLBACK = "course.language.fallback"
     const val ACCESS_BASICS = "access.basics"
     const val ACCESS_EXTRAS = "access.extras"

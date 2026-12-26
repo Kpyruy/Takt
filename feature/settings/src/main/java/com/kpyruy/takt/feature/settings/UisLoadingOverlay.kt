@@ -7,10 +7,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material3.Icon
+import com.kpyruy.takt.core.ui.components.glassSurface
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import com.kpyruy.takt.core.ui.components.TaktSurface as Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,16 +47,22 @@ internal fun UisLoadingOverlay(onCancel: () -> Unit, title: String = UiKey.TEXT_
             dismissOnClickOutside = false,
         ),
     ) {
-        Box(Modifier.fillMaxSize().padding(32.dp).testTag("uis-loading-overlay"), contentAlignment = Alignment.Center) {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface) {
-                Column(
-                    Modifier.padding(horizontal = 32.dp, vertical = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    CircularProgressIndicator(Modifier.size(36.dp), strokeWidth = 3.dp)
-                    Text(t(title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    TextButton(onClick = onCancel) { Text(t(UiKey.ACTION_CANCEL)) }
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).testTag("uis-loading-overlay"),
+            contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.widthIn(max = 320.dp).fillMaxWidth().glassSurface(RoundedCornerShape(28.dp), extendBackdrop = true)
+                    .verticalScroll(rememberScrollState()).padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                val accent = MaterialTheme.colorScheme.primary
+                Box(Modifier.size(64.dp).testTag("uis-loading-ring"), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 3.dp, trackColor = accent.copy(.16f))
+                    Icon(Icons.Outlined.School, null, Modifier.size(28.dp), tint = accent)
+                }
+                Text(t(title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(50))) {
+                    Text(t(UiKey.ACTION_CANCEL))
                 }
             }
         }

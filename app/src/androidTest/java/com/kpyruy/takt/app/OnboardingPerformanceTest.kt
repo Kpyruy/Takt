@@ -92,7 +92,6 @@ class OnboardingPerformanceTest {
             }
             compose.onNodeWithTag("onboarding-primary").performClick()
             compose.onNodeWithTag("onboarding-primary").performClick()
-            compose.onNodeWithTag("onboarding-primary").performClick()
             if (baseline) repeat(4) { compose.onNodeWithTag("onboarding-primary").performClick() }
             else repeat(GuidedTourStep.entries.size) {
                 compose.waitUntil(8_000) { compose.onAllNodesWithTag("tour-next").fetchSemanticsNodes().any {

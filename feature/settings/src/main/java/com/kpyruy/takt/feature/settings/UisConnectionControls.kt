@@ -32,6 +32,7 @@ internal fun UisConnectionControls(
     repository: UniversityAccountRepository,
     canLogin: Boolean,
     authenticating: Boolean,
+    showManagement: Boolean,
     onLogin: () -> Unit,
 ) {
     val failure by repository.session.failure.collectAsStateWithLifecycle()
@@ -42,7 +43,12 @@ internal fun UisConnectionControls(
     val lastCheck by repository.lastCheckOutcome.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf("") }
-    if (state !in listOf(UisResult.DISCONNECTED, UisResult.CONNECTING)) Text(t(when (state) {
+    if (importProgress.running || state == UisResult.CONNECTING) {
+        UisLoadingOverlay(onCancel = { repository.session.disconnect() },
+            title = if (importProgress.running) UiKey.TEXT_LOADING_UIS_DATA else UiKey.TEXT_CONNECTING_TO_UIS)
+        return
+    }
+    if (state != UisResult.DISCONNECTED) Text(t(when (state) {
         UisResult.DISCONNECTED -> UiKey.TEXT_UIS_IS_NOT_CONNECTED
         UisResult.CONNECTING -> UiKey.TEXT_CONNECTING_TO_UIS
         UisResult.CONNECTED -> UiKey.TEXT_SIGNED_IN_TO_UIS
@@ -53,10 +59,6 @@ internal fun UisConnectionControls(
         UisResult.UNEXPECTED_RESPONSE -> UiKey.TEXT_COULD_NOT_RECOGNIZE_THE_UIS_RESPONSE
     }))
     failure?.let { Text(uisFailureMessage(it), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
-    if (importProgress.running) Text(t(UiKey.TEXT_LOADING_UIS_DATA))
-    if (importProgress.running && state != UisResult.CONNECTING) {
-        UisLoadingOverlay(onCancel = { repository.session.disconnect() }, title = UiKey.TEXT_LOADING_UIS_DATA)
-    }
     importProgress.importedCourses?.let { count ->
         Text(t(uiMessage(UiKey.FORMAT_IMPORTED_VALUE_COURSES, count)))
     }
@@ -64,19 +66,16 @@ internal fun UisConnectionControls(
         Text(t(uiMessage(UiKey.FORMAT_UIS_CREDITS_VALUE_OF_VALUE, importProgress.earnedCredits, importProgress.requiredCredits)))
     }
     importProgress.error?.let { Text(t(it), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
-    if (preview == null && lastCheck == UisAutoSyncOutcome.APPLIED && !importProgress.running) {
+    if (showManagement && preview == null && lastCheck == UisAutoSyncOutcome.APPLIED) {
         Text(t(UiKey.TEXT_UIS_CHECK_COMPLETE_NO_CHANGES_TO_REVIEW))
     }
-    if (importProgress.error != null && state == UisResult.CONNECTED) {
+    if (state == UisResult.CONNECTED && (importProgress.error != null || !initialImportComplete && !authenticating)) {
         OutlinedButton(onClick = { scope.launch { repository.retryImport() } }, modifier = Modifier.fillMaxWidth()) {
             Text(t(UiKey.TEXT_RETRY_IMPORT))
         }
     }
     when (state) {
-        UisResult.CONNECTING -> {
-            Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Text(t(UiKey.TEXT_SIGN_IN_TO_UIS)) }
-            UisLoadingOverlay(onCancel = { repository.session.disconnect() })
-        }
+        UisResult.CONNECTING -> Unit
         UisResult.SECOND_FACTOR -> {
             OutlinedTextField(value = code, onValueChange = { code = it.take(32) },
                 label = { Text(t(UiKey.TEXT_VERIFICATION_CODE)) }, singleLine = true,
@@ -87,7 +86,7 @@ internal fun UisConnectionControls(
                 scope.launch { repository.submitCode(entered) }
             }, enabled = code.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(t(UiKey.TEXT_CONFIRM_CODE)) }
         }
-        UisResult.CONNECTED -> if (initialImportComplete && !importProgress.running && !authenticating) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        UisResult.CONNECTED -> if (showManagement && initialImportComplete && !authenticating) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { scope.launch { repository.checkProgressNow() } },
                 enabled = preview == null, modifier = Modifier.fillMaxWidth()) {
                 Text(t(UiKey.TEXT_CHECK_UIS_PROGRESS))
@@ -109,5 +108,5 @@ internal fun UisConnectionControls(
             Text(t(UiKey.TEXT_CLOSE_UIS_SESSION))
         }
     }
-    if (initialImportComplete && !importProgress.running) UisSyncReview(repository)
+    if (showManagement && initialImportComplete) UisSyncReview(repository)
 }

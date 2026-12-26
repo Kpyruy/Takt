@@ -36,7 +36,7 @@ class OnboardingChromeColdTest {
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("welcome-local").performScrollTo().performClick()
         compose.onNodeWithTag("onboarding-theme-DARK").performScrollTo().performClick()
-        repeat(2) { compose.onNodeWithTag("onboarding-primary").performClick() }
+        compose.onNodeWithTag("onboarding-primary").performClick()
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         android.os.SystemClock.sleep(400)

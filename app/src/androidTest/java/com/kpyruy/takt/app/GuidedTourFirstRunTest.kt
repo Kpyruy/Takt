@@ -42,7 +42,7 @@ class GuidedTourFirstRunTest {
         freshSetup()
         compose.onNodeWithTag("onboarding-language-SLOVAK").performClick()
         compose.onNodeWithTag("onboarding-theme-DARK").performScrollTo().performClick()
-        repeat(3) { compose.onNodeWithTag("onboarding-primary").performClick() }
+        repeat(2) { compose.onNodeWithTag("onboarding-primary").performClick() }
         compose.onNodeWithTag("tour-card-TODAY_WEEK").assertIsDisplayed()
         compose.onNodeWithText("Tvoj týždeň jedným potiahnutím").assertIsDisplayed()
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
@@ -57,7 +57,7 @@ class GuidedTourFirstRunTest {
 
     @Test fun freshSetupCanStartWithoutTourAndDoesNotForceItOnNextLaunch() {
         freshSetup()
-        repeat(2) { compose.onNodeWithTag("onboarding-primary").performClick() }
+        compose.onNodeWithTag("onboarding-primary").performClick()
         compose.onNodeWithText("Почати без туру").performClick()
         compose.onNodeWithTag("root-navigation").assertIsDisplayed()
         compose.onNodeWithTag("guided-tour").assertDoesNotExist()

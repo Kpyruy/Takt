@@ -4,7 +4,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.kpyruy.takt.core.model.UiKey
@@ -52,10 +51,11 @@ class FirstRunScreenTest {
         compose.onNodeWithTag("onboarding-color-PURPLE").performScrollTo().performClick()
         compose.onNodeWithTag("palette-popup-apply").performClick()
         compose.onNodeWithTag("onboarding-primary").performClick()
-        compose.onNodeWithText("Як користуватися Takt?").assertExists()
-        compose.onNodeWithTag("onboarding-uis").performClick()
-        compose.onNodeWithTag("onboarding-primary").assertIsNotEnabled()
-        compose.onNodeWithTag("onboarding-local").performClick()
+        compose.onNodeWithText("2 / 2").assertExists()
+        compose.onNodeWithTag("uis-login").assertDoesNotExist()
+        compose.onNodeWithTag("onboarding-back").performClick()
+        compose.onNodeWithText("1 / 2").assertExists()
+        compose.onNodeWithText("Твій Takt").assertExists()
         compose.onNodeWithTag("onboarding-primary").performClick()
         compose.onNodeWithText("Показати, що де?").assertExists()
         compose.onNodeWithText("Перед стартом розкладу").assertExists()
