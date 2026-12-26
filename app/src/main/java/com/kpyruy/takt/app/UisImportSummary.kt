@@ -49,7 +49,7 @@ internal fun UisImportSummary(progress: UisImportProgress) {
         }
         if (earned != null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SummaryLine(UiKey.BACKUP_STUDY_EARNED_CREDITS, if (required == null) "$earned" else "$earned / $required", compact = true)
+                SummaryLine(UiKey.BACKUP_STUDY_EARNED_CREDITS, if (required == null) "$earned" else "$earned / $required")
                 if (required != null) LinearProgressIndicator(progress = { (earned.toFloat() / required).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(7.dp), gapSize = 0.dp, drawStopIndicator = {},
                     trackColor = colors.primary.copy(.12f))
@@ -99,11 +99,11 @@ internal fun UisImportSummary(progress: UisImportProgress) {
 }
 
 @Composable
-private fun SummaryLine(label: String, value: String, compact: Boolean = false) {
+private fun SummaryLine(label: String, value: String) {
     val type = MaterialTheme.typography
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(t(label), Modifier.weight(1f), style = if (compact) type.bodyMedium else type.bodyLarge,
+        Text(t(label), Modifier.weight(1f), style = type.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = if (compact) type.titleSmall else type.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Text(value, style = type.titleSmall)
     }
 }
