@@ -4,6 +4,8 @@ import com.kpyruy.takt.core.model.UiKey
 
 /** Explicit values for every language; keys never double as display text. */
 internal val staticTranslations: Map<String, LocalizedText> = mapOf(
+    UiKey.COURSE_LANGUAGE_FALLBACK to LocalizedText("UIS has no Ukrainian titles. Choose a language for course names.",
+        "В UIS немає українських назв предметів. Вибери, якою мовою їх показувати.", "UIS nemá ukrajinské názvy predmetov. Vyber si jazyk názvov."),
     UiKey.ACCESS_BASICS to LocalizedText("Basics",
         "Основне", "Základ"),
     UiKey.ACCESS_EXTRAS to LocalizedText("Background",

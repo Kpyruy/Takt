@@ -282,7 +282,7 @@ fun SettingsScreen(
             ukrainianFallback = settings.ukrainianCourseNameFallback,
             onBack = { navigate(SettingsRoute.ROOT) },
             onSelected = { language ->
-                saves.queue { settingsRepository.setLanguage(language); navigate(SettingsRoute.ROOT) }
+                saves.queue { settingsRepository.setLanguage(language) }
             },
             onCourseNameSelected = { saves.queue { settingsRepository.setCourseNameLanguage(it) } },
             onUkrainianFallbackSelected = { saves.queue { settingsRepository.setUkrainianCourseNameFallback(it) } },
