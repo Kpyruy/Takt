@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -72,6 +73,9 @@ internal class PermissionReview(context: Context) {
     }
 }
 
+internal fun needsXiaomiPowerCheck(manufacturer: String, brand: String): Boolean =
+    listOf(manufacturer, brand).any { it.lowercase() in setOf("xiaomi", "redmi", "poco") }
+
 internal fun missingAccess(context: Context, hasAccount: Boolean): Set<String> = buildSet {
     val permissions = AndroidReminderPermissions.read(context)
     if (!permissions.notificationsAllowed) add(UiKey.TEXT_NOTIFICATIONS)
@@ -80,9 +84,13 @@ internal fun missingAccess(context: Context, hasAccount: Boolean): Set<String> =
         add(AndroidReminderPermissions.UIS_CHANNEL)
     }
     if (!permissions.exactAlarmsAllowed) add(UiKey.ACCESS_TIMING)
-    if (Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted) {
+    val restricted = Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
+    if (restricted || !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) {
         add(UiKey.ACCESS_BATTERY)
     }
+    // Xiaomi's per-app saver is independent of Android's Doze allowlist.
+    if (needsXiaomiPowerCheck(Build.MANUFACTURER, Build.BRAND)) add(UiKey.ACCESS_XIAOMI_POWER)
+    if (Build.VERSION.SDK_INT >= 30 && !context.packageManager.isAutoRevokeWhitelisted) add(UiKey.ACCESS_UNUSED)
     if (context.getSystemService(ConnectivityManager::class.java).restrictBackgroundStatus ==
         ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) add(UiKey.ACCESS_DATA)
 }
@@ -104,7 +112,9 @@ internal fun PermissionGuide(
     val notificationsOff = UiKey.TEXT_NOTIFICATIONS in missing
     val alertsReady = !notificationsOff && !channelsBlocked
     val exact = UiKey.ACCESS_TIMING !in missing
-    val battery = UiKey.ACCESS_BATTERY !in missing
+    val xiaomi = UiKey.ACCESS_XIAOMI_POWER in missing
+    val battery = UiKey.ACCESS_BATTERY !in missing && !xiaomi
+    val unused = if (Build.VERSION.SDK_INT >= 30) UiKey.ACCESS_UNUSED !in missing else null
     val data = UiKey.ACCESS_DATA !in missing
     var tab by rememberSaveable { mutableIntStateOf(if (alertsReady && exact) 1 else 0) }
     var settingsError by remember { mutableStateOf(false) }
@@ -142,7 +152,7 @@ internal fun PermissionGuide(
                 tabTag = { "access-tab-$it" })
             val states = when (tab) {
                 0 -> listOf(alertsReady, exact)
-                1 -> listOfNotNull(battery, data, if (hasAccount) background == UisBackgroundState.ACTIVE else null)
+                1 -> listOfNotNull(battery, data, unused, if (hasAccount) background == UisBackgroundState.ACTIVE else null)
                 else -> listOf(true, true)
             }
             val ready = states.count { it }
@@ -182,7 +192,13 @@ internal fun PermissionGuide(
                             PermissionHelp(UiKey.UIS_BACKGROUND_TITLE, UiKey.ACCESS_HELP_UIS)
                         })
                         AccessRow(Icons.Outlined.BatteryChargingFull, UiKey.ACCESS_BATTERY,
-                            UiKey.ACCESS_BATTERY_INFO, battery, UiKey.ACCESS_RESTRICTED, UiKey.ACCESS_HELP_BATTERY) { open(details) }
+                            if (xiaomi) UiKey.ACCESS_XIAOMI_POWER else UiKey.ACCESS_BATTERY_INFO, battery,
+                            if (UiKey.ACCESS_BATTERY in missing) UiKey.ACCESS_RESTRICTED else UiKey.ACCESS_MANUAL_CHECK,
+                            if (xiaomi) UiKey.ACCESS_HELP_XIAOMI else UiKey.ACCESS_HELP_BATTERY) { open(details) }
+                        if (unused != null) AccessRow(Icons.Outlined.PauseCircle, UiKey.ACCESS_UNUSED,
+                            UiKey.ACCESS_UNUSED_INFO, unused, UiKey.TEXT_OPEN_SETTINGS, UiKey.ACCESS_HELP_UNUSED) {
+                            open(details)
+                        }
                         AccessRow(Icons.Outlined.DataUsage, UiKey.ACCESS_DATA, UiKey.ACCESS_DATA_INFO,
                             data, UiKey.ACCESS_RESTRICTED, UiKey.ACCESS_HELP_DATA) {
                             open(Intent(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS, details.data))

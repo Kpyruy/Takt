@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.kpyruy.takt.core.ui.components.GlassSurface
@@ -70,6 +71,7 @@ import com.kpyruy.takt.core.ui.i18n.t
 @Composable
 internal fun UisAutoSyncSettingsPage(
     settings: UisAutoSyncSettings,
+    onOpenPermissions: (() -> Unit)?,
     account: UniversityAccountRepository,
     saves: SaveAction,
     onChange: (UisAutoSyncSettings) -> Unit,
@@ -82,7 +84,14 @@ internal fun UisAutoSyncSettingsPage(
             TaktIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t(UiKey.ACTION_BACK), onBack)
         })
         val hasAccount by account.hasAccount.collectAsStateWithLifecycle()
-        if (hasAccount) BackgroundSessionCard(account, saves)
+        if (hasAccount) {
+            BackgroundSessionCard(account, saves)
+            if (onOpenPermissions != null) SettingsNavigationTile(
+                title = t(UiKey.TEXT_ANDROID_PERMISSIONS),
+                icon = Icons.Outlined.Shield,
+                onClick = onOpenPermissions,
+            )
+        }
         SectionCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {

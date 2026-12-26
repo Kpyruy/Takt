@@ -372,6 +372,7 @@ fun SettingsScreen(
         val sessionSave = rememberSaveAction()
         SaveErrorDialog(sessionSave)
         UisAutoSyncSettingsPage(settings.uisAutoSync,
+            onOpenPermissions = onOpenPermissions,
             account = universityAccountRepository,
             saves = sessionSave,
             onChange = { saves.queue { settingsRepository.setUisAutoSync(it) } },

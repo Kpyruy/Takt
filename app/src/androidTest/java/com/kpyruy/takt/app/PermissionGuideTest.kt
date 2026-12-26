@@ -18,6 +18,21 @@ class PermissionGuideTest {
         PermissionReview(compose.activity).acknowledge(missingAccess(compose.activity, false))
     }
 
+    @Test fun batteryCheckIncludesAndroidOptimizationAndUnusedAppPolicy() {
+        val app = compose.activity
+        val power = app.getSystemService(android.os.PowerManager::class.java)
+        val restricted = android.os.Build.VERSION.SDK_INT >= 28 &&
+            app.getSystemService(android.app.ActivityManager::class.java).isBackgroundRestricted
+        val missing = missingAccess(app, false)
+        assertEquals(restricted || !power.isIgnoringBatteryOptimizations(app.packageName), UiKey.ACCESS_BATTERY in missing)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            assertEquals(!app.packageManager.isAutoRevokeWhitelisted, UiKey.ACCESS_UNUSED in missing)
+        }
+        assertTrue(needsXiaomiPowerCheck("Xiaomi", "Redmi"))
+        assertTrue(needsXiaomiPowerCheck("unknown", "POCO"))
+        assertFalse(needsXiaomiPowerCheck("Google", "google"))
+    }
+
     @Test fun skippedItemsStayQuietUntilUpdateOrNewRevocation() {
         val review = PermissionReview(compose.activity)
         val alerts = setOf(UiKey.TEXT_NOTIFICATIONS)
