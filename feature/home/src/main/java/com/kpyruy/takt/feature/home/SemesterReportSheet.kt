@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,6 +25,8 @@ import com.kpyruy.takt.core.ui.components.*
 import com.kpyruy.takt.core.ui.i18n.*
 import com.kpyruy.takt.core.ui.motion.TaktMotion
 import java.time.LocalDateTime
+
+internal val semesterMetals = listOf(Color(0xFFFFDB93), Color(0xFF99CEFF), Color(0xFFC7ABFF), Color(0xFF80EAC7))
 
 @Composable
 internal fun SemesterReportEntry(plan: PlanningSnapshot, attempts: List<UisExamAttempt>, grades: GradeRepository,
@@ -107,8 +110,9 @@ internal fun SemesterReportEntry(plan: PlanningSnapshot, attempts: List<UisExamA
                 TaktIconButton(Icons.Outlined.Close, t(UiKey.ACTION_CLOSE), dismiss, Modifier.testTag("report-close"))
             }
             TaktSegmentedTabs(listOf(t(UiKey.REPORT_STATS), t(UiKey.REPORT_STORY), t(UiKey.REPORT_CARD)), page,
-                { page = it }, tabTag = { "report-tab-$it" })
+                { page = it }, tabTag = { "report-tab-$it" }, segmentCornerRadius = 16.dp)
             key(term.key) {
+                var design by remember { mutableIntStateOf(store.design(term)) }
                 val loaded by produceState(if (term == latest) summary else null, plan, attempts,
                     now.withSecond(0).withNano(0)) {
                     value = store.report(plan, term, attempts, grades, now)
@@ -123,8 +127,11 @@ internal fun SemesterReportEntry(plan: PlanningSnapshot, attempts: List<UisExamA
                 }, label = "report-page") { tab ->
                     when (tab) {
                         0 -> SemesterOverview(report)
-                        1 -> SemesterStory(report) { page = 2 }
-                        else -> SemesterCard(report, store)
+                        1 -> SemesterStory(report, design) { page = 2 }
+                        else -> SemesterCard(report, design) { value ->
+                            design = value
+                            store.saveDesign(term, value)
+                        }
                     }
                 }
             }

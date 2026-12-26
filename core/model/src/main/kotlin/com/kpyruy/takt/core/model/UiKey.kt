@@ -17,7 +17,6 @@ object UiKey {
     const val REPORT_ATTENDANCE = "report.attendance"
     const val REPORT_ATTENDED = "report.attended"
     const val REPORT_SCHEDULED = "report.scheduled"
-    const val REPORT_NOTE = "report.note"
     const val REPORT_EMPTY = "report.empty"
     const val REPORT_WEEKS = "report.weeks"
     const val REPORT_WEEK_HINT = "report.week_hint"
@@ -1668,4 +1667,5 @@ object UiKey {
     const val DOCUMENTS_FOLDER = "documents.folder"
     const val TEXT_BACKUP_APPLIED_MIRROR_PENDING = "documents.backup_applied_mirror_pending"
     const val TEXT_RETRY_BACKUP_MIRROR = "documents.retry_backup_mirror"
+    const val REPORT_SAVE_CARD = "report.save_card"
 }

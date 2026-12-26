@@ -1,5 +1,15 @@
 package com.kpyruy.takt.app
 
+import android.app.Activity
+import android.content.Intent
+import android.graphics.BitmapFactory
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
+import androidx.core.content.FileProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -13,11 +23,65 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 
 class SemesterReportUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun gradeCellsAreSquareAndExportWritesTheSelectedCardWithoutControls() {
+        val app = ApplicationProvider.getApplicationContext<TaktApplication>()
+        val data = GuidedTourData(AppSettings())
+        val courses = listOf(GradeLetter.A, GradeLetter.FX, null, null).mapIndexed { i, grade ->
+            data.courses.first().copy(id = "badge-$i", officialGrade = grade,
+                status = if (i == 2) CourseStatus.FULFILLED else CourseStatus.ENROLLED)
+        }
+        data.planning.value = data.snapshot.copy(courses = courses)
+        val output = File.createTempFile("report", ".png", File(app.cacheDir, "uis_documents").apply { mkdirs() })
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>,
+                    input: I, options: ActivityOptionsCompat?) {
+                    val request = contract.createIntent(app, input)
+                    assertEquals(Intent.ACTION_CREATE_DOCUMENT, request.action)
+                    assertEquals("image/png", request.type)
+                    val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", output)
+                    dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(uri))
+                }
+            }
+        }
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+                    TaktTheme { HomeScreen(data.planning, data, data, {}, {}, true, {}, {}, {}, reportGrades = data) }
+                }
+            }
+            compose.onNodeWithTag("semester-report").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("report-overview").fetchSemanticsNodes().isNotEmpty() }
+            val cells = courses.map { course ->
+                compose.onNodeWithTag("report-grade-${course.id}").performScrollTo().fetchSemanticsNode().boundsInWindow
+            }
+            cells.forEach { cell ->
+                assertEquals(cells.first().width, cell.width, 1f)
+                assertEquals(cell.width, cell.height, 1f)
+                assertEquals(cells.first().right, cell.right, 1f)
+            }
+            compose.onNodeWithTag("report-tab-2").performClick()
+            compose.onNodeWithTag("report-save").performScrollTo().performClick()
+            compose.onNodeWithTag("report-save-png").performClick()
+            compose.waitUntil(15_000) {
+                output.length() > 0 && compose.onAllNodes(hasTestTag("report-save") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            val image = checkNotNull(BitmapFactory.decodeFile(output.path))
+            assertEquals(1440, image.width)
+            assertTrue(android.graphics.Color.alpha(image.getPixel(720, image.height / 2)) == 255)
+            assertTrue(image.height > 1000)
+            image.recycle()
+        } finally {
+            output.delete()
+        }
+    }
 
     @Test fun todayShowsBothMilestonesAndReopensTheSavedCardAndWeeklyHistory() {
         val today = LocalDate.now()
@@ -72,10 +136,18 @@ class SemesterReportUiTest {
             compose.onNodeWithTag("report-next").performClick()
             await("report-card")
             compose.onNodeWithText("EPIC", substring = true).assertExists()
+            compose.onNodeWithTag("report-card-face").performTouchInput {
+                down(center)
+                moveTo(percentOffset(.85f, .5f), delayMillis = 150L)
+                advanceEventTime(200L)
+                up()
+            }
             compose.onNodeWithTag("report-design").performScrollTo().performClick()
             compose.onNodeWithTag("report-color-2").performScrollTo().performClick().assertIsSelected()
             compose.onNodeWithTag("report-art-1").performScrollTo().performClick()
             compose.waitUntil { store.design(term) == 6 }
+            compose.onNodeWithTag("report-tab-1").performClick()
+            await("report-story")
             compose.onNodeWithTag("report-close").performClick()
             await("semester-report").performClick()
             await("report-overview")

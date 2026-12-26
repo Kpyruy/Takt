@@ -2,10 +2,13 @@ package com.kpyruy.takt.feature.home
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -125,8 +128,7 @@ private fun DrawScope.horizon(angle: Float, accent: Color) {
     }
 }
 
-private fun DrawScope.moonlight(angle: Float) {
-    val light = Color(0xFFAEF6F3)
+private fun DrawScope.moonlight(angle: Float, light: Color = Color(0xFFAEF6F3)) {
     repeat(3) { band ->
         val glow = Path().apply {
             for (x in 0..360 step 4) {
@@ -163,4 +165,126 @@ private fun DrawScope.moonlight(angle: Float) {
         val width = 8f + 11f * (1f + cos(angle + i * .74f))
         drawLine(light.copy(.7f - i * .025f), Offset(x - width, y), Offset(x + width, y), 1.4f, StrokeCap.Round)
     }
+}
+
+@Composable
+internal fun SemesterStoryScene(chapter: Int, orbit: Boolean, accent: Color, ink: Color, drift: State<Float>, modifier: Modifier) {
+    Spacer(modifier.drawWithCache {
+        val unit = min(size.width / 360f, size.height / 205f)
+        val frame = Size(360f, 205f)
+        val tint = when {
+            chapter == 1 -> Color(0xFF325599)
+            orbit -> Color(0xFF54358E)
+            else -> Color(0xFFED749F)
+        }
+        val glow = lerp(tint, accent, if (chapter == 1) .25f else .5f)
+        val sky = Brush.verticalGradient(0f to ink, .59f to lerp(ink, glow, if (orbit) .36f else .88f),
+            1f to ink, endY = frame.height)
+        val fade = Brush.verticalGradient(0f to ink, .13f to ink.copy(0f), .73f to ink.copy(0f), 1f to ink, endY = frame.height)
+        val sides = Brush.horizontalGradient(0f to ink, .12f to ink.copy(0f), .88f to ink.copy(0f), 1f to ink, endX = frame.width)
+        val light = lerp(accent, Color.White, .62f)
+        val halo = Brush.radialGradient(listOf(light, accent.copy(.48f), glow.copy(0f)), Offset(180f, 86f), 93f)
+        val eclipse = Brush.radialGradient(listOf(ink, lerp(ink, glow, .26f)), Offset(193f, 74f), 76f)
+        val dawn = Brush.verticalGradient(listOf(light, glow, ink), 125f, 163f)
+        val trail = Brush.linearGradient(listOf(light.copy(0f), light), Offset(58f, -23f), Offset.Zero)
+        val star = Path()
+        val facets = Path()
+        star.moveTo(0f, -44f)
+        fun point(x: Float, y: Float, tipX: Float, tipY: Float) {
+            star.lineTo(x, y)
+            star.lineTo(tipX, tipY)
+            facets.moveTo(0f, 0f)
+            facets.lineTo(x, y)
+            facets.lineTo(tipX, tipY)
+            facets.close()
+        }
+        point(10f, -10f, 36f, 0f)
+        point(10f, 10f, 0f, 44f)
+        point(-10f, 10f, -36f, 0f)
+        point(-10f, -10f, 0f, -44f)
+        star.close()
+        val ridge = Path().apply {
+            moveTo(0f, 86f)
+            lineTo(56f, 128f)
+            lineTo(91f, 104f)
+            lineTo(143f, 142f)
+            lineTo(166f, 137f)
+            lineTo(223f, 153f)
+            lineTo(310f, 124f)
+            lineTo(415f, 161f)
+            lineTo(415f, 205f)
+            lineTo(0f, 205f)
+            close()
+        }
+        onDrawBehind {
+            val time = drift.value
+            val angle = time * (2f * PI.toFloat())
+            withTransform({
+                translate((size.width - frame.width * unit) / 2, (size.height - frame.height * unit) / 2)
+                scale(unit, unit, Offset.Zero)
+                clipRect(0f, 0f, frame.width, frame.height)
+            }) {
+                drawRect(sky, size = frame)
+                val shift = 4f * cos(angle)
+                repeat(78) { i ->
+                    val x = (i * 137 % 353) + 3f + shift
+                    val y = (i * 79 % 185) + 5f
+                    val pulse = .6f + .38f * sin(angle * 2 + i)
+                    if (i % 11 == 0) {
+                        translate(x, y) {
+                            scale(.06f + pulse * .08f, pivot = Offset.Zero) {
+                                drawPath(star, light, alpha = pulse)
+                            }
+                        }
+                    } else drawCircle(light, if (i % 5 == 0) 1f else .6f, Offset(x, y), alpha = pulse)
+                }
+                val flight = (time * 3f) % 1f
+                if (flight < .4f) {
+                    translate(365f - flight * 1060f, 9f + flight * 420f) {
+                        drawLine(trail, Offset(58f, -23f), Offset.Zero, 1.15f)
+                        drawCircle(Color.White, 1.6f, Offset.Zero)
+                    }
+                }
+                when {
+                    chapter == 0 && orbit -> planet(angle, accent)
+                    chapter == 0 -> horizon(angle, accent)
+                    chapter == 1 && !orbit -> moonlight(angle, accent)
+                    else -> {
+                        val center = Offset(180f, 86f)
+                        drawCircle(halo, 93f, center)
+                        repeat(3) { i ->
+                            val radius = 65f + i * 12f
+                            val a = angle + i * 4f
+                            drawCircle(light.copy(.3f), radius, center, style = Stroke(.6f))
+                            drawCircle(light, 1.8f, center + Offset(cos(a), sin(a)) * radius)
+                        }
+                        if (chapter == 1) {
+                            drawCircle(light, 51f, center)
+                            drawCircle(eclipse, 50f, center + Offset(5f + 3f * sin(angle), -4f))
+                        } else {
+                            translate(180f, 79f + 4f * sin(angle)) {
+                                rotate(45f, Offset.Zero) {
+                                    scale(.78f, pivot = Offset.Zero) { drawPath(star, accent) }
+                                }
+                                drawPath(star, Color.White)
+                                drawPath(facets, accent)
+                            }
+                        }
+                        if (orbit) {
+                            val world = Offset(180f, 490f)
+                            drawCircle(dawn, 365f, world)
+                            drawCircle(light, 365f, world, style = Stroke(1.4f))
+                            repeat(4) { drawCircle(accent.copy(.55f), 361f - it * 5, world, style = Stroke(.6f)) }
+                        } else {
+                            scale(-1f, 1f, center) { drawPath(ridge, lerp(glow, ink, .38f)) }
+                            drawPath(ridge, dawn)
+                            translate(-45f + 4f * cos(angle), 24f) { drawPath(ridge, ink) }
+                        }
+                    }
+                }
+                drawRect(fade, size = frame)
+                if (size.width > frame.width * unit + 1f) drawRect(sides, size = frame)
+            }
+        }
+    })
 }

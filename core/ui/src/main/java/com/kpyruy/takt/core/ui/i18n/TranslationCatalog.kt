@@ -19,7 +19,6 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.REPORT_ATTENDANCE to LocalizedText("Estimated attendance", "Оцінка відвідування", "Odhad účasti"),
     UiKey.REPORT_ATTENDED to LocalizedText("In class", "На парах", "Na výučbe"),
     UiKey.REPORT_SCHEDULED to LocalizedText("Scheduled", "За розкладом", "Podľa rozvrhu"),
-    UiKey.REPORT_NOTE to LocalizedText("Estimated from elapsed classes and marked absences. Cancelled classes don’t lower attendance.", "Оцінка за минулими парами й позначеними пропусками. Скасування не знижують відвідуваність.", "Odhad podľa uplynulej výučby a označených absencií. Zrušené hodiny neznižujú účasť."),
     UiKey.REPORT_EMPTY to LocalizedText("No class history for this semester. Attendance needs a teaching period and a timetable.", "Немає історії пар за цей семестр. Для оцінки відвідування потрібні дати навчання й розклад.", "Pre tento semester chýba história výučby. Na odhad účasti treba obdobie výučby a rozvrh."),
     UiKey.REPORT_WEEKS to LocalizedText("Week by week", "Тиждень за тижнем", "Týždeň po týždni"),
     UiKey.REPORT_WEEK_HINT to LocalizedText("Select a week to see its hours.", "Вибери тиждень, щоб побачити години.", "Vyber týždeň a pozri si hodiny."),
@@ -1727,4 +1726,5 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.TEXT_RETRY_BACKUP_MIRROR to LocalizedText(
         "Retry saving the copy", "Повторити збереження копії", "Zopakovať uloženie kópie",
     ),
+    UiKey.REPORT_SAVE_CARD to LocalizedText("Save card as image", "Зберегти картку як зображення", "Uložiť kartu ako obrázok"),
 )
