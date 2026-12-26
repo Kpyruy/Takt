@@ -67,7 +67,7 @@ internal class UisAutoExamRegistration(
 
     fun clearMemory() { pending.value = emptyList() }
 
-    suspend fun check(resumedSession: Boolean, notify: (String, String, String) -> Boolean) {
+    suspend fun check(resumedSession: Boolean, canResume: Boolean, notify: (String, String, String) -> Boolean) {
         val now = clock()
         val connected = session.state.value == UisResult.CONNECTED
         val due = pending.value.filter {
@@ -78,7 +78,7 @@ internal class UisAutoExamRegistration(
         for (plan in due - active.toSet()) finish(plan, UiKey.UIS_AUTO_EXAM_MISSED, notify)
         if (active.isEmpty()) return
         if (!connected) {
-            postponeForSignIn(active, now, notify)
+            if (canResume) retryChecks(active, now) else postponeForSignIn(active, now, notify)
             return
         }
 
@@ -93,7 +93,7 @@ internal class UisAutoExamRegistration(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            save(pending.value.map { if (it in active) retry(it, now) else it })
+            retryChecks(active, now)
             return
         }
         for (plan in active) {
@@ -116,24 +116,28 @@ internal class UisAutoExamRegistration(
     }
 
     private suspend fun submit(plan: UisAutoExamPlan, current: UisExamTerm, notify: (String, String, String) -> Boolean) {
-        // Persist before the write so a killed process only reads back, never sends it again.
-        val submitted = retry(plan.copy(term = current.withAutoOpening(plan.term), submitted = true,
-            needsSignIn = false, signInNotified = false), clock())
-        replace(plan, submitted)
+        var attempt = plan
         val update = try {
-            exams.submitAutoRegistration(current)
+            exams.submitAutoRegistration(current) {
+                // Preflight reads may need sign-in. Only an imminent write needs the durable replay guard.
+                val submitted = retry(plan.copy(term = current.withAutoOpening(plan.term), submitted = true,
+                    needsSignIn = false, signInNotified = false), clock())
+                persist(pending.value.map { if (it == plan) submitted else it })
+                attempt = submitted
+            }
         } catch (_: TeachingAuthenticationRequired) {
-            postponeForSignIn(listOf(submitted), clock(), notify)
+            postponeForSignIn(listOf(attempt), clock(), notify)
             return
         } catch (_: TeachingSessionUnavailable) {
-            postponeForSignIn(listOf(submitted), clock(), notify)
+            postponeForSignIn(listOf(attempt), clock(), notify)
             return
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            if (!attempt.submitted) replace(plan, retry(plan, clock()))
             return
         }
-        finish(submitted, when (update.outcome) {
+        finish(attempt, when (update.outcome) {
             UisExamRegistrationOutcome.CONFIRMED -> UiKey.UIS_AUTO_EXAM_SUCCESS
             UisExamRegistrationOutcome.TERM_CHANGED -> UiKey.UIS_EXAM_TERM_CHANGED
             UisExamRegistrationOutcome.ACTION_UNAVAILABLE -> UiKey.UIS_EXAM_ACTION_UNAVAILABLE
@@ -158,6 +162,10 @@ internal class UisAutoExamRegistration(
         })
     }
 
+    private suspend fun retryChecks(active: List<UisAutoExamPlan>, now: Instant) {
+        save(pending.value.map { if (it in active) retry(it, now) else it })
+    }
+
     private fun retry(plan: UisAutoExamPlan, now: Instant): UisAutoExamPlan {
         val next = if (now < plan.opensAt) nextAutoExamCheck(now, plan.opensAt) else now.plus(Duration.ofMinutes(15))
         return plan.copy(nextCheckMillis = minOf(plan.startsAt, next).toEpochMilli())
@@ -172,6 +180,10 @@ internal class UisAutoExamRegistration(
         save(pending.value.map { if (it == previous) plan else it })
 
     private suspend fun save(plans: List<UisAutoExamPlan>) = withContext(Dispatchers.IO) {
+        persist(plans)
+    }
+
+    private fun persist(plans: List<UisAutoExamPlan>) {
         check(preferences.edit().putString(KEY, Json.encodeToString(plans)).commit())
         pending.value = plans
     }

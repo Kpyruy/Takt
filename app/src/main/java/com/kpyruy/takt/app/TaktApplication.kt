@@ -11,6 +11,7 @@ import com.kpyruy.takt.core.data.SharedPreferencesAppReleaseStore
 import com.kpyruy.takt.core.data.AndroidReminderNotificationDelivery
 import com.kpyruy.takt.core.data.ReminderCoordinatorOwner
 import com.kpyruy.takt.core.data.uis.UisResult
+import com.kpyruy.takt.core.data.uis.UisBackgroundState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -55,8 +56,12 @@ class TaktApplication : Application(), ReminderCoordinatorOwner {
         }
         scope.launch {
             val account = dataContainer.universityAccountRepository
-            combine(account.hasAccount, account.session.state) { saved, state -> saved && state == UisResult.CONNECTED }
-                .distinctUntilChanged().collect { UisChangeCheckService.schedule(this@TaktApplication, it) }
+            combine(account.hasAccount, account.session.state, account.backgroundState) { saved, state, background ->
+                val keepAlive = saved && background != UisBackgroundState.OFF
+                (saved && state == UisResult.CONNECTED || keepAlive) to keepAlive
+            }.distinctUntilChanged().collect { (enabled, keepAlive) ->
+                UisChangeCheckService.schedule(this@TaktApplication, enabled, keepAlive)
+            }
         }
         scope.launch(Dispatchers.Main) {
             dataContainer.universityAccountRepository.autoExamPlans.collect { UisAutoExamJob.rearm(this@TaktApplication, it) }
@@ -81,9 +86,13 @@ class TaktApplication : Application(), ReminderCoordinatorOwner {
         }
     }
 
-    suspend fun checkUisChanges() = withContext(Dispatchers.IO) {
+    suspend fun checkUisChanges(periodic: Boolean = false) = withContext(Dispatchers.IO) {
         try {
-            dataContainer.universityAccountRepository.checkStudyChanges {
+            val account = dataContainer.universityAccountRepository
+            if (account.autoExamPlans.value.any { it.nextCheckMillis <= System.currentTimeMillis() }) checkAutoExams()
+            account.checkStudyChanges(periodic, onSignInRequired = {
+                UisChangeCheckService.notifySignIn(this@TaktApplication, dataContainer.settingsRepository.settings.value.language)
+            }) {
                 UisChangeCheckService.notifyChanges(this@TaktApplication, dataContainer.settingsRepository.settings.value.language)
             }
         } catch (cancelled: CancellationException) {

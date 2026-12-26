@@ -28,7 +28,7 @@ class UisChangeCheckService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         check = CoroutineScope(Dispatchers.Main).launch {
             try {
-                withTimeoutOrNull(45_000L) { (application as TaktApplication).checkUisChanges() }
+                withTimeoutOrNull(45_000L) { (application as TaktApplication).checkUisChanges(periodic = true) }
             } finally {
                 if (isActive) jobFinished(params, false)
             }
@@ -50,17 +50,26 @@ class UisChangeCheckService : JobService() {
         private const val JOB_ID = 0x554953
         private const val CHANNEL_ID = "takt_uis_updates_v1"
 
-        fun schedule(context: Context, enabled: Boolean) {
+        fun schedule(context: Context, enabled: Boolean, keepAlive: Boolean = false) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
             if (!enabled) {
                 scheduler.cancel(JOB_ID)
                 return
             }
-            if (scheduler.getPendingJob(JOB_ID) != null) return
+            val interval = if (keepAlive) 15 * 60_000L else 30 * 60_000L
+            val pending = scheduler.getPendingJob(JOB_ID)
+            if (pending?.intervalMillis == interval && pending.isPersisted == keepAlive) return
             scheduler.schedule(JobInfo.Builder(JOB_ID, ComponentName(context, UisChangeCheckService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(30 * 60_000L)
+                .setPersisted(keepAlive)
+                .setPeriodic(interval)
                 .build())
+        }
+
+        fun notifySignIn(context: Context, language: AppLanguage): Boolean {
+            val channel = TaktI18n.text(UiKey.UIS_CHANGES_CHANNEL, language)
+            return post(context, channel, channel, TaktI18n.text(UiKey.UIS_BACKGROUND_SIGN_IN, language),
+                tag = "auto-exam:signin")
         }
 
         @android.annotation.SuppressLint("MissingPermission") // Android can revoke permission between check and delivery.

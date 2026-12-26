@@ -367,6 +367,13 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
     UiKey.UIS_EXAM_HISTORY to LocalizedText("Past exam attempts", "Минулі спроби іспитів", "Predchádzajúce pokusy"),
     UiKey.UIS_EXAM_ATTEMPT_NUMBER to LocalizedText("Attempt __ARG0__", "Спроба __ARG0__", "__ARG0__. pokus"),
     UiKey.UIS_CHANGES_CHANNEL to LocalizedText("UIS updates", "Оновлення UIS", "Aktualizácie UIS"),
+    UiKey.UIS_BACKGROUND_TITLE to LocalizedText("Keep UIS connected", "Підтримувати сесію UIS", "Udržiavať pripojenie k UIS"),
+    UiKey.UIS_BACKGROUND_DETAIL to LocalizedText(
+        "Save an encrypted session on this phone to check grades and run scheduled exam registrations, even when Takt is closed. Android may delay checks.",
+        "Зберегти зашифровану сесію на цьому телефоні для перевірки оцінок і запланованого запису на іспити, навіть коли Takt закрито. Android може затримувати перевірки.",
+        "Uložiť v telefóne šifrovanú reláciu na kontrolu známok a plánované prihlásenie na skúšky aj po zatvorení Taktu. Android môže kontroly oneskoriť."),
+    UiKey.UIS_BACKGROUND_SIGN_IN to LocalizedText("Sign in to UIS to resume background checks.",
+        "Увійди в UIS, щоб відновити фонові перевірки.", "Prihlás sa do UIS a obnov kontroly na pozadí."),
     UiKey.UIS_CHANGES_NOTIFICATION to LocalizedText("Your subjects or exam results have been updated.", "Оновилися предмети або результати іспитів.", "Zmenili sa predmety alebo výsledky skúšok."),
     UiKey.FORMAT_OUT_OF_VALUE_EXAM_WEIGHT to LocalizedText("Exam needs __ARG0__ out of __ARG1__", "На іспиті потрібно __ARG0__ із __ARG1__", "Na skúške treba __ARG0__ z __ARG1__"),
     UiKey.FORMAT_EXAM_WEIGHT to LocalizedText("Exam counts for __ARG0__", "Вага іспиту — __ARG0__", "Skúška tvorí __ARG0__"),
