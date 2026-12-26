@@ -1,6 +1,7 @@
 package com.kpyruy.takt.app
 
 import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -52,6 +53,25 @@ class BackupStudiesReviewUiTest {
         requiredCredits = 180, updatedAtEpochMillis = Instant.parse("2026-10-20T10:15:00Z").toEpochMilli())
     private val hub = BackupStudentHub(identity = BackupStudentIdentity(name = "Test Student"),
         studies = listOf(study), currentStudyId = study.id, viewedStudyId = study.id, displayName = "Test")
+
+    @Test fun changingSectionsKeepsApplyAnchoredAndUsesOnlyTheLastSelection() {
+        val course = BackupCourse("phone-mat", "MAT", "Mathematics", 5, 1, "enrolled", "COMPULSORY")
+        val local = BackupPayload(courses = listOf(course))
+        val incoming = local.copy(courses = listOf(course.copy(title = "Analysis")),
+            scheduleRules = listOf(BackupScheduleRule("r", "phone-mat", "Math lesson", 1, 480, 540, "WEEKLY")))
+        var applied: BackupRestoreSelection? = null
+        show(local, incoming) { applied = it }
+        val apply = compose.onNodeWithTag("backup-apply").assertIsNotEnabled()
+        val bounds = apply.fetchSemanticsNode().boundsInWindow
+        for (section in listOf("SUBJECTS", "SCHEDULE", "SUBJECTS")) {
+            compose.onNodeWithTag("backup-choice-$section").performScrollTo().performClick()
+            assertEquals(bounds, apply.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
+        }
+        applySelection()
+        compose.waitForIdle()
+        assertEquals(setOf(BackupSection.SCHEDULE), checkNotNull(applied).sections)
+        assertEquals("Mathematics", checkNotNull(applied).result.courses.single().title)
+    }
 
     @Test fun cacheOnlyChangeWithIdenticalNamesAndTitlesHasVisiblePhoneAndFileDetails() {
         val next = study.copy(feesLoaded = true, scholarshipsLoaded = true,
@@ -198,7 +218,7 @@ class BackupStudiesReviewUiTest {
     private fun applySelection() {
         val enabledApply = hasText("Apply selected data") and isEnabled()
         compose.waitUntil(5_000) { compose.onAllNodes(enabledApply).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(enabledApply).performScrollTo().performClick()
+        compose.onNode(enabledApply).assertIsDisplayed().performClick()
     }
     private fun timestamp(value: Long) = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
         .withLocale(Locale.ENGLISH).format(Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()))

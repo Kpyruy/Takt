@@ -26,21 +26,22 @@ fun TaktPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    pending: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(percent = 50)
     val scheme = MaterialTheme.colorScheme
     val primary = if (scheme.background.luminance() < .3f) lerp(scheme.primary, scheme.primaryContainer, .72f) else scheme.primary
     // The top edge reflects light while the lower body retains contrast for white labels.
-    val colors = glassButtonColorStops(primary, enabled)
+    val colors = glassButtonColorStops(primary, enabled || pending)
     Button(
-        onClick = onClick, enabled = enabled, shape = shape,
+        onClick = onClick, enabled = enabled && !pending, shape = shape,
         modifier = modifier.heightIn(min = 52.dp)
-            .shadow(if (enabled) 8.dp else 0.dp, shape, clip = true, spotColor = primary.copy(alpha = .35f))
+            .shadow(if (enabled || pending) 8.dp else 0.dp, shape, clip = true, spotColor = primary.copy(alpha = .35f))
             .background(Brush.verticalGradient(colors))
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .72f), Color.White.copy(alpha = .18f))), shape),
         colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White,
-            disabledContainerColor = Color.Transparent),
+            disabledContainerColor = Color.Transparent, disabledContentColor = if (pending) Color.White else Color.Unspecified),
         contentPadding = contentPadding, content = content,
     )
 }
