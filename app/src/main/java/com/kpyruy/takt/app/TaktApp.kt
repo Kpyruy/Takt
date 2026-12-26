@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Snackbar
+import com.kpyruy.takt.feature.settings.DOCUMENT_REVIEW_ENTRY
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
@@ -176,11 +178,15 @@ fun TaktApp(
     val documentStatus by documentStore.status.collectAsStateWithLifecycle()
     val uisPreview by universityAccountRepository.syncPreview.collectAsStateWithLifecycle()
     val unmigratedMaterials by documentStore.unmigratedMaterials.collectAsStateWithLifecycle()
+    fun openDocuments(conflict: Boolean) {
+        settingsEntryPage = if (conflict) DOCUMENT_REVIEW_ENTRY else "documents"
+        navController.navigate(SETTINGS_ROUTE)
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) scope.launch {
             runCatching { documentStore.connect(uri) }
                 .onSuccess { status ->
-                    if (status == DocumentSyncStatus.CONFLICT) navController.navigate(SETTINGS_ROUTE)
+                    if (status == DocumentSyncStatus.CONFLICT) openDocuments(conflict = true)
                 }
                 .onFailure { error ->
                     snackbarHostState.showSnackbar(t(uiMessage(UiKey.FORMAT_COULD_NOT_CONNECT_DOCUMENTS_VALUE, uiArg(error.message.orEmpty()))))
@@ -203,15 +209,9 @@ fun TaktApp(
     }
     LaunchedEffect(documentStatus) {
         if (documentStatus == DocumentSyncStatus.CONFLICT || documentStatus == DocumentSyncStatus.ERROR) {
-            val result = snackbarHostState.showSnackbar(
-                message = if (documentStatus == DocumentSyncStatus.CONFLICT) {
-                    t(UiKey.TEXT_THE_COPY_IN_DOCUMENTS_TAKT_IS_DIFFERENT_FROM_THE_DATA_ON_THE_PHONE)
-                } else t(UiKey.TEXT_FAILED_TO_SYNC_DOCUMENTS_TAKT),
-                actionLabel = t(UiKey.TEXT_CHECK),
-                duration = SnackbarDuration.Indefinite,
-                withDismissAction = true,
-            )
-            if (result == SnackbarResult.ActionPerformed) navController.navigate(SETTINGS_ROUTE)
+            val conflict = documentStatus == DocumentSyncStatus.CONFLICT
+            val result = snackbarHostState.showSnackbar(DocumentNotice(conflict))
+            if (result == SnackbarResult.ActionPerformed) openDocuments(conflict)
         }
     }
     LaunchedEffect(unmigratedMaterials) {
@@ -318,7 +318,11 @@ fun TaktApp(
     }
     TaktContentBackdropHost {
     Scaffold(
-        snackbarHost = { if (currentRoute != SETTINGS_ROUTE) SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            if (currentRoute != SETTINGS_ROUTE) SnackbarHost(snackbarHostState) { data ->
+                if (data.visuals is DocumentNotice) DocumentNoticeCard(data) else Snackbar(data)
+            }
+        },
         floatingActionButton = {
             if (showRootNavigation && snapshotState.value!!.settings.addButtonPlacement == com.kpyruy.takt.core.model.AddButtonPlacement.FLOATING)
                 TaktFloatingAddFab(selected = addSelected) { showGlobalAdd = true }
