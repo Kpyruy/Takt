@@ -73,7 +73,7 @@ internal fun UisAutoSyncSettingsPage(
             TaktIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t(UiKey.ACTION_BACK), onBack)
         })
         val hasAccount by account.hasAccount.collectAsStateWithLifecycle()
-        if (hasAccount) BackgroundSessionCard(account, onBackgroundChange)
+        if (hasAccount) BackgroundSessionCard(account, onChange = onBackgroundChange)
         SectionCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -97,7 +97,7 @@ internal fun UisAutoSyncSettingsPage(
 }
 
 @Composable
-fun BackgroundSessionCard(account: UniversityAccountRepository, onChange: (Boolean) -> Unit) {
+fun BackgroundSessionCard(account: UniversityAccountRepository, help: (@Composable () -> Unit)? = null, onChange: (Boolean) -> Unit) {
     val state by account.backgroundState.collectAsStateWithLifecycle()
     val session by account.session.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -107,7 +107,7 @@ fun BackgroundSessionCard(account: UniversityAccountRepository, onChange: (Boole
     SectionCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsSyncIcon(Icons.Outlined.Schedule)
+            if (help != null && state != UisBackgroundState.ACTIVE) help() else SettingsSyncIcon(Icons.Outlined.Schedule)
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Switch(checked = enabled, enabled = enabled || session == UisResult.CONNECTED,
                 modifier = Modifier.testTag("uis-background-session").semantics { contentDescription = title },

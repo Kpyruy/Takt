@@ -7,6 +7,12 @@ object UiKey {
     const val SETUP_IMPORTED = "setup.imported"
     const val LOCAL_REMOVES_UIS = "local.removes.uis"
     const val COURSE_LANGUAGE_FALLBACK = "course.language.fallback"
+    const val ACCESS_HELP_NOTIFICATIONS = "access.help.notifications"
+    const val ACCESS_HELP_TIMING = "access.help.timing"
+    const val ACCESS_HELP_BATTERY = "access.help.battery"
+    const val ACCESS_HELP_DATA = "access.help.data"
+    const val ACCESS_HELP_UIS = "access.help.uis"
+
     const val ACCESS_BASICS = "access.basics"
     const val ACCESS_EXTRAS = "access.extras"
     const val ACCESS_INCLUDED = "access.included"

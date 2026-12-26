@@ -8,6 +8,14 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.kpyruy.takt.core.model.UiKey
+import com.kpyruy.takt.core.ui.i18n.t
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTextContains
@@ -22,7 +30,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.platform.app.InstrumentationRegistry
@@ -194,11 +201,22 @@ class UisExamWorkflowTest {
             val account = fixture.connectedAccount()
             compose.setContent {
                 TaktTheme {
-                    PermissionGuide(account, hasAccount = true, missing = emptySet(), refresh = {}, onDismiss = {})
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
+                        PermissionGuide(account, hasAccount = true, missing = emptySet(), refresh = {}, onDismiss = {})
+                    }
                 }
             }
             val toggle = compose.onNodeWithTag("uis-background-session")
             toggle.performScrollTo().assertIsEnabled()
+            compose.onNodeWithTag("help-${UiKey.UIS_BACKGROUND_TITLE}").performClick()
+            compose.onNodeWithText(t(UiKey.ACCESS_HELP_UIS)).assertExists()
+            compose.onNodeWithText(t(UiKey.ACTION_CLOSE)).performClick()
+            val shield = compose.onNodeWithTag("access-shield")
+            val initial = shield.fetchSemanticsNode().boundsInWindow
+            compose.onNodeWithTag("access-content").performTouchInput { swipeUp() }
+            compose.onNodeWithText(t(UiKey.ACCESS_DATA)).performScrollTo().assertIsDisplayed()
+            assertEquals(initial, shield.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
+            compose.onNodeWithTag("access-continue").assertIsDisplayed()
             assertEquals(UisBackgroundState.OFF, account.backgroundState.value)
             assertFalse(fixture.preferences.contains("uis_background_session"))
         }

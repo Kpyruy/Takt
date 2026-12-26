@@ -50,6 +50,12 @@ class PermissionGuideTest {
         }
         select(0)
         compose.onNodeWithText(t(UiKey.ACCESS_TIMING)).assertExists()
+        if (UiKey.ACCESS_TIMING in missing) {
+            compose.onNodeWithTag("help-${UiKey.ACCESS_TIMING}").performScrollTo().performClick()
+            compose.onNodeWithText(t(UiKey.ACCESS_HELP_TIMING)).assertIsDisplayed()
+            compose.onNodeWithText(t(UiKey.ACTION_CLOSE)).performClick()
+            assertEquals(missing, missingAccess(compose.activity, false))
+        }
         val button = compose.onNodeWithTag("access-continue")
         val top = button.fetchSemanticsNode().boundsInWindow.top
         select(1)

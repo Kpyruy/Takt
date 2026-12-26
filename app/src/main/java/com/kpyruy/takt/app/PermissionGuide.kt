@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.content.edit
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
@@ -121,57 +124,71 @@ internal fun PermissionGuide(
         }
     }
     TaktFullSheet(onDismissRequest = { if (!saves.saving) onDismiss() }) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(horizontal = 20.dp)
+        Column(Modifier.fillMaxWidth().heightIn(max = 744.dp).padding(horizontal = 20.dp)
             .testTag("access-guide"), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                TaktOrbit(Icons.Outlined.Shield)
-                Text(t(UiKey.TEXT_ANDROID_PERMISSIONS), style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text(t(UiKey.ACCESS_INTRO), Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center)
-                TaktSegmentedTabs(listOf(t(UiKey.ACCESS_BASICS), t(UiKey.ACCESS_EXTRAS), t(UiKey.ACCESS_INCLUDED)),
-                    tab, { tab = it; settingsError = false }, Modifier.padding(vertical = 10.dp),
-                    tabTag = { "access-tab-$it" })
-                val states = when (tab) {
-                    0 -> listOf(alertsReady, exact)
-                    1 -> listOfNotNull(battery, data, if (hasAccount) background == UisBackgroundState.ACTIVE else null)
-                    else -> listOf(true, true)
+            val density = LocalDensity.current
+            val height = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+            val compact = height < 570.dp || density.fontScale > 1.5f
+            val roomy = height >= 750.dp && density.fontScale <= 1.15f
+            Box(Modifier.testTag("access-shield")) {
+                if (compact) Icon(Icons.Outlined.Shield, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                else TaktOrbit(Icons.Outlined.Shield)
+            }
+            if (!compact) Text(t(UiKey.TEXT_ANDROID_PERMISSIONS), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            if (roomy) Text(t(UiKey.ACCESS_INTRO), Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center)
+            TaktSegmentedTabs(listOf(t(UiKey.ACCESS_BASICS), t(UiKey.ACCESS_EXTRAS), t(UiKey.ACCESS_INCLUDED)),
+                tab, { tab = it; settingsError = false }, Modifier.padding(vertical = 6.dp),
+                tabTag = { "access-tab-$it" })
+            val states = when (tab) {
+                0 -> listOf(alertsReady, exact)
+                1 -> listOfNotNull(battery, data, if (hasAccount) background == UisBackgroundState.ACTIVE else null)
+                else -> listOf(true, true)
+            }
+            val ready = states.count { it }
+            if (!compact) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                LinearProgressIndicator(progress = { ready.toFloat() / states.size }, modifier = Modifier.weight(1f))
+                Text(tf(UiKey.ACCESS_COUNT, ready, states.size), Modifier.background(
+                    MaterialTheme.colorScheme.primary.copy(.12f), CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            Column(Modifier.weight(1f).verticalScroll(key(tab) { rememberScrollState() })
+                .testTag("access-content"), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (compact) {
+                    Text(t(UiKey.TEXT_ANDROID_PERMISSIONS), style = MaterialTheme.typography.titleMedium)
+                    Text(tf(UiKey.ACCESS_COUNT, ready, states.size), style = MaterialTheme.typography.labelMedium)
                 }
-                val ready = states.count { it }
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    LinearProgressIndicator(progress = { ready.toFloat() / states.size }, modifier = Modifier.weight(1f))
-                    Text(tf(UiKey.ACCESS_COUNT, ready, states.size), Modifier.background(
-                        MaterialTheme.colorScheme.primary.copy(.12f), CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
+                if (!roomy) Text(t(UiKey.ACCESS_INTRO), style = MaterialTheme.typography.bodySmall)
                 if (settingsError) Text(t(UiKey.ACCESS_ERROR), color = MaterialTheme.colorScheme.error)
                 when (tab) {
                     0 -> {
                         AccessRow(Icons.Outlined.Notifications, UiKey.TEXT_NOTIFICATIONS,
                             if (channelsBlocked && !notificationsOff) UiKey.TEXT_SOME_CHANNELS_ARE_DISABLED_IN_ANDROID
                             else UiKey.ACCESS_ALERTS, alertsReady,
-                            if (channelsBlocked && !notificationsOff) UiKey.TEXT_OPEN_SETTINGS else UiKey.ACCESS_ALLOW) {
+                            if (channelsBlocked && !notificationsOff) UiKey.TEXT_OPEN_SETTINGS else UiKey.ACCESS_ALLOW, UiKey.ACCESS_HELP_NOTIFICATIONS) {
                             if (Build.VERSION.SDK_INT >= 33 && notificationsOff && !prefs.getBoolean("asked_notifications", false)) {
                                 prefs.edit { putBoolean("asked_notifications", true) }
                                 request.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else open(AndroidReminderPermissions.notificationSettingsIntent(context))
                         }
                         AccessRow(Icons.Outlined.Schedule, UiKey.ACCESS_TIMING, UiKey.ACCESS_TIMING_INFO, exact,
-                            UiKey.ACCESS_ALLOW) {
+                            UiKey.ACCESS_ALLOW, UiKey.ACCESS_HELP_TIMING) {
                             if (Build.VERSION.SDK_INT >= 31) open(AndroidReminderPermissions.exactAlarmSettingsIntent(context))
                         }
                     }
                     1 -> {
-                        if (hasAccount) BackgroundSessionCard(account) { enabled ->
+                        if (hasAccount) BackgroundSessionCard(account, help = {
+                            PermissionHelp(UiKey.UIS_BACKGROUND_TITLE, UiKey.ACCESS_HELP_UIS)
+                        }) { enabled ->
                             saves.queue { account.setBackgroundSession(enabled) }
                         }
                         AccessRow(Icons.Outlined.BatteryChargingFull, UiKey.ACCESS_BATTERY,
-                            UiKey.ACCESS_BATTERY_INFO, battery, UiKey.ACCESS_RESTRICTED) { open(details) }
+                            UiKey.ACCESS_BATTERY_INFO, battery, UiKey.ACCESS_RESTRICTED, UiKey.ACCESS_HELP_BATTERY) { open(details) }
                         AccessRow(Icons.Outlined.DataUsage, UiKey.ACCESS_DATA, UiKey.ACCESS_DATA_INFO,
-                            data, UiKey.ACCESS_RESTRICTED) {
+                            data, UiKey.ACCESS_RESTRICTED, UiKey.ACCESS_HELP_DATA) {
                             open(Intent(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS, details.data))
                         }
                     }
@@ -193,7 +210,7 @@ internal fun PermissionGuide(
 
 @Composable
 private fun AccessRow(icon: ImageVector, title: String, detail: String, ready: Boolean = true,
-    action: String = UiKey.TEXT_OPEN_SETTINGS, onClick: (() -> Unit)? = null) {
+    action: String = UiKey.TEXT_OPEN_SETTINGS, help: String? = null, onClick: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
     Row(Modifier.fillMaxWidth().clip(shape).semantics(mergeDescendants = true) {}
@@ -209,6 +226,25 @@ private fun AccessRow(icon: ImageVector, title: String, detail: String, ready: B
                 Text(t(if (ready) UiKey.ACCESS_READY else action), style = MaterialTheme.typography.labelLarge,
                     color = colors.primary)
                 if (!ready) Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(16.dp), tint = colors.primary)
+            }
+        }
+        if (!ready && help != null) PermissionHelp(title, help)
+    }
+}
+
+@Composable
+private fun PermissionHelp(title: String, instructions: String) {
+    var open by remember { mutableStateOf(false) }
+    IconButton(onClick = { open = true }, modifier = Modifier.testTag("help-$title")) {
+        Icon(Icons.Outlined.HelpOutline, t(UiKey.TEXT_HELP) + " · " + t(title), tint = MaterialTheme.colorScheme.primary)
+    }
+    if (open) Dialog(onDismissRequest = { open = false }) {
+        Column(Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(24.dp), extendBackdrop = true)
+            .verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(t(title), style = MaterialTheme.typography.titleLarge)
+            Text(t(instructions), style = MaterialTheme.typography.bodyLarge)
+            TextButton(onClick = { open = false }, modifier = Modifier.fillMaxWidth().glassSurface(CircleShape)) {
+                Text(t(UiKey.ACTION_CLOSE))
             }
         }
     }
