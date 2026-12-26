@@ -191,7 +191,7 @@ internal fun FirstRunScreen(
                         }
                         1 -> if (imported) {
                             SetupTitle(Icons.Outlined.Check, UiKey.SETUP_IMPORTED, UiKey.TEXT_UIS_CREDENTIALS_SAVED_ON_THIS_PHONE)
-                            importProgress.importedCourses?.let { Text(tf(UiKey.FORMAT_IMPORTED_VALUE_COURSES, it)) }
+                            UisImportSummary(importProgress)
                             UisSyncReview(universityAccountRepository)
                         } else {
                             SetupTitle(Icons.Outlined.School, UiKey.TEXT_CONNECT_UIS_STU, UiKey.SETUP_UIS)

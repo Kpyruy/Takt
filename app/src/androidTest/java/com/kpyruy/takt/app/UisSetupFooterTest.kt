@@ -12,6 +12,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.data.UisImportProgress
+import com.kpyruy.takt.core.data.UisStudySummary
 import com.kpyruy.takt.core.ui.i18n.t
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.kpyruy.takt.core.model.*
@@ -63,7 +64,21 @@ class UisSetupFooterTest {
             compose.onNodeWithTag("onboarding-primary").assertDoesNotExist()
             complete.value = true
             compose.onNodeWithTag("onboarding-primary").assertDoesNotExist()
-            progress.value = UisImportProgress(importedCourses = 5)
+            val courses = List(53) { index ->
+                val grade = listOf(GradeLetter.A, GradeLetter.B, GradeLetter.A, GradeLetter.C, GradeLetter.D)
+                Course("uis:1:$index", "C$index", "Course $index", 5, index / 9 + 1,
+                    when {
+                        index < 10 -> CourseStatus.FULFILLED
+                        index < 17 -> CourseStatus.ENROLLED
+                        else -> CourseStatus.PLANNED
+                    }, officialGrade = if (index < 10) grade[index % grade.size] else null)
+            }
+            progress.value = UisImportProgress(importedCourses = 53, summary = UisStudySummary(courses),
+                earnedCredits = 50, requiredCredits = 180)
+            compose.onNodeWithTag("uis-import-summary").assertIsDisplayed()
+            compose.onNodeWithText("10").assertIsDisplayed()
+            compose.onNodeWithText("1,60").assertIsDisplayed()
+            compose.onNodeWithText("50 / 180").assertIsDisplayed()
             compose.onNodeWithTag("uis-sign-in").assertDoesNotExist()
             compose.onNodeWithTag("onboarding-primary").performSemanticsAction(SemanticsActions.OnClick) { it() }
             compose.waitUntil(5_000) { !imeVisible() }

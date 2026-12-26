@@ -5,6 +5,12 @@ object UiKey {
     const val UIS_SESSION_PERMISSION = "uis.session.permission"
     const val UIS_SESSION_READY = "uis.session.ready"
     const val UIS_SESSION_MUTED = "uis.session.muted"
+    const val UIS_PLAN_PASSED = "uis.plan.passed"
+    const val UIS_PLAN_AVERAGE = "uis.plan.average"
+    const val UIS_PLAN_GRADES = "uis.plan.grades"
+    const val UIS_PLAN_SCALE = "uis.plan.scale"
+    const val UIS_PLAN_NO_GRADES = "uis.plan.no.grades"
+
     const val SETUP_APPEARANCE = "setup.appearance"
     const val SETUP_UIS = "setup.uis"
     const val SETUP_IMPORTED = "setup.imported"

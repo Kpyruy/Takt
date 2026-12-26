@@ -55,6 +55,7 @@ class UniversityCredentials(val login: String, val password: String) {
 data class UisImportProgress(
     val running: Boolean = false,
     val importedCourses: Int? = null,
+    val summary: UisStudySummary? = null,
     val earnedCredits: Int? = null,
     val requiredCredits: Int? = null,
     val error: String? = null,
@@ -776,6 +777,7 @@ class UniversityAccountRepository(
             else UisAutoSyncOutcome.APPLIED
         mutableImportProgress.value = UisImportProgress(
             importedCourses = count.takeIf { it > 0 },
+            summary = UisStudySummary(courses),
             earnedCredits = preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
             requiredCredits = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 },
         )
