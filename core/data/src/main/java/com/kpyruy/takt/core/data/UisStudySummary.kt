@@ -13,13 +13,6 @@ class UisStudySummary(courses: List<Course>) {
     val grades = courses.filter { it.gradingType != CourseGradingType.PASS_FAIL }
         .mapNotNull { it.officialGrade }.groupingBy { it }.eachCount()
     val average = if (grades.isEmpty()) null else grades.entries.sumOf { (grade, count) ->
-        count * when (grade) {
-            GradeLetter.A -> 1.0
-            GradeLetter.B -> 1.5
-            GradeLetter.C -> 2.0
-            GradeLetter.D -> 2.5
-            GradeLetter.E -> 3.0
-            GradeLetter.FX -> 4.0
-        }
+        count * grade.numericValue
     } / grades.values.sum()
 }

@@ -16,8 +16,9 @@ internal val staticTranslations: Map<String, LocalizedText> = mapOf(
         "Середня оцінка", "Priemerná známka"),
     UiKey.UIS_PLAN_GRADES to LocalizedText("Grades from UIS",
         "Оцінки з UIS", "Známky z UIS"),
-    UiKey.UIS_PLAN_SCALE to LocalizedText("Simple average of letter grades · A = 1, FX = 4",
-        "Просте середнє літерних оцінок · A = 1, FX = 4", "Aritmetický priemer známok · A = 1, FX = 4"),
+    UiKey.UIS_PLAN_SCALE to LocalizedText("Simple average without credit weighting. Lower is better. FX means failed.",
+        "Просте середнє без ваги кредитів. Менше — краще. FX означає, що предмет не складено.",
+        "Aritmetický priemer bez váženia kreditmi. Čím menej, tým lepšie. FX znamená neúspech."),
     UiKey.UIS_PLAN_NO_GRADES to LocalizedText("No letter grades in UIS yet.",
         "В UIS ще немає літерних оцінок.", "V UIS zatiaľ nie sú známky."),
 

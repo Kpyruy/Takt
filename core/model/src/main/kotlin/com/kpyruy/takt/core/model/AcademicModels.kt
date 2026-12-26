@@ -55,7 +55,10 @@ enum class WeekParity {
     }
 }
 
-enum class GradeLetter { A, B, C, D, E, FX }
+/** STU study regulations, article 16. Lower grades are better. */
+enum class GradeLetter(val numericValue: Double) {
+    A(1.0), B(1.5), C(2.0), D(2.5), E(3.0), FX(4.0)
+}
 
 data class GradeBand(val grade: GradeLetter, val minimumPercentage: Double)
 

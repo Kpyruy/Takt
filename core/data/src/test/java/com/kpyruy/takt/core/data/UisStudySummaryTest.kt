@@ -23,6 +23,15 @@ class UisStudySummaryTest {
         assertEquals(2.0, summary.average!!, 0.0001)
     }
 
+    @Test fun usesTheSixStuValuesAndCountsEveryRecordedGrade() {
+        val grades = GradeLetter.entries
+        assertEquals(listOf(1.0, 1.5, 2.0, 2.5, 3.0, 4.0), grades.map { it.numericValue })
+        val courses = grades.zip(listOf(2, 1, 6, 5, 6, 1)).flatMap { (letter, count) ->
+            List(count) { course.copy(id = "$letter-$it", officialGrade = letter) }
+        }
+        assertEquals(50.0 / 21, UisStudySummary(courses).average!!, 0.0001)
+    }
+
     @Test fun missingGradesAreNotZeros() {
         assertNull(UisStudySummary(listOf(course)).average)
         assertNull(UisStudySummary(emptyList()).average)

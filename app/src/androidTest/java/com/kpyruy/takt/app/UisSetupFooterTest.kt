@@ -78,6 +78,8 @@ class UisSetupFooterTest {
             compose.onNodeWithTag("uis-import-summary").assertIsDisplayed()
             compose.onNodeWithText("10").assertIsDisplayed()
             compose.onNodeWithText("1,60").assertIsDisplayed()
+            compose.onNodeWithText("1,5", useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("2,5", useUnmergedTree = true).assertExists()
             compose.onNodeWithText("50 / 180").assertIsDisplayed()
             compose.onNodeWithTag("uis-sign-in").assertDoesNotExist()
             compose.onNodeWithTag("onboarding-primary").performSemanticsAction(SemanticsActions.OnClick) { it() }

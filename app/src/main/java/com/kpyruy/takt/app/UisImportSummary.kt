@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
 import com.kpyruy.takt.core.data.UisImportProgress
 import com.kpyruy.takt.core.model.GradeLetter
 import com.kpyruy.takt.core.model.UiKey
@@ -39,7 +41,7 @@ internal fun UisImportSummary(progress: UisImportProgress) {
                         fontWeight = FontWeight.Bold, color = colors.primary)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(t(UiKey.UIS_PLAN_PASSED), style = MaterialTheme.typography.titleMedium)
+                    Text(t(UiKey.UIS_PLAN_PASSED), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
                     SummaryLine(UiKey.TEXT_STUDY_PLAN, summary.total.toString())
                     SummaryLine(UiKey.TEXT_ACTIVE, summary.enrolled.toString())
                 }
@@ -47,7 +49,7 @@ internal fun UisImportSummary(progress: UisImportProgress) {
         }
         if (earned != null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SummaryLine(UiKey.BACKUP_STUDY_EARNED_CREDITS, if (required == null) "$earned" else "$earned / $required")
+                SummaryLine(UiKey.BACKUP_STUDY_EARNED_CREDITS, if (required == null) "$earned" else "$earned / $required", compact = true)
                 if (required != null) LinearProgressIndicator(progress = { (earned.toFloat() / required).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(7.dp), gapSize = 0.dp, drawStopIndicator = {},
                     trackColor = colors.primary.copy(.12f))
@@ -69,6 +71,7 @@ internal fun UisImportSummary(progress: UisImportProgress) {
                     }
                 }
                 val highest = summary.grades.values.max()
+                val scale = NumberFormat.getNumberInstance(TaktI18n.locale)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     GradeLetter.entries.forEach { grade ->
@@ -84,6 +87,8 @@ internal fun UisImportSummary(progress: UisImportProgress) {
                                     else -> colors.primary
                                 }, CircleShape))
                             Text(grade.name, style = MaterialTheme.typography.labelLarge)
+                            Text(scale.format(grade.numericValue), style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant)
                         }
                     }
                 }
@@ -94,10 +99,11 @@ internal fun UisImportSummary(progress: UisImportProgress) {
 }
 
 @Composable
-private fun SummaryLine(label: String, value: String) {
+private fun SummaryLine(label: String, value: String, compact: Boolean = false) {
+    val type = MaterialTheme.typography
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(t(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+        Text(t(label), Modifier.weight(1f), style = if (compact) type.bodyMedium else type.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleSmall)
+        Text(value, style = if (compact) type.titleSmall else type.bodyLarge, fontWeight = FontWeight.SemiBold)
     }
 }
