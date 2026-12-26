@@ -1,11 +1,15 @@
 package com.kpyruy.takt.app
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.kpyruy.takt.core.model.UiKey
+import com.kpyruy.takt.core.ui.i18n.t
+import com.kpyruy.takt.core.ui.theme.TaktTheme
 import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.AppLanguage
 import com.kpyruy.takt.core.model.ThemeFamily
@@ -18,6 +22,17 @@ import org.junit.Test
 
 class FirstRunScreenTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun cancelledUnlockOffersBothWaysBackToDeviceAuthentication() {
+        var requests = 0
+        compose.setContent {
+            TaktTheme { DeviceLockScreen(UiKey.TEXT_VERIFICATION_CANCELLED) { requests++ } }
+        }
+        compose.onNodeWithText(t(UiKey.TEXT_VERIFICATION_CANCELLED)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(t(UiKey.TEXT_UNLOCK)).performScrollTo().performClick()
+        compose.onNodeWithText(t(UiKey.TEXT_USE_SCREEN_LOCK)).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(2, requests) }
+    }
 
     @Test fun themePreviewAndOptionalTourLeadToOwnSetup() {
         var chosen: AppSettings? = null
