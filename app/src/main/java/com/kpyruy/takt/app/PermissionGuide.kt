@@ -2,7 +2,6 @@ package com.kpyruy.takt.app
 
 import android.Manifest
 import android.app.ActivityManager
-import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -77,9 +76,8 @@ internal fun missingAccess(context: Context, hasAccount: Boolean): Set<String> =
     val permissions = AndroidReminderPermissions.read(context)
     if (!permissions.notificationsAllowed) add(UiKey.TEXT_NOTIFICATIONS)
     addAll(permissions.blockedChannels)
-    if (hasAccount && context.getSystemService(NotificationManager::class.java)
-            .getNotificationChannel(UisChangeCheckService.CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) {
-        add(UisChangeCheckService.CHANNEL_ID)
+    if (hasAccount && AndroidReminderPermissions.uisChannelBlocked(context)) {
+        add(AndroidReminderPermissions.UIS_CHANNEL)
     }
     if (!permissions.exactAlarmsAllowed) add(UiKey.ACCESS_TIMING)
     if (Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted) {
@@ -101,7 +99,7 @@ internal fun PermissionGuide(
     val background by account.backgroundState.collectAsStateWithLifecycle()
     val saves = rememberSaveAction()
     SaveErrorDialog(saves)
-    val channelsBlocked = missing.any { it == UisChangeCheckService.CHANNEL_ID ||
+    val channelsBlocked = missing.any { it == AndroidReminderPermissions.UIS_CHANNEL ||
         it in ReminderChannels.ids }
     val notificationsOff = UiKey.TEXT_NOTIFICATIONS in missing
     val alertsReady = !notificationsOff && !channelsBlocked
@@ -180,11 +178,9 @@ internal fun PermissionGuide(
                         }
                     }
                     1 -> {
-                        if (hasAccount) BackgroundSessionCard(account, help = {
+                        if (hasAccount) BackgroundSessionCard(account, saves, help = {
                             PermissionHelp(UiKey.UIS_BACKGROUND_TITLE, UiKey.ACCESS_HELP_UIS)
-                        }) { enabled ->
-                            saves.queue { account.setBackgroundSession(enabled) }
-                        }
+                        })
                         AccessRow(Icons.Outlined.BatteryChargingFull, UiKey.ACCESS_BATTERY,
                             UiKey.ACCESS_BATTERY_INFO, battery, UiKey.ACCESS_RESTRICTED, UiKey.ACCESS_HELP_BATTERY) { open(details) }
                         AccessRow(Icons.Outlined.DataUsage, UiKey.ACCESS_DATA, UiKey.ACCESS_DATA_INFO,

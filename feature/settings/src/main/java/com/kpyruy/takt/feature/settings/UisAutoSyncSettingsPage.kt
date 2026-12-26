@@ -4,6 +4,16 @@ import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.ui.components.TaktChoiceMenu
 import com.kpyruy.takt.core.ui.components.TaktChoiceMenuItem
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.kpyruy.takt.core.ui.components.SaveAction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -44,7 +54,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,7 +71,7 @@ import com.kpyruy.takt.core.ui.i18n.t
 internal fun UisAutoSyncSettingsPage(
     settings: UisAutoSyncSettings,
     account: UniversityAccountRepository,
-    onBackgroundChange: (Boolean) -> Unit,
+    saves: SaveAction,
     onChange: (UisAutoSyncSettings) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -73,7 +82,7 @@ internal fun UisAutoSyncSettingsPage(
             TaktIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t(UiKey.ACTION_BACK), onBack)
         })
         val hasAccount by account.hasAccount.collectAsStateWithLifecycle()
-        if (hasAccount) BackgroundSessionCard(account, onChange = onBackgroundChange)
+        if (hasAccount) BackgroundSessionCard(account, saves)
         SectionCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -97,27 +106,52 @@ internal fun UisAutoSyncSettingsPage(
 }
 
 @Composable
-fun BackgroundSessionCard(account: UniversityAccountRepository, help: (@Composable () -> Unit)? = null, onChange: (Boolean) -> Unit) {
+fun BackgroundSessionCard(account: UniversityAccountRepository, saves: SaveAction, help: (@Composable () -> Unit)? = null) {
     val state by account.backgroundState.collectAsStateWithLifecycle()
     val session by account.session.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val title = t(UiKey.UIS_BACKGROUND_TITLE)
+    fun alertsAllowed() = AndroidReminderPermissions.read(context).notificationsAllowed &&
+        !AndroidReminderPermissions.uisChannelBlocked(context)
+    var alerts by remember { mutableStateOf(alertsAllowed()) }
+    var requesting by remember { mutableStateOf(false) }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        alerts = alertsAllowed()
+        requesting = false
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { alerts = alertsAllowed() }
     val enabled = state != UisBackgroundState.OFF
+    val canChange = enabled || session == UisResult.CONNECTED
+    val busy = saves.saving || requesting
     SectionCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (help != null && state != UisBackgroundState.ACTIVE) help() else SettingsSyncIcon(Icons.Outlined.Schedule)
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Switch(checked = enabled, enabled = enabled || session == UisResult.CONNECTED,
-                modifier = Modifier.testTag("uis-background-session").semantics { contentDescription = title },
-                onCheckedChange = { checked ->
-                    onChange(checked)
-                    if (checked && android.os.Build.VERSION.SDK_INT >= 33 &&
-                        !AndroidReminderPermissions.read(context).notificationsAllowed) {
+        Row(Modifier.fillMaxWidth().testTag("uis-background-session")
+            .toggleable(value = enabled, enabled = canChange && !busy, role = Role.Switch) { checked ->
+                saves.launch { account.setBackgroundSession(checked) }
+                if (checked) {
+                    alerts = alertsAllowed()
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && !AndroidReminderPermissions.read(context).notificationsAllowed) {
+                        requesting = true
                         request.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     }
-                })
+                }
+            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (help != null && state != UisBackgroundState.ACTIVE) help() else SettingsSyncIcon(Icons.Outlined.Schedule)
+            Text(t(UiKey.UIS_BACKGROUND_TITLE), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Switch(checked = enabled, enabled = canChange && !busy, onCheckedChange = null)
+        }
+        if (busy || state == UisBackgroundState.ACTIVE) {
+            val color = if (!busy && !alerts) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            Row(Modifier.testTag("uis-background-status").semantics { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (busy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+                else Icon(if (alerts) Icons.Outlined.CheckCircle else Icons.Outlined.NotificationsOff,
+                    null, Modifier.size(19.dp), tint = color)
+                Text(t(when {
+                    requesting -> UiKey.UIS_SESSION_PERMISSION
+                    saves.saving -> UiKey.TEXT_SAVING
+                    alerts -> UiKey.UIS_SESSION_READY
+                    else -> UiKey.UIS_SESSION_MUTED
+                }), style = MaterialTheme.typography.labelLarge, color = color)
+            }
         }
         Text(t(UiKey.UIS_BACKGROUND_DETAIL), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -48,7 +48,6 @@ class UisChangeCheckService : JobService() {
 
     companion object {
         private const val JOB_ID = 0x554953
-        internal const val CHANNEL_ID = "takt_uis_updates_v1"
 
         fun schedule(context: Context, enabled: Boolean, keepAlive: Boolean = false) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
@@ -88,12 +87,12 @@ class UisChangeCheckService : JobService() {
         private fun post(context: Context, channel: String, title: String, body: String, tag: String?): Boolean {
             if (!AndroidReminderPermissions.read(context).notificationsAllowed) return false
             val manager = context.getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, channel, NotificationManager.IMPORTANCE_DEFAULT))
-            if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+            manager.createNotificationChannel(NotificationChannel(AndroidReminderPermissions.UIS_CHANNEL, channel, NotificationManager.IMPORTANCE_DEFAULT))
+            if (AndroidReminderPermissions.uisChannelBlocked(context)) return false
             val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val target = PendingIntent.getActivity(context, JOB_ID, intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val notification = Notification.Builder(context, CHANNEL_ID)
+            val notification = Notification.Builder(context, AndroidReminderPermissions.UIS_CHANNEL)
                 .setSmallIcon(com.kpyruy.takt.core.data.R.drawable.takt_reminder_small)
                 .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(target).setAutoCancel(true)

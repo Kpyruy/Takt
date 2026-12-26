@@ -352,9 +352,11 @@ fun SettingsScreen(
         return
     }
     if (page == SettingsRoute.UIS_AUTO_SYNC) {
+        val sessionSave = rememberSaveAction()
+        SaveErrorDialog(sessionSave)
         UisAutoSyncSettingsPage(settings.uisAutoSync,
             account = universityAccountRepository,
-            onBackgroundChange = { saves.queue { universityAccountRepository.setBackgroundSession(it) } },
+            saves = sessionSave,
             onChange = { saves.queue { settingsRepository.setUisAutoSync(it) } },
             onBack = { navigate(SettingsRoute.ROOT) })
         return

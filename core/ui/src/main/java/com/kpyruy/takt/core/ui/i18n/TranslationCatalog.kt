@@ -4,6 +4,12 @@ import com.kpyruy.takt.core.model.UiKey
 
 /** Explicit values for every language; keys never double as display text. */
 internal val staticTranslations: Map<String, LocalizedText> = mapOf(
+    UiKey.UIS_SESSION_PERMISSION to LocalizedText("Waiting for notification permission…",
+        "Очікуємо на дозвіл сповіщень…", "Čaká sa na povolenie upozornení…"),
+    UiKey.UIS_SESSION_READY to LocalizedText("Session saved · Notifications on",
+        "Сесію збережено · Сповіщення ввімкнено", "Relácia uložená · Upozornenia zapnuté"),
+    UiKey.UIS_SESSION_MUTED to LocalizedText("Session saved · UIS notifications blocked",
+        "Сесію збережено · Сповіщення UIS заблоковано", "Relácia uložená · Upozornenia UIS sú blokované"),
     UiKey.SETUP_APPEARANCE to LocalizedText("Pick your language and make Takt yours.",
         "Вибери мову й налаштуй вигляд Takt.", "Vyber si jazyk a prispôsob si Takt."),
     UiKey.SETUP_UIS to LocalizedText("Sign in to import your subjects, timetable and grades.",

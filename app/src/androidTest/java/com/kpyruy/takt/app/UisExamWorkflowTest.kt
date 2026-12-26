@@ -222,6 +222,26 @@ class UisExamWorkflowTest {
         }
     }
 
+    @Test fun activeSessionShowsTheActualNotificationStatus() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        Fixture().use { fixture ->
+            val account = fixture.connectedAccount()
+            runBlocking { account.setBackgroundSession(true) }
+            val allowed = AndroidReminderPermissions.read(context).notificationsAllowed &&
+                !AndroidReminderPermissions.uisChannelBlocked(context)
+            compose.setContent {
+                TaktTheme {
+                    PermissionGuide(account, hasAccount = true, missing = emptySet(), refresh = {}, onDismiss = {})
+                }
+            }
+            compose.onNodeWithText(t(if (allowed) UiKey.UIS_SESSION_READY else UiKey.UIS_SESSION_MUTED))
+                .performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(t(UiKey.UIS_BACKGROUND_TITLE)).performClick()
+            compose.waitUntil(5_000) { account.backgroundState.value == UisBackgroundState.OFF }
+            compose.onNodeWithTag("uis-background-status").assertDoesNotExist()
+        }
+    }
+
     @Test fun automaticUpdatesSwitchPersistsConsentAndRemovesTheSessionWhenOff() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assumeTrue(AndroidReminderPermissions.read(context).notificationsAllowed)
@@ -241,8 +261,10 @@ class UisExamWorkflowTest {
                 }
                 compose.onNodeWithText("Automatic UIS updates").performScrollTo().performClick()
                 val toggle = compose.onNodeWithTag("uis-background-session")
-                toggle.performScrollTo().assertIsEnabled().performClick()
+                toggle.performScrollTo().assertIsEnabled()
+                compose.onNodeWithText(t(UiKey.UIS_BACKGROUND_TITLE)).performClick()
                 compose.waitUntil(5_000) { account.backgroundState.value == UisBackgroundState.ACTIVE }
+                compose.onNodeWithText(t(UiKey.UIS_SESSION_READY)).assertIsDisplayed()
                 assertEquals(UisBackgroundState.ACTIVE, fixture.reopen().backgroundState.value)
                 toggle.performClick()
                 compose.waitUntil(5_000) { account.backgroundState.value == UisBackgroundState.OFF }
