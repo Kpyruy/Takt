@@ -198,19 +198,16 @@ fun TaktApp(
         if (showAccess || releaseState.showWhatsNew) return@LaunchedEffect
         delay(1500)
         if (!documentStore.isConnected) {
-            val result = snackbarHostState.showSnackbar(
-                message = t(UiKey.TEXT_CONNECT_DOCUMENTS_TAKT_TO_AUTOSAVE_AND_RESTORE_DATA),
-                actionLabel = t(UiKey.TEXT_CONNECT),
-                duration = SnackbarDuration.Long,
-                withDismissAction = true,
-            )
+            val result = snackbarHostState.showSnackbar(DocumentNotice.CONNECT)
             if (result == SnackbarResult.ActionPerformed) folderPicker.launch(null)
         }
     }
     LaunchedEffect(documentStatus) {
         if (documentStatus == DocumentSyncStatus.CONFLICT || documentStatus == DocumentSyncStatus.ERROR) {
             val conflict = documentStatus == DocumentSyncStatus.CONFLICT
-            val result = snackbarHostState.showSnackbar(DocumentNotice(conflict))
+            val result = snackbarHostState.showSnackbar(
+                if (conflict) DocumentNotice.CONFLICT else DocumentNotice.ERROR
+            )
             if (result == SnackbarResult.ActionPerformed) openDocuments(conflict)
         }
     }
@@ -320,7 +317,8 @@ fun TaktApp(
     Scaffold(
         snackbarHost = {
             if (currentRoute != SETTINGS_ROUTE) SnackbarHost(snackbarHostState) { data ->
-                if (data.visuals is DocumentNotice) DocumentNoticeCard(data) else Snackbar(data)
+                val notice = data.visuals
+                if (notice is DocumentNotice) DocumentNoticeCard(data, notice) else Snackbar(data)
             }
         },
         floatingActionButton = {
