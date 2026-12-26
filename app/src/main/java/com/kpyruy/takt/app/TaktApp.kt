@@ -367,6 +367,10 @@ fun TaktApp(
                 val saves = rememberSaveAction()
                 val haptics = rememberTaktHaptics()
                 HomeScreen(
+                    reportGrades = gradeRepository,
+                    allowReportInvite = canShowReleaseNotes && !showAccess && !releaseState.showWhatsNew &&
+                        releaseState.promptUpdate == null && !showGlobalAdd && actionEvent == null &&
+                        editingTaskId == null && editingAssessmentId == null && cancelExamId == null,
                     planningSnapshot = planningSnapshot,
                     studyContentRepository = studyContentRepository,
                     settingsRepository = settingsRepository,
