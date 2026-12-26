@@ -24,13 +24,25 @@ class PermissionGuideTest {
         val restricted = android.os.Build.VERSION.SDK_INT >= 28 &&
             app.getSystemService(android.app.ActivityManager::class.java).isBackgroundRestricted
         val missing = missingAccess(app, false)
-        assertEquals(restricted || !power.isIgnoringBatteryOptimizations(app.packageName), UiKey.ACCESS_BATTERY in missing)
+        if (!needsXiaomiPowerCheck(android.os.Build.MANUFACTURER, android.os.Build.BRAND)) {
+            assertEquals(restricted || !power.isIgnoringBatteryOptimizations(app.packageName), UiKey.ACCESS_BATTERY in missing)
+        }
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             assertEquals(!app.packageManager.isAutoRevokeWhitelisted, UiKey.ACCESS_UNUSED in missing)
         }
         assertTrue(needsXiaomiPowerCheck("Xiaomi", "Redmi"))
         assertTrue(needsXiaomiPowerCheck("unknown", "POCO"))
         assertFalse(needsXiaomiPowerCheck("Google", "google"))
+    }
+
+    @Test fun batteryCheckUsesExactPackageAndFallsBackOnlyWhenUnavailable() {
+        val pkg = "com.kpyruy.takt"
+        assertTrue(batteryAllowed(false, false, pkg, "other, $pkg ,more"))
+        assertFalse(batteryAllowed(false, true, pkg, "$pkg.dev"))
+        assertFalse(batteryAllowed(false, true, pkg, ""))
+        assertFalse(batteryAllowed(true, true, pkg, pkg))
+        assertTrue(batteryAllowed(false, true, pkg, null))
+        assertFalse(batteryAllowed(false, false, pkg, null))
     }
 
     @Test fun skippedItemsStayQuietUntilUpdateOrNewRevocation() {

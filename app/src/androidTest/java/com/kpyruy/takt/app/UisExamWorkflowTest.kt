@@ -222,18 +222,18 @@ class UisExamWorkflowTest {
         }
     }
 
-    @Test fun xiaomiPowerModeIsNotConfirmedByAndroidExemption() {
+    @Test fun backgroundHelpExplainsBatteryAndIdlePolicies() {
         Fixture().use { fixture ->
             val account = fixture.connectedAccount()
             compose.setContent {
                 TaktTheme {
-                    PermissionGuide(account, hasAccount = true, missing = setOf(UiKey.ACCESS_XIAOMI_POWER, UiKey.ACCESS_UNUSED),
+                    PermissionGuide(account, hasAccount = true, missing = setOf(UiKey.ACCESS_BATTERY, UiKey.ACCESS_UNUSED),
                         refresh = {}, onDismiss = {})
                 }
             }
-            compose.onNodeWithText(t(UiKey.ACCESS_MANUAL_CHECK)).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(t(UiKey.ACCESS_RESTRICTED)).performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("help-${UiKey.ACCESS_BATTERY}").performClick()
-            compose.onNodeWithText(t(UiKey.ACCESS_HELP_XIAOMI)).assertExists()
+            compose.onNodeWithText(t(UiKey.ACCESS_HELP_BATTERY)).assertExists()
             compose.onNodeWithText(t(UiKey.ACTION_CLOSE)).performClick()
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 compose.onNodeWithTag("help-${UiKey.ACCESS_UNUSED}").performScrollTo().performClick()

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.UserManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,6 +77,23 @@ internal class PermissionReview(context: Context) {
 internal fun needsXiaomiPowerCheck(manufacturer: String, brand: String): Boolean =
     listOf(manufacturer, brand).any { it.lowercase() in setOf("xiaomi", "redmi", "poco") }
 
+internal fun batteryAllowed(restricted: Boolean, androidExempt: Boolean, packageName: String, powerKeeper: String?): Boolean {
+    if (restricted) return false
+    return powerKeeper?.splitToSequence(',')?.any { it.trim() == packageName } ?: androidExempt
+}
+
+private fun isXiaomi() = needsXiaomiPowerCheck(Build.MANUFACTURER, Build.BRAND)
+
+// HyperOS exposes this optional per-app policy only for the primary user.
+private fun powerKeeperApps(context: Context): String? {
+    if (!isXiaomi() || !context.getSystemService(UserManager::class.java).isSystemUser) return null
+    return try {
+        Settings.System.getString(context.contentResolver, "MILLET_NO_RESTRICT_APP")
+    } catch (_: SecurityException) {
+        null
+    }
+}
+
 internal fun missingAccess(context: Context, hasAccount: Boolean): Set<String> = buildSet {
     val permissions = AndroidReminderPermissions.read(context)
     if (!permissions.notificationsAllowed) add(UiKey.TEXT_NOTIFICATIONS)
@@ -85,11 +103,8 @@ internal fun missingAccess(context: Context, hasAccount: Boolean): Set<String> =
     }
     if (!permissions.exactAlarmsAllowed) add(UiKey.ACCESS_TIMING)
     val restricted = Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
-    if (restricted || !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) {
-        add(UiKey.ACCESS_BATTERY)
-    }
-    // Xiaomi's per-app saver is independent of Android's Doze allowlist.
-    if (needsXiaomiPowerCheck(Build.MANUFACTURER, Build.BRAND)) add(UiKey.ACCESS_XIAOMI_POWER)
+    val exempt = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+    if (!batteryAllowed(restricted, exempt, context.packageName, powerKeeperApps(context))) add(UiKey.ACCESS_BATTERY)
     if (Build.VERSION.SDK_INT >= 30 && !context.packageManager.isAutoRevokeWhitelisted) add(UiKey.ACCESS_UNUSED)
     if (context.getSystemService(ConnectivityManager::class.java).restrictBackgroundStatus ==
         ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) add(UiKey.ACCESS_DATA)
@@ -112,8 +127,7 @@ internal fun PermissionGuide(
     val notificationsOff = UiKey.TEXT_NOTIFICATIONS in missing
     val alertsReady = !notificationsOff && !channelsBlocked
     val exact = UiKey.ACCESS_TIMING !in missing
-    val xiaomi = UiKey.ACCESS_XIAOMI_POWER in missing
-    val battery = UiKey.ACCESS_BATTERY !in missing && !xiaomi
+    val battery = UiKey.ACCESS_BATTERY !in missing
     val unused = if (Build.VERSION.SDK_INT >= 30) UiKey.ACCESS_UNUSED !in missing else null
     val data = UiKey.ACCESS_DATA !in missing
     var tab by rememberSaveable { mutableIntStateOf(if (alertsReady && exact) 1 else 0) }
@@ -128,7 +142,7 @@ internal fun PermissionGuide(
         } catch (_: ActivityNotFoundException) {
             if (intent != details) open(details) else settingsError = true
         } catch (_: SecurityException) {
-            settingsError = true
+            if (intent != details) open(details) else settingsError = true
         }
     }
     TaktFullSheet(onDismissRequest = { if (!saves.saving) onDismiss() }) {
@@ -192,9 +206,13 @@ internal fun PermissionGuide(
                             PermissionHelp(UiKey.UIS_BACKGROUND_TITLE, UiKey.ACCESS_HELP_UIS)
                         })
                         AccessRow(Icons.Outlined.BatteryChargingFull, UiKey.ACCESS_BATTERY,
-                            if (xiaomi) UiKey.ACCESS_XIAOMI_POWER else UiKey.ACCESS_BATTERY_INFO, battery,
-                            if (UiKey.ACCESS_BATTERY in missing) UiKey.ACCESS_RESTRICTED else UiKey.ACCESS_MANUAL_CHECK,
-                            if (xiaomi) UiKey.ACCESS_HELP_XIAOMI else UiKey.ACCESS_HELP_BATTERY) { open(details) }
+                            UiKey.ACCESS_BATTERY_INFO, battery, UiKey.ACCESS_RESTRICTED, UiKey.ACCESS_HELP_BATTERY) {
+                            if (isXiaomi()) open(Intent()
+                                .setClassName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
+                                .putExtra("package_name", context.packageName)
+                                .putExtra("package_label", context.applicationInfo.loadLabel(context.packageManager).toString()))
+                            else open(details)
+                        }
                         if (unused != null) AccessRow(Icons.Outlined.PauseCircle, UiKey.ACCESS_UNUSED,
                             UiKey.ACCESS_UNUSED_INFO, unused, UiKey.TEXT_OPEN_SETTINGS, UiKey.ACCESS_HELP_UNUSED) {
                             open(details)
