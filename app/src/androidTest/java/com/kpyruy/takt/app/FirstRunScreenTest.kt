@@ -1,6 +1,9 @@
 package com.kpyruy.takt.app
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
+import org.junit.Assert.assertFalse
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +24,22 @@ import org.junit.Test
 
 class FirstRunScreenTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun satellitesMoveAfterEntranceWhileLogoStaysStill() {
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent { TaktTheme { TaktOrbit() } }
+            val orbit = compose.onNodeWithTag("takt-orbit")
+            compose.mainClock.advanceTimeBy(800)
+            val first = orbit.captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(2_000)
+            val second = orbit.captureToImage().asAndroidBitmap()
+            assertFalse(first.sameAs(second))
+            fun center(frame: android.graphics.Bitmap) = android.graphics.Bitmap.createBitmap(
+                frame, frame.width * 4 / 10, frame.height * 3 / 10, frame.width / 5, frame.height * 4 / 10)
+            org.junit.Assert.assertTrue(center(first).sameAs(center(second)))
+        } finally { compose.mainClock.autoAdvance = true }
+    }
 
     @Test fun cancelledUnlockOffersBothWaysBackToDeviceAuthentication() {
         var requests = 0

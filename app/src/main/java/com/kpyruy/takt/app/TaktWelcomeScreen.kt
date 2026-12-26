@@ -1,6 +1,9 @@
 package com.kpyruy.takt.app
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.*
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,22 +94,27 @@ internal fun TaktOrbit(symbol: ImageVector? = null) {
     val colors = MaterialTheme.colorScheme
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(Unit) { entrance.animateTo(1f, TaktMotion.emphasized()) }
+    val motion = rememberInfiniteTransition(label = "Takt orbit")
+    val phase = motion.animateFloat(0f, (2 * PI).toFloat(),
+        infiniteRepeatable(tween(42_000, easing = LinearEasing)), label = "Orbit phase")
     val diameter = if (symbol == null) 96.dp else 64.dp
-    Box(Modifier.size(diameter * 3, diameter * 1.6f), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(diameter * 3, diameter * 1.6f).testTag("takt-orbit"), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize().graphicsLayer { rotationZ = (entrance.value - 1f) * 16f }) {
+            fun point(ellipse: Size, angle: Float) = center + Offset(
+                ellipse.width * .5f * cos(angle), ellipse.height * .5f * sin(angle))
             val radius = size.minDimension / 2
             drawCircle(Brush.radialGradient(listOf(colors.primary.copy(.23f), colors.primary.copy(0f)),
                 radius = radius), radius)
             rotate(-17f) {
                 val orbit = Size(size.width * .94f, radius * 1.23f)
                 drawOval(colors.primary.copy(.32f), center - Offset(orbit.width, orbit.height) / 2f, orbit, style = Stroke(1.dp.toPx()))
-                drawCircle(colors.primary, radius * .075f, center + Offset(orbit.width / 2f, 0f))
-                drawCircle(colors.primary, radius * .045f, center - Offset(orbit.width / 2f, 0f))
+                drawCircle(colors.primary, radius * .075f, point(orbit, phase.value * 3))
+                drawCircle(colors.primary, radius * .045f, point(orbit, phase.value * 3 + PI.toFloat()))
             }
             rotate(15f) {
                 val orbit = Size(size.width * .75f, radius * 1.52f)
                 drawOval(colors.primary.copy(.2f), center - Offset(orbit.width, orbit.height) / 2f, orbit, style = Stroke(1.dp.toPx()))
-                drawCircle(colors.primary.copy(.65f), radius * .064f, center - Offset(orbit.width * .4f, orbit.height * .3f))
+                drawCircle(colors.primary.copy(.65f), radius * .064f, point(orbit, 3.785f - phase.value * 2))
             }
         }
         Box(Modifier.size(diameter).shadow(12.dp, CircleShape, spotColor = colors.primary)

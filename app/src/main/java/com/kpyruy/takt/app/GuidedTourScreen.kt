@@ -4,6 +4,13 @@ import com.kpyruy.takt.core.model.UiKey
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -120,16 +127,30 @@ internal fun GuidedTourScreen(
     // Register after feature-screen handlers, so system Back always asks before leaving the tour.
     BackHandler { confirmExit = true }
     if (confirmExit) {
-        val shape = RoundedCornerShape(28.dp)
-        AlertDialog(onDismissRequest = { confirmExit = false },
-            title = { Text(t(UiKey.TEXT_EXIT_THE_TOUR)) },
-            text = { Text(t(UiKey.TEXT_YOU_CAN_RETURN_ANYTIME_SETTINGS_HELP_TOUR_OF_TAKT)) },
-            confirmButton = { TextButton(onClick = onFinish, modifier = Modifier.testTag("tour-exit-confirm")) { Text(t(UiKey.TEXT_YES_EXIT)) } },
-            dismissButton = { TextButton(onClick = { confirmExit = false }, modifier = Modifier.testTag("tour-exit-cancel")) { Text(t(UiKey.TEXT_CONTINUE_TOUR)) } },
-            modifier = Modifier.glassSurface(shape, extendBackdrop = true),
-            shape = shape,
-            containerColor = Color.Transparent,
-            tonalElevation = 0.dp)
+        Dialog(onDismissRequest = { confirmExit = false }) {
+            Column(Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(28.dp), extendBackdrop = true)
+                .verticalScroll(rememberScrollState()).padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val colors = MaterialTheme.colorScheme
+                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(progress = { (step.ordinal + 1f) / GuidedTourStep.entries.size },
+                        modifier = Modifier.fillMaxSize(), strokeWidth = 3.dp, trackColor = colors.primary.copy(.15f))
+                    Icon(Icons.Outlined.Explore, null, Modifier.size(32.dp), tint = colors.primary)
+                }
+                Text(t(UiKey.TEXT_EXIT_THE_TOUR), style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(t(UiKey.TEXT_YOU_CAN_RETURN_ANYTIME_SETTINGS_HELP_TOUR_OF_TAKT),
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                TaktPrimaryButton(onClick = { confirmExit = false },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("tour-exit-cancel")) {
+                    Text(t(UiKey.TEXT_CONTINUE_TOUR), textAlign = TextAlign.Center)
+                }
+                TextButton(onClick = onFinish, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .glassSurface(CircleShape).testTag("tour-exit-confirm")) {
+                    Text(t(UiKey.TEXT_YES_EXIT), color = colors.onSurface)
+                }
+            }
+        }
     }
 }
 
