@@ -37,7 +37,7 @@ Download the signed APK from [Releases](https://github.com/Kpyruy/Takt/releases/
 
 UIS is optional. Takt can import your study plan, subjects, progress, grades, academic periods, and timetable. Manage refresh timing in Settings. Background checks need a usable UIS session, and auto-registration also depends on Android's job scheduling and network access.
 
-Takt encrypts the saved UIS credentials with Android Keystore and uses your phone's biometric or screen lock to unlock the connected app. The UIS session lives in memory. Backups exclude credentials and cookies.
+Takt encrypts the saved UIS credentials with Android Keystore and uses your phone's biometric or screen lock to unlock the connected app. By default the UIS session lives in memory. You can turn on **Settings → Automatic UIS updates → Keep UIS connected** to save an encrypted session on this phone. This lets Takt check grades and run scheduled registrations after a restart while UIS accepts the session. If UIS requires a new sign-in, open Takt to authenticate. Turning the option off or closing the UIS session removes the saved session. Backups exclude credentials and cookies.
 
 ## Modules
 

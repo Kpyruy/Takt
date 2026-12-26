@@ -351,6 +351,8 @@ fun SettingsScreen(
     }
     if (page == SettingsRoute.UIS_AUTO_SYNC) {
         UisAutoSyncSettingsPage(settings.uisAutoSync,
+            account = universityAccountRepository,
+            onBackgroundChange = { saves.queue { universityAccountRepository.setBackgroundSession(it) } },
             onChange = { saves.queue { settingsRepository.setUisAutoSync(it) } },
             onBack = { navigate(SettingsRoute.ROOT) })
         return

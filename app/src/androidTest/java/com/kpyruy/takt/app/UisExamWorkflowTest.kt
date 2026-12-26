@@ -39,6 +39,9 @@ import com.kpyruy.takt.core.model.CourseStatus
 import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.AppLanguage
+import com.kpyruy.takt.core.model.DeviceAuthenticationResult
+import com.kpyruy.takt.core.ui.i18n.TaktI18n
+import com.kpyruy.takt.feature.settings.SettingsScreen
 import com.kpyruy.takt.core.model.GradeItem
 import com.kpyruy.takt.core.model.GradeItemType
 import com.kpyruy.takt.core.model.GradeLetter
@@ -183,6 +186,37 @@ class UisExamWorkflowTest {
             assertNotNull(monitor.requiredNetwork)
         } finally {
             UisChangeCheckService.schedule(context, enabled = false)
+        }
+    }
+
+    @Test fun automaticUpdatesSwitchPersistsConsentAndRemovesTheSessionWhenOff() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue(AndroidReminderPermissions.read(context).notificationsAllowed)
+        val app = context.applicationContext as TaktApplication
+        val data = app.dataContainer
+        val previous = TaktI18n.language
+        try {
+            Fixture().use { fixture ->
+                val account = fixture.connectedAccount()
+                TaktI18n.use(AppLanguage.ENGLISH)
+                compose.setContent {
+                    TaktTheme {
+                        SettingsScreen(data.settingsRepository, data.backupRepository, data.documentStore,
+                            data.studyPlanRepository, account, { _, reply -> reply(DeviceAuthenticationResult.CANCELLED) },
+                            app.appReleaseRepository, onBack = {})
+                    }
+                }
+                compose.onNodeWithText("Automatic UIS updates").performScrollTo().performClick()
+                val toggle = compose.onNodeWithTag("uis-background-session")
+                toggle.performScrollTo().assertIsEnabled().performClick()
+                compose.waitUntil(5_000) { account.backgroundState.value == UisBackgroundState.ACTIVE }
+                assertEquals(UisBackgroundState.ACTIVE, fixture.reopen().backgroundState.value)
+                toggle.performClick()
+                compose.waitUntil(5_000) { account.backgroundState.value == UisBackgroundState.OFF }
+                assertFalse(fixture.preferences.contains("uis_background_session"))
+            }
+        } finally {
+            TaktI18n.use(previous)
         }
     }
 

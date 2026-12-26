@@ -4,6 +4,8 @@ import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.ui.components.TaktChoiceMenu
 import com.kpyruy.takt.core.ui.components.TaktChoiceMenuItem
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,7 +42,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kpyruy.takt.core.data.AndroidReminderPermissions
+import com.kpyruy.takt.core.data.UniversityAccountRepository
+import com.kpyruy.takt.core.data.uis.UisBackgroundState
+import com.kpyruy.takt.core.data.uis.UisResult
 import com.kpyruy.takt.core.model.UisAutoSyncSettings
 import com.kpyruy.takt.core.model.UisRefreshFrequency
 import com.kpyruy.takt.core.ui.components.ScreenHeader
@@ -50,6 +61,8 @@ import com.kpyruy.takt.core.ui.i18n.t
 @Composable
 internal fun UisAutoSyncSettingsPage(
     settings: UisAutoSyncSettings,
+    account: UniversityAccountRepository,
+    onBackgroundChange: (Boolean) -> Unit,
     onChange: (UisAutoSyncSettings) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -59,6 +72,8 @@ internal fun UisAutoSyncSettingsPage(
         ScreenHeader(title = t(UiKey.TEXT_AUTOMATIC_UIS_UPDATES), navigation = {
             TaktIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t(UiKey.ACTION_BACK), onBack)
         })
+        val hasAccount by account.hasAccount.collectAsStateWithLifecycle()
+        if (hasAccount) BackgroundSessionCard(account, onBackgroundChange)
         SectionCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -77,6 +92,37 @@ internal fun UisAutoSyncSettingsPage(
         FrequencyChoice(t(UiKey.TEXT_TIMETABLE), Icons.Outlined.Schedule, settings.timetable,
             listOf(UisRefreshFrequency.MANUAL, UisRefreshFrequency.TEACHING_START)) {
             onChange(settings.copy(timetable = it))
+        }
+    }
+}
+
+@Composable
+private fun BackgroundSessionCard(account: UniversityAccountRepository, onChange: (Boolean) -> Unit) {
+    val state by account.backgroundState.collectAsStateWithLifecycle()
+    val session by account.session.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val title = t(UiKey.UIS_BACKGROUND_TITLE)
+    val enabled = state != UisBackgroundState.OFF
+    SectionCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsSyncIcon(Icons.Outlined.Schedule)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Switch(checked = enabled, enabled = enabled || session == UisResult.CONNECTED,
+                modifier = Modifier.testTag("uis-background-session").semantics { contentDescription = title },
+                onCheckedChange = { checked ->
+                    onChange(checked)
+                    if (checked && android.os.Build.VERSION.SDK_INT >= 33 &&
+                        !AndroidReminderPermissions.read(context).notificationsAllowed) {
+                        request.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                })
+        }
+        Text(t(UiKey.UIS_BACKGROUND_DETAIL), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (state == UisBackgroundState.SIGN_IN_REQUIRED || (!enabled && session != UisResult.CONNECTED)) {
+            Text(t(UiKey.UIS_BACKGROUND_SIGN_IN), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
