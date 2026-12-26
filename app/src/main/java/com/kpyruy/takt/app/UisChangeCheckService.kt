@@ -48,7 +48,7 @@ class UisChangeCheckService : JobService() {
 
     companion object {
         private const val JOB_ID = 0x554953
-        private const val CHANNEL_ID = "takt_uis_updates_v1"
+        internal const val CHANNEL_ID = "takt_uis_updates_v1"
 
         fun schedule(context: Context, enabled: Boolean, keepAlive: Boolean = false) {
             val scheduler = context.getSystemService(JobScheduler::class.java)

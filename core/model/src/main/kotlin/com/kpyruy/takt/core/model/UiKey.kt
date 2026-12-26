@@ -2,6 +2,28 @@ package com.kpyruy.takt.core.model
 
 /** Stable identifiers: translated display text belongs only in the UI catalogs. */
 object UiKey {
+    const val ACCESS_BASICS = "access.basics"
+    const val ACCESS_EXTRAS = "access.extras"
+    const val ACCESS_INCLUDED = "access.included"
+    const val ACCESS_INTRO = "access.intro"
+    const val ACCESS_COUNT = "access.count"
+    const val ACCESS_ALLOW = "access.allow"
+    const val ACCESS_READY = "access.ready"
+    const val ACCESS_ALERTS = "access.alerts"
+    const val ACCESS_TIMING = "access.timing"
+    const val ACCESS_TIMING_INFO = "access.timing_info"
+    const val ACCESS_BATTERY = "access.battery"
+    const val ACCESS_BATTERY_INFO = "access.battery_info"
+    const val ACCESS_RESTRICTED = "access.restricted"
+    const val ACCESS_DATA = "access.data"
+    const val ACCESS_DATA_INFO = "access.data_info"
+    const val ACCESS_NETWORK = "access.network"
+    const val ACCESS_NETWORK_INFO = "access.network_info"
+    const val ACCESS_BOOT = "access.boot"
+    const val ACCESS_BOOT_INFO = "access.boot_info"
+    const val ACCESS_ERROR = "access.error"
+    const val ACCESS_CONTINUE = "access.continue"
+
     const val ACADEMIC_DAY_OFF = "academic.day_off"
     const val ACADEMIC_DAY_OFF_TODAY = "academic.day_off_today"
     const val ACADEMIC_DAY_OFF_NO_REGULAR_CLASSES = "academic.no_regular_classes"

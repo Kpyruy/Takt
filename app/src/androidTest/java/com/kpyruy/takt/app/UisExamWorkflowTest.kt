@@ -189,6 +189,21 @@ class UisExamWorkflowTest {
         }
     }
 
+    @Test fun permissionGuideLeavesBackgroundSessionOffUntilExplicitConsent() {
+        Fixture().use { fixture ->
+            val account = fixture.connectedAccount()
+            compose.setContent {
+                TaktTheme {
+                    PermissionGuide(account, hasAccount = true, missing = emptySet(), refresh = {}, onDismiss = {})
+                }
+            }
+            val toggle = compose.onNodeWithTag("uis-background-session")
+            toggle.performScrollTo().assertIsEnabled()
+            assertEquals(UisBackgroundState.OFF, account.backgroundState.value)
+            assertFalse(fixture.preferences.contains("uis_background_session"))
+        }
+    }
+
     @Test fun automaticUpdatesSwitchPersistsConsentAndRemovesTheSessionWhenOff() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assumeTrue(AndroidReminderPermissions.read(context).notificationsAllowed)

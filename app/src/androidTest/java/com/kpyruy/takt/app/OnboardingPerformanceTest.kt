@@ -104,6 +104,9 @@ class OnboardingPerformanceTest {
                 compose.onNodeWithTag(if (baseline) "onboarding-primary" else "tour-done").performClick()
                 compose.waitUntil(if (baseline) 30_000 else 5_000) { compose.onAllNodesWithTag("root-content").fetchSemanticsNodes().isNotEmpty() }
             }
+            if (compose.onAllNodesWithTag("access-continue").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("access-continue").performClick()
+            }
             val settings = runBlocking {
                 (compose.activity.application as TaktApplication).dataContainer.settingsRepository.settings.first()
             }

@@ -97,7 +97,7 @@ internal fun UisAutoSyncSettingsPage(
 }
 
 @Composable
-private fun BackgroundSessionCard(account: UniversityAccountRepository, onChange: (Boolean) -> Unit) {
+fun BackgroundSessionCard(account: UniversityAccountRepository, onChange: (Boolean) -> Unit) {
     val state by account.backgroundState.collectAsStateWithLifecycle()
     val session by account.session.state.collectAsStateWithLifecycle()
     val context = LocalContext.current

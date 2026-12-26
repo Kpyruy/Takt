@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Checklist
@@ -103,6 +104,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onStartTour: () -> Unit = {},
     guidedPage: String? = null,
+    onOpenPermissions: (() -> Unit)? = null,
 ) {
     val settings by settingsRepository.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -483,6 +485,11 @@ fun SettingsScreen(
                 icon = Icons.Outlined.School, onClick = onStartTour)
         }
         SettingsGroup(t(UiKey.TEXT_FOR_YOURSELF)) {
+        if (onOpenPermissions != null) SettingsNavigationTile(
+            title = t(UiKey.TEXT_ANDROID_PERMISSIONS),
+            icon = Icons.Outlined.Shield,
+            onClick = onOpenPermissions,
+        )
         SettingsNavigationTile(
             title = t(UiKey.TEXT_NOTIFICATIONS),
             icon = Icons.Outlined.Notifications,
