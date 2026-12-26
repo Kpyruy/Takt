@@ -35,6 +35,7 @@ fun TaktSegmentedTabs(
     modifier: Modifier = Modifier,
     railCornerRadius: Dp = 16.dp,
     tabTag: ((Int) -> String)? = null,
+    segmentCornerRadius: Dp = 10.dp,
 ) {
     if (labels.isEmpty()) return
     val haptics = rememberTaktHaptics()
@@ -47,6 +48,7 @@ fun TaktSegmentedTabs(
         with(density) { labels.maxOf { measurer.measure(it, style).size.width }.toDp() }
     }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(railCornerRadius)
+    val segment = androidx.compose.foundation.shape.RoundedCornerShape(segmentCornerRadius)
     BoxWithConstraints(modifier.fillMaxWidth().clip(shape).glassSurface(shape)) {
         val available = (maxWidth - 8.dp - 3.dp * (labels.size - 1)) / labels.size
         val scrollable = density.fontScale > 1.15f || labelWidth + labelPadding * 2 > available
@@ -56,14 +58,14 @@ fun TaktSegmentedTabs(
             com.kpyruy.takt.core.ui.motion.TaktMotion.menu(), label = "segment-lens")
         Box(Modifier.fillMaxWidth().then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier).padding(horizontal = 4.dp)) {
             Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(offset.value.roundToPx(), 0) }.width(width).height(48.dp).padding(vertical = 4.dp)
-                .glassSurface(androidx.compose.foundation.shape.RoundedCornerShape(10.dp), MaterialTheme.colorScheme.primaryContainer))
+                .glassSurface(segment, MaterialTheme.colorScheme.primaryContainer))
             Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 labels.forEachIndexed { index, label ->
                     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     val bringIntoView = remember { BringIntoViewRequester() }
                     LaunchedEffect(index == selected, scrollable) { if (index == selected && scrollable) bringIntoView.bringIntoView() }
                     Box(Modifier.then(tabTag?.let { Modifier.testTag(it(index)) } ?: Modifier).width(width).height(48.dp).bringIntoViewRequester(bringIntoView)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).taktPressFeedback(source)
+                        .clip(segment).taktPressFeedback(source)
                         .selectable(index == selected, interactionSource = source, indication = null, role = Role.Tab, onClick = {
                             if (index != selected) switchTab { haptics.tick(); onSelected(index) }
                         }), contentAlignment = Alignment.Center) {

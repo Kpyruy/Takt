@@ -18,6 +18,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -65,7 +70,6 @@ internal fun SemesterOverview(report: SemesterReport) {
                 }
                 HorizontalDivider(color = colors.outlineVariant)
                 LessonHours(totals)
-                Text(t(UiKey.REPORT_NOTE), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
         if (report.weeks.isNotEmpty()) SectionCard {
@@ -80,6 +84,7 @@ internal fun SemesterOverview(report: SemesterReport) {
             if (report.early.isNotEmpty()) ReportLine(t(UiKey.REPORT_EARLY), report.early.size.toString())
             if (report.retries.isNotEmpty()) ReportLine(t(UiKey.REPORT_RETRIES), report.retries.size.toString())
             val format = DateTimeFormatter.ofPattern("d MMM", TaktI18n.locale)
+            val badge = 44.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             for (subject in report.subjects) {
                 HorizontalDivider(color = colors.outlineVariant.copy(.55f))
                 val details = listOfNotNull(
@@ -94,10 +99,12 @@ internal fun SemesterOverview(report: SemesterReport) {
                         if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant)
                     }
-                    Text(subject.grade?.name ?: if (subject.passed) "✓" else "—", Modifier
-                        .background(colors.primary.copy(.1f), RoundedCornerShape(12.dp)).padding(12.dp)
-                        .semantics { if (subject.grade == null) contentDescription = t(if (subject.passed) UiKey.TEXT_PASSED else UiKey.REPORT_PENDING) },
-                        style = MaterialTheme.typography.titleMedium, color = if (subject.passed) colors.primary else colors.onSurfaceVariant)
+                    Box(Modifier.size(badge).background(colors.primary.copy(.1f), RoundedCornerShape(12.dp))
+                        .testTag("report-grade-${subject.course.id}"), contentAlignment = Alignment.Center) {
+                        Text(subject.grade?.name ?: if (subject.passed) "✓" else "—", Modifier.semantics {
+                            if (subject.grade == null) contentDescription = t(if (subject.passed) UiKey.TEXT_PASSED else UiKey.REPORT_PENDING)
+                        }, style = MaterialTheme.typography.titleMedium, color = if (subject.passed) colors.primary else colors.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -130,13 +137,21 @@ private fun WeekGraph(weeks: List<LessonTotals>, reveal: () -> Float) {
                     .semantics { contentDescription = "$weekLabel ${index + 1}"; this.selected = active }
                     .padding(3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val counts = listOf(week.attended, week.missed, week.cancelled)
-                    Canvas(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(5.dp))) {
+                    val outline = remember { Path() }
+                    Canvas(Modifier.fillMaxWidth().height(64.dp).testTag("report-bar-$index")) {
                         val fraction = (reveal() * 1.65f - .65f * index / weeks.size).coerceIn(0f, 1f)
-                        var y = size.height
-                        counts.forEachIndexed { i, count ->
-                            val height = size.height * count / peak * fraction
-                            y -= height
-                            drawRect(barColors[i], Offset(0f, y), Size(size.width, height))
+                        val unit = size.height * fraction / peak
+                        val top = size.height - week.total * unit
+                        if (top >= size.height) return@Canvas
+                        outline.reset()
+                        outline.addRoundRect(RoundRect(0f, top, size.width, size.height, CornerRadius(5.dp.toPx())))
+                        clipPath(outline) {
+                            var y = size.height
+                            counts.forEachIndexed { i, count ->
+                                val height = unit * count
+                                y -= height
+                                drawRect(barColors[i], Offset(0f, y), Size(size.width, height))
+                            }
                         }
                     }
                     Text((index + 1).toString(), style = MaterialTheme.typography.labelSmall)
