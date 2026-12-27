@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.kpyruy.takt.core.data.SemesterReport
 import com.kpyruy.takt.core.model.UiKey
+import com.kpyruy.takt.core.ui.components.SemesterStoryScene
 import com.kpyruy.takt.core.ui.i18n.*
 import com.kpyruy.takt.core.ui.motion.TaktMotion
 import kotlinx.coroutines.launch

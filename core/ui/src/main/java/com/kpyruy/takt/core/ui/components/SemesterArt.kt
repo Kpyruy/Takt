@@ -1,4 +1,4 @@
-package com.kpyruy.takt.feature.home
+package com.kpyruy.takt.core.ui.components
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
 @Composable
-internal fun SemesterArt(orbit: Boolean, modifier: Modifier, accent: Color = Color(0xFFFFDB93), night: Boolean = false) {
+fun SemesterArt(orbit: Boolean, modifier: Modifier, accent: Color = Color(0xFFFFDB93), night: Boolean = false) {
     val clock = rememberInfiniteTransition(label = "semester-sky")
     val phase = clock.animateFloat(0f, 2f * PI.toFloat(), infiniteRepeatable(tween(16000, easing = LinearEasing)),
         label = "sky-drift")
@@ -168,7 +168,7 @@ private fun DrawScope.moonlight(angle: Float, light: Color = Color(0xFFAEF6F3)) 
 }
 
 @Composable
-internal fun SemesterStoryScene(chapter: Int, orbit: Boolean, accent: Color, ink: Color, drift: State<Float>, modifier: Modifier) {
+fun SemesterStoryScene(chapter: Int, orbit: Boolean, accent: Color, ink: Color, drift: State<Float>, modifier: Modifier) {
     Spacer(modifier.drawWithCache {
         val unit = min(size.width / 360f, size.height / 205f)
         val frame = Size(360f, 205f)

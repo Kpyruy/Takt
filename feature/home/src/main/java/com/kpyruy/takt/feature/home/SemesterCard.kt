@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.kpyruy.takt.core.data.*
 import com.kpyruy.takt.core.model.UiKey
+import com.kpyruy.takt.core.ui.components.SemesterArt
 import com.kpyruy.takt.core.ui.components.TaktSegmentedTabs
 import com.kpyruy.takt.core.ui.i18n.*
 import com.kpyruy.takt.core.ui.motion.TaktMotion
