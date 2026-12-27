@@ -1,57 +1,39 @@
 package com.kpyruy.takt.feature.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.ExitToApp
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
-import androidx.compose.material.icons.outlined.Coffee
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import com.kpyruy.takt.core.model.GradeLetter
 import com.kpyruy.takt.core.model.UiKey
-import com.kpyruy.takt.core.model.ExamLayout
-import com.kpyruy.takt.core.ui.components.EntityIconTile
-import com.kpyruy.takt.core.ui.components.ExamDateCard
-import com.kpyruy.takt.core.ui.components.ExamRegistrationStatus
-import com.kpyruy.takt.core.ui.components.ExamStatusBadge
 import com.kpyruy.takt.core.ui.components.GlassSurface
+import com.kpyruy.takt.core.ui.components.SemesterArt
 import com.kpyruy.takt.core.ui.i18n.t
-import java.time.LocalDateTime
-
-private val sampleExamStart = LocalDateTime.of(2027, 1, 15, 9, 0)
+import com.kpyruy.takt.core.ui.i18n.tf
 
 @Composable
-internal fun ExamsReleaseVisual() {
-    ExamDateCard(start = sampleExamStart, end = sampleExamStart.plusHours(1), room = "T-201",
-        form = t(UiKey.UIS_EXAM_WRITTEN), layout = ExamLayout.DATE_TILES, places = "2/25") {
-        ExamStatusBadge(Icons.AutoMirrored.Filled.ArrowForward, t(UiKey.UIS_EXAM_REGISTER))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            ExamRegistrationStatus(registered = true, modifier = Modifier.weight(1f))
-            GlassSurface(shape = MaterialTheme.shapes.small) {
-                Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Outlined.ExitToApp, null, Modifier.size(16.dp))
-                    Text(t(UiKey.UIS_EXAM_UNREGISTER), style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.weight(1f, fill = false))
+internal fun SemesterReleaseVisual() {
+    val accent = MaterialTheme.colorScheme.primary
+    GlassSurface(Modifier.fillMaxSize(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SemesterArt(false, Modifier.fillMaxWidth().weight(1f), accent)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.AutoAwesome, null, tint = accent)
+                Text(t(UiKey.REPORT_TITLE), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                listOf(.55f, .8f, .68f, .95f, .72f, 1f, .84f).forEach {
+                    Box(Modifier.width(6.dp).height(32.dp * it).background(accent, CircleShape))
                 }
             }
         }
@@ -59,104 +41,74 @@ internal fun ExamsReleaseVisual() {
 }
 
 @Composable
-internal fun DayOffReleaseVisual() {
-    ReleaseVisual(UiKey.TEXT_TODAY) {
-        val colors = MaterialTheme.colorScheme
-        GlassSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, tint = colors.tertiaryContainer) {
-            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                EntityIconTile(colors.tertiary, Modifier.size(28.dp)) { tint ->
-                    Icon(Icons.Outlined.Coffee, null, Modifier.size(17.dp), tint)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(t(UiKey.ACADEMIC_DAY_OFF), style = MaterialTheme.typography.titleSmall)
-                    Text(t(UiKey.ACADEMIC_DAY_OFF_NO_REGULAR_CLASSES), style = MaterialTheme.typography.labelSmall)
-                }
-                Icon(Icons.Outlined.ExpandLess, null, Modifier.size(17.dp))
+internal fun CardReleaseVisual() {
+    val accent = lerp(MaterialTheme.colorScheme.primary, Color.White, .42f)
+    val frame = CutCornerShape(14.dp)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxHeight().fillMaxWidth(.77f).clip(frame).background(Color(0xFF0F1829))
+            .border(2.dp, Brush.linearGradient(listOf(accent, Color.White, accent)), frame).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tf(UiKey.FORMAT_SEMESTER_VALUE, 3), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    color = Color.White)
+                Text("✦ ✦ ✦", color = accent)
             }
-        }
-        CancelledLessonVisual("09:00", UiKey.WHATS_NEW_SAMPLE_MATH)
-        CancelledLessonVisual("11:00", UiKey.WHATS_NEW_SAMPLE_PHYSICS)
-    }
-}
-
-@Composable
-private fun CancelledLessonVisual(time: String, title: String) {
-    GlassSurface(Modifier.fillMaxWidth().padding(start = 12.dp), shape = MaterialTheme.shapes.small) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(time, style = MaterialTheme.typography.labelSmall)
-            Text(t(title), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
-                textDecoration = TextDecoration.LineThrough)
-            Text(t(UiKey.TEXT_CANCELLED), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-internal fun TaskReleaseVisual() {
-    ReleaseVisual(UiKey.TEXT_UPCOMING_WORK) {
-        Text(t(UiKey.TEXT_AWAITING_GRADE), style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        GlassSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
-            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                EntityIconTile(MaterialTheme.colorScheme.primary, Modifier.size(28.dp)) { tint ->
-                    Icon(Icons.Outlined.Edit, null, Modifier.size(15.dp), tint)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(t(UiKey.WHATS_NEW_SAMPLE_TASK), style = MaterialTheme.typography.titleSmall)
-                    Text(t(UiKey.WHATS_NEW_SAMPLE_PHYSICS), style = MaterialTheme.typography.labelSmall)
-                }
-                Icon(Icons.Outlined.MoreHoriz, null, Modifier.size(17.dp))
-            }
-        }
-        GlassSurface(Modifier.align(Alignment.End).fillMaxWidth(.77f), shape = MaterialTheme.shapes.small,
-            tint = MaterialTheme.colorScheme.surfaceVariant) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(t(UiKey.TEXT_EDIT), style = MaterialTheme.typography.labelMedium)
-                HorizontalDivider()
-                Text(t(UiKey.TEXT_DELETE), style = MaterialTheme.typography.labelMedium)
+            SemesterArt(true, Modifier.fillMaxWidth().weight(1f), accent)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t(UiKey.REPORT_SAVE_CARD), Modifier.weight(1f), color = accent, style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Outlined.Download, null, tint = accent)
             }
         }
     }
 }
 
 @Composable
-internal fun RestoreReleaseVisual() {
-    ReleaseVisual(UiKey.TEXT_RESTORE) {
-        RestoreChoiceVisual(UiKey.TEXT_SUBJECTS, 5, 6)
-        RestoreChoiceVisual(UiKey.TEXT_SCHEDULE_TIMETABLE, 8, 10)
-        RestoreChoiceVisual(UiKey.TEXT_APPEARANCE, 1, 1)
-    }
-}
-
-@Composable
-private fun RestoreChoiceVisual(title: String, localCount: Int, backupCount: Int) {
-    val selected = localCount != backupCount
-    GlassSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (selected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, null,
-                Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text(t(title), style = MaterialTheme.typography.labelMedium)
-                if (selected) Text("${t(UiKey.TEXT_PHONE)} $localCount · ${t(UiKey.TEXT_FILE)} $backupCount",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun SessionReleaseVisual() {
+    val colors = MaterialTheme.colorScheme
+    GlassSurface(Modifier.fillMaxSize(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.School, null, tint = colors.primary)
+                HorizontalDivider(Modifier.width(32.dp), color = colors.primary.copy(.45f))
+                Icon(Icons.Outlined.Lock, null, Modifier.size(60.dp).background(colors.primary, CircleShape).padding(14.dp),
+                    tint = colors.onPrimary)
+                HorizontalDivider(Modifier.width(32.dp), color = colors.primary.copy(.45f))
+                Icon(Icons.Outlined.Notifications, null, tint = colors.primary)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(t(UiKey.UIS_BACKGROUND_TITLE), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Switch(checked = true, onCheckedChange = null)
             }
         }
     }
 }
 
 @Composable
-private fun ReleaseVisual(title: String, content: @Composable ColumnScope.() -> Unit) {
-    GlassSurface(Modifier.fillMaxSize(), shape = MaterialTheme.shapes.large,
-        tint = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
-            Text(t(title), style = MaterialTheme.typography.titleMedium)
-            content()
+internal fun ImportReleaseVisual() {
+    val colors = MaterialTheme.colorScheme
+    GlassSurface(Modifier.fillMaxSize(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator({ .8f }, Modifier.fillMaxSize(), strokeWidth = 5.dp, gapSize = 0.dp)
+                    Text("24", color = colors.primary, style = MaterialTheme.typography.titleLarge)
+                }
+                Column {
+                    Text(t(UiKey.UIS_PLAN_PASSED), style = MaterialTheme.typography.titleMedium)
+                    Text(t(UiKey.BACKUP_STUDY_EARNED_CREDITS) + " · 120", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            val counts = listOf(6, 8, 5, 3, 2, 1)
+            Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.Bottom) {
+                GradeLetter.entries.forEachIndexed { index, grade ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.width(18.dp).weight(1f, fill = false).fillMaxHeight(counts[index] / 8f)
+                            .background(if (grade == GradeLetter.FX) colors.error else colors.primary, CircleShape))
+                        Text(grade.name, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
         }
     }
 }

@@ -106,7 +106,7 @@ class AppReleaseRepository(private val installedVersion: String, private val sto
     }
 
     companion object {
-        private const val WHATS_NEW_VERSION = "0.6.0"
+        private const val WHATS_NEW_VERSION = "0.6.1"
         private const val CHECK_INTERVAL = 86_400_000L
         private const val FAILURE_RETRY_INTERVAL = 300_000L
     }
