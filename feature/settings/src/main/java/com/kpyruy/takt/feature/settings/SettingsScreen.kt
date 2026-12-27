@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Checklist
@@ -48,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +93,8 @@ private enum class SettingsRoute {
         }
 }
 
+const val DOCUMENT_REVIEW_ENTRY = "review-documents"
+
 @Composable
 fun SettingsScreen(
     settingsRepository: AppSettingsRepository,
@@ -103,6 +107,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onStartTour: () -> Unit = {},
     guidedPage: String? = null,
+    onOpenPermissions: (() -> Unit)? = null,
 ) {
     val settings by settingsRepository.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -118,7 +123,7 @@ fun SettingsScreen(
             "filters" -> SettingsRoute.TASKS
             "reminders" -> SettingsRoute.NOTIFICATIONS
             "periods" -> SettingsRoute.PERIODS
-            "documents" -> SettingsRoute.DOCUMENTS
+            "documents", DOCUMENT_REVIEW_ENTRY -> SettingsRoute.DOCUMENTS
             else -> SettingsRoute.ROOT
         })
     }
@@ -149,6 +154,7 @@ fun SettingsScreen(
     val documentStatus by documentStore.status.collectAsStateWithLifecycle()
     val unmigratedMaterials by documentStore.unmigratedMaterials.collectAsStateWithLifecycle()
 
+    var openingReview by rememberSaveable { mutableStateOf(guidedPage == DOCUMENT_REVIEW_ENTRY) }
     fun reviewDocuments(initialSelection: Set<BackupSection> = emptySet()) {
         val origin = page
         val requestRoute = routeChanges
@@ -163,8 +169,21 @@ fun SettingsScreen(
                 if (requestRoute == routeChanges) {
                     backupMessage = uiMessage(UiKey.FORMAT_RECOVERY_ERROR_VALUE, uiArg(failure.message.orEmpty()))
                 }
+            } finally {
+                openingReview = false
             }
         }
+    }
+
+    if (openingReview) {
+        LaunchedEffect(Unit) { reviewDocuments() }
+        DocumentsSettingsPage(onBack = { openingReview = false; navigate(SettingsRoute.DOCUMENTS) }) {
+            SectionCard {
+                Text(t(UiKey.TEXT_CHECKING), style = MaterialTheme.typography.titleMedium)
+                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
+        return
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -280,7 +299,7 @@ fun SettingsScreen(
             ukrainianFallback = settings.ukrainianCourseNameFallback,
             onBack = { navigate(SettingsRoute.ROOT) },
             onSelected = { language ->
-                saves.queue { settingsRepository.setLanguage(language); navigate(SettingsRoute.ROOT) }
+                saves.queue { settingsRepository.setLanguage(language) }
             },
             onCourseNameSelected = { saves.queue { settingsRepository.setCourseNameLanguage(it) } },
             onUkrainianFallbackSelected = { saves.queue { settingsRepository.setUkrainianCourseNameFallback(it) } },
@@ -350,7 +369,12 @@ fun SettingsScreen(
         return
     }
     if (page == SettingsRoute.UIS_AUTO_SYNC) {
+        val sessionSave = rememberSaveAction()
+        SaveErrorDialog(sessionSave)
         UisAutoSyncSettingsPage(settings.uisAutoSync,
+            onOpenPermissions = onOpenPermissions,
+            account = universityAccountRepository,
+            saves = sessionSave,
             onChange = { saves.queue { settingsRepository.setUisAutoSync(it) } },
             onBack = { navigate(SettingsRoute.ROOT) })
         return
@@ -358,6 +382,18 @@ fun SettingsScreen(
 
     if (page == SettingsRoute.DOCUMENTS) {
         DocumentsSettingsPage(onBack = { navigate(SettingsRoute.ROOT) }) {
+            backupMessage?.let { reference ->
+                val message = t(reference)
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (message.startsWith(t(UiKey.TEXT_ERROR))) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                )
+            }
         SectionCard(modifier = Modifier.tourTarget("settings-documents")) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(9.dp).background(
@@ -445,18 +481,7 @@ fun SettingsScreen(
                 Spacer(Modifier.width(10.dp))
                 Text(t(UiKey.TEXT_RESTORE_FROM_JSON), style = MaterialTheme.typography.titleMedium)
             }
-            backupMessage?.let { reference ->
-                val message = t(reference)
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (message.startsWith(t(UiKey.TEXT_ERROR))) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                )
-            }
+
         }
         }
         return
@@ -481,6 +506,11 @@ fun SettingsScreen(
                 icon = Icons.Outlined.School, onClick = onStartTour)
         }
         SettingsGroup(t(UiKey.TEXT_FOR_YOURSELF)) {
+        if (onOpenPermissions != null) SettingsNavigationTile(
+            title = t(UiKey.TEXT_ANDROID_PERMISSIONS),
+            icon = Icons.Outlined.Shield,
+            onClick = onOpenPermissions,
+        )
         SettingsNavigationTile(
             title = t(UiKey.TEXT_NOTIFICATIONS),
             icon = Icons.Outlined.Notifications,

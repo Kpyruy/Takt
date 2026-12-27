@@ -15,6 +15,7 @@ class TaktTestRunner : AndroidJUnitRunner() {
         if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("performanceFreshStart") == "true") return
         app.getSharedPreferences("takt_onboarding", Context.MODE_PRIVATE)
             .edit().putBoolean("complete", true).commit()
+        PermissionReview(app).acknowledge(missingAccess(app, hasAccount = false))
         // Use the Application-owned container: constructing and closing another container
         // races its eagerly collecting planning flows against the closed Room database.
         val data = (app as TaktApplication).dataContainer

@@ -5,6 +5,8 @@ import com.kpyruy.takt.core.model.uiMessage
 import com.kpyruy.takt.core.model.UiKey
 import com.kpyruy.takt.core.ui.i18n.t
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.SideEffect
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Snackbar
+import com.kpyruy.takt.feature.settings.DOCUMENT_REVIEW_ENTRY
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
@@ -74,6 +78,7 @@ import com.kpyruy.takt.core.data.ScheduleRepository
 import com.kpyruy.takt.core.data.StudyContentRepository
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.data.UniversityAccountRepository
+import com.kpyruy.takt.core.data.uis.UisBackgroundState
 import com.kpyruy.takt.core.data.TeachingAuthenticationRequired
 import com.kpyruy.takt.core.data.TeachingSessionUnavailable
 import com.kpyruy.takt.feature.settings.DeviceAuthenticationRequest
@@ -155,15 +160,33 @@ fun TaktApp(
     val courseColorKeys = remember(courses) { courses.associate { it.id to it.colorKey } }
     val scope = rememberCoroutineScope()
     val uisAccount by universityAccountRepository.hasAccount.collectAsStateWithLifecycle()
+    val accessReview = remember(context) { PermissionReview(context) }
+    var missing by remember { mutableStateOf(emptySet<String>()) }
+    var showAccess by rememberSaveable { mutableStateOf(false) }
+    fun refreshAccess() {
+        val system = missingAccess(context, uisAccount)
+        missing = if (uisAccount && universityAccountRepository.backgroundState.value == UisBackgroundState.OFF)
+            system + UiKey.UIS_BACKGROUND_TITLE else system
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        refreshAccess()
+        if (!showAccess && showRootNavigation && accessReview.needsReview(missing)) {
+            showAccess = true
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val documentStatus by documentStore.status.collectAsStateWithLifecycle()
     val uisPreview by universityAccountRepository.syncPreview.collectAsStateWithLifecycle()
     val unmigratedMaterials by documentStore.unmigratedMaterials.collectAsStateWithLifecycle()
+    fun openDocuments(conflict: Boolean) {
+        settingsEntryPage = if (conflict) DOCUMENT_REVIEW_ENTRY else "documents"
+        navController.navigate(SETTINGS_ROUTE)
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) scope.launch {
             runCatching { documentStore.connect(uri) }
                 .onSuccess { status ->
-                    if (status == DocumentSyncStatus.CONFLICT) navController.navigate(SETTINGS_ROUTE)
+                    if (status == DocumentSyncStatus.CONFLICT) openDocuments(conflict = true)
                 }
                 .onFailure { error ->
                     snackbarHostState.showSnackbar(t(uiMessage(UiKey.FORMAT_COULD_NOT_CONNECT_DOCUMENTS_VALUE, uiArg(error.message.orEmpty()))))
@@ -171,29 +194,21 @@ fun TaktApp(
         }
     }
 
-    LaunchedEffect(documentStore, documentStatus) {
+    LaunchedEffect(documentStore, documentStatus, showAccess, releaseState.showWhatsNew) {
+        if (showAccess || releaseState.showWhatsNew) return@LaunchedEffect
         delay(1500)
         if (!documentStore.isConnected) {
-            val result = snackbarHostState.showSnackbar(
-                message = t(UiKey.TEXT_CONNECT_DOCUMENTS_TAKT_TO_AUTOSAVE_AND_RESTORE_DATA),
-                actionLabel = t(UiKey.TEXT_CONNECT),
-                duration = SnackbarDuration.Long,
-                withDismissAction = true,
-            )
+            val result = snackbarHostState.showSnackbar(DocumentNotice.CONNECT)
             if (result == SnackbarResult.ActionPerformed) folderPicker.launch(null)
         }
     }
     LaunchedEffect(documentStatus) {
         if (documentStatus == DocumentSyncStatus.CONFLICT || documentStatus == DocumentSyncStatus.ERROR) {
+            val conflict = documentStatus == DocumentSyncStatus.CONFLICT
             val result = snackbarHostState.showSnackbar(
-                message = if (documentStatus == DocumentSyncStatus.CONFLICT) {
-                    t(UiKey.TEXT_THE_COPY_IN_DOCUMENTS_TAKT_IS_DIFFERENT_FROM_THE_DATA_ON_THE_PHONE)
-                } else t(UiKey.TEXT_FAILED_TO_SYNC_DOCUMENTS_TAKT),
-                actionLabel = t(UiKey.TEXT_CHECK),
-                duration = SnackbarDuration.Indefinite,
-                withDismissAction = true,
+                if (conflict) DocumentNotice.CONFLICT else DocumentNotice.ERROR
             )
-            if (result == SnackbarResult.ActionPerformed) navController.navigate(SETTINGS_ROUTE)
+            if (result == SnackbarResult.ActionPerformed) openDocuments(conflict)
         }
     }
     LaunchedEffect(unmigratedMaterials) {
@@ -282,6 +297,12 @@ fun TaktApp(
     val notesVersion = releaseState.whatsNewVersion
     if (notesVersion != null && releaseState.showWhatsNew) {
         if (canShowReleaseNotes) WhatsNewSheet(notesVersion, onDismiss = appReleaseRepository::dismissWhatsNew)
+    } else if (showAccess) {
+        if (canShowReleaseNotes) PermissionGuide(universityAccountRepository, uisAccount, missing, ::refreshAccess) {
+            refreshAccess()
+            accessReview.acknowledge(missing)
+            showAccess = false
+        }
     } else if (currentRoute != SETTINGS_ROUTE) {
         releaseState.promptUpdate?.let { release ->
             AppUpdatePrompt(release = release, onDismiss = appReleaseRepository::dismissUpdate)
@@ -294,7 +315,12 @@ fun TaktApp(
     }
     TaktContentBackdropHost {
     Scaffold(
-        snackbarHost = { if (currentRoute != SETTINGS_ROUTE) SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            if (currentRoute != SETTINGS_ROUTE) SnackbarHost(snackbarHostState) { data ->
+                val notice = data.visuals
+                if (notice is DocumentNotice) DocumentNoticeCard(data, notice) else Snackbar(data)
+            }
+        },
         floatingActionButton = {
             if (showRootNavigation && snapshotState.value!!.settings.addButtonPlacement == com.kpyruy.takt.core.model.AddButtonPlacement.FLOATING)
                 TaktFloatingAddFab(selected = addSelected) { showGlobalAdd = true }
@@ -341,6 +367,10 @@ fun TaktApp(
                 val saves = rememberSaveAction()
                 val haptics = rememberTaktHaptics()
                 HomeScreen(
+                    reportGrades = gradeRepository,
+                    allowReportInvite = canShowReleaseNotes && !showAccess && !releaseState.showWhatsNew &&
+                        releaseState.promptUpdate == null && !showGlobalAdd && actionEvent == null &&
+                        editingTaskId == null && editingAssessmentId == null && cancelExamId == null,
                     planningSnapshot = planningSnapshot,
                     studyContentRepository = studyContentRepository,
                     settingsRepository = settingsRepository,
@@ -491,6 +521,7 @@ fun TaktApp(
                     onBack = { navController.popBackStack() },
                     onStartTour = onStartTour,
                     guidedPage = requestedPage,
+                    onOpenPermissions = { refreshAccess(); showAccess = true },
                 )
             }
             composable(

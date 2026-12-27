@@ -21,8 +21,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import com.kpyruy.takt.core.model.SemesterPeriod
 
-/** Memory-only: neither UIS cookies nor pending two-factor credentials enter backups. */
-class UisSession {
+class UisSession internal constructor(private val background: UisBackgroundSession?) {
+    constructor() : this(null)
+
+    private val newClient: () -> UisClient = { UisClient() }
     @Volatile private var client: UisClient? = null
     private val operations = Mutex()
     private val traceIds = AtomicInteger()
@@ -32,8 +34,8 @@ class UisSession {
     val failure = mutableFailure.asStateFlow()
 
     suspend fun login(credentials: UniversityCredentials) = withOperation("login") {
-        disconnect()
-        val current = UisClient()
+        invalidate()
+        val current = newClient()
         client = current
         execute(current) { current.login(credentials.login, credentials.password) }
     }
@@ -50,34 +52,48 @@ class UisSession {
         execute(current) { current.checkSession() }
     }
 
+    internal suspend fun enableBackground() = withOperation("enableBackground") {
+        val current = checkNotNull(client)
+        check(mutableState.value == UisResult.CONNECTED)
+        withContext(Dispatchers.IO) {
+            val saved = checkNotNull(current.sessionCookie())
+            checkNotNull(background).save(saved, enable = true)
+            if (client !== current) background.disable()
+        }
+    }
+
+    internal suspend fun resumeBackground() = withOperation("resumeBackground") {
+        val store = background ?: return@withOperation
+        if (client != null || store.state.value != UisBackgroundState.ACTIVE) return@withOperation
+        val current = newClient()
+        client = current
+        execute(current) {
+            val saved = store.read() ?: return@execute UisResult.EXPIRED
+            current.resumeSession(saved)
+        }
+    }
+
     internal suspend fun readExamTerms() = examOperation("readExamTerms") { readExamTerms() }
 
     internal suspend fun readExamDuration(term: UisExamTerm) = examOperation("readExamDuration") { readExamDuration(term) }
 
-    internal suspend fun setExamRegistration(term: UisExamTerm, register: Boolean): UisExamUpdate =
-        examOperation("setExamRegistration") { setExamRegistration(term, register) }
+    internal suspend fun setExamRegistration(term: UisExamTerm, register: Boolean, beforeWrite: () -> Unit = {}): UisExamUpdate =
+        examOperation("setExamRegistration") { setExamRegistration(term, register, beforeWrite) }
 
     private suspend fun <T> examOperation(name: String, action: UisClient.() -> T): T = withOperation(name) {
         val current = client?.takeIf { mutableState.value == UisResult.CONNECTED } ?: throw TeachingSessionUnavailable()
-        try {
-            request(current) { current.action() }
-        } catch (expired: TeachingAuthenticationRequired) {
-            if (client === current) disconnect()
-            throw expired
-        }
+        request(current) { current.action() }
     }
 
     internal suspend fun readStudentHubOverview(): com.kpyruy.takt.core.model.StudentHubSnapshot = withOperation("readStudentHubOverview") {
         val current=client ?: throw com.kpyruy.takt.core.data.TeachingSessionUnavailable()
         check(mutableState.value == UisResult.CONNECTED)
-        try { request(current) { current.readStudentHubOverview() } }
-        catch (expired: com.kpyruy.takt.core.data.TeachingAuthenticationRequired) { if (client === current) disconnect(); throw expired }
+        request(current) { current.readStudentHubOverview() }
     }
     internal suspend fun readStudentStudy(study: com.kpyruy.takt.core.model.StudentStudy): com.kpyruy.takt.core.model.StudentStudy = withOperation("readStudentStudy") {
         val current=client ?: throw com.kpyruy.takt.core.data.TeachingSessionUnavailable()
         check(mutableState.value == UisResult.CONNECTED)
-        try { request(current) { current.readStudentStudy(study) } }
-        catch (expired: com.kpyruy.takt.core.data.TeachingAuthenticationRequired) { if (client === current) disconnect(); throw expired }
+        request(current) { current.readStudentStudy(study) }
     }
 
     internal suspend fun readStudyPlan(includeSlovakNames: Boolean = true): UisStudyPlan = withOperation("readStudyPlan") {
@@ -101,39 +117,34 @@ class UisSession {
     internal suspend fun readCourseTeachers(course: com.kpyruy.takt.core.model.Course, refresh: Boolean): List<com.kpyruy.takt.core.model.CourseTeacher> = withOperation("readCourseTeachers") {
         val current = client ?: throw com.kpyruy.takt.core.data.TeachingSessionUnavailable()
         check(mutableState.value == UisResult.CONNECTED)
-        return@withOperation try { request(current) { current.readCourseTeachers(
+        return@withOperation request(current) { current.readCourseTeachers(
             course.syllabusUrl?.let(UisTeachingLinks::subjectId) ?: course.id.substringAfterLast(':'),
             course.code,
             course.id.takeIf { it.matches(Regex("uis:[1-9][0-9]*:[1-9][0-9]*")) }?.split(':')?.get(1),
-            refresh) } }
-        catch (expired: com.kpyruy.takt.core.data.TeachingAuthenticationRequired) { if (client === current) disconnect(); throw expired }
+            refresh) }
     }
     internal suspend fun readCourseDocuments(code: String, activeCodes: Set<String>, refresh: Boolean,
         knownFolders: List<com.kpyruy.takt.core.model.CourseDocumentFolder> = emptyList()): com.kpyruy.takt.core.model.CourseDocumentListing = withOperation("readCourseDocuments") {
         val current = client ?: throw com.kpyruy.takt.core.data.TeachingSessionUnavailable()
         check(mutableState.value == UisResult.CONNECTED)
-        return@withOperation try { request(current) { current.readCourseDocuments(code, activeCodes, refresh, knownFolders) } }
-        catch (expired: com.kpyruy.takt.core.data.TeachingAuthenticationRequired) { if (client === current) disconnect(); throw expired }
+        return@withOperation request(current) { current.readCourseDocuments(code, activeCodes, refresh, knownFolders) }
     }
     internal suspend fun readCourseDocumentDetails(document: com.kpyruy.takt.core.model.CourseDocumentFile): com.kpyruy.takt.core.model.CourseDocumentFile = withOperation("readCourseDocumentDetails") {
         val current = client ?: throw com.kpyruy.takt.core.data.TeachingSessionUnavailable()
         check(mutableState.value == UisResult.CONNECTED)
-        try { request(current) { current.readCourseDocumentDetails(document) } }
-        catch (expired: com.kpyruy.takt.core.data.TeachingAuthenticationRequired) { if (client === current) disconnect(); throw expired }
+        request(current) { current.readCourseDocumentDetails(document) }
     }
 
     internal suspend fun downloadCourseDocument(document: com.kpyruy.takt.core.model.CourseDocumentFile, output: java.io.OutputStream): com.kpyruy.takt.core.model.DownloadedCourseDocument = withOperation("downloadCourseDocument") {
         val current = client ?: throw com.kpyruy.takt.core.data.TeachingSessionUnavailable()
         check(mutableState.value == UisResult.CONNECTED)
-        try { request(current) { current.downloadCourseDocument(document, output) } }
-        catch (expired: com.kpyruy.takt.core.data.TeachingAuthenticationRequired) { if (client === current) disconnect(); throw expired }
+        request(current) { current.downloadCourseDocument(document, output) }
     }
 
     internal suspend fun readTeacherProfile(personId: String, language: com.kpyruy.takt.core.model.AppLanguage): com.kpyruy.takt.core.model.TeacherProfile = withOperation("readTeacherProfile") {
         val current = client ?: throw com.kpyruy.takt.core.data.TeachingSessionUnavailable()
         check(mutableState.value == UisResult.CONNECTED)
-        return@withOperation try { request(current) { current.readTeacherProfile(personId, language) } }
-        catch (expired: com.kpyruy.takt.core.data.TeachingAuthenticationRequired) { if (client === current) disconnect(); throw expired }
+        return@withOperation request(current) { current.readTeacherProfile(personId, language) }
     }
     internal suspend fun readTeacherPhoto(personId: String): ByteArray? = withOperation("readTeacherPhoto") {
         val current = client ?: return@withOperation null
@@ -160,6 +171,20 @@ class UisSession {
     }
 
     fun disconnect() {
+        background?.disable()
+        dropClient()
+    }
+
+    fun endInteractiveSession() {
+        if (background?.state?.value != UisBackgroundState.ACTIVE) dropClient()
+    }
+
+    internal fun invalidate() {
+        background?.expire()
+        dropClient()
+    }
+
+    private fun dropClient() {
         client?.close()
         client = null
         mutableFailure.value = null
@@ -190,9 +215,26 @@ class UisSession {
 
     private suspend fun <T> request(current: UisClient, action: () -> T): T = supervisorScope {
         val cancellation = AtomicBoolean(false)
-        val worker = async(Dispatchers.IO) { current.withCancellation(cancellation, action) }
+        val worker = async(Dispatchers.IO) {
+            val result = current.withCancellation(cancellation, action)
+            if (background != null && background.state.value != UisBackgroundState.OFF &&
+                client === current && (result == UisResult.CONNECTED || mutableState.value == UisResult.CONNECTED)) {
+                try {
+                    current.sessionCookie()?.let { background.save(it) } ?: background.expire()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A storage failure must not turn a confirmed UIS response into a failed request.
+                    background.expire()
+                }
+            }
+            result
+        }
         try {
             worker.await()
+        } catch (expired: TeachingAuthenticationRequired) {
+            if (client === current) invalidate()
+            throw expired
         } catch (cancelled: CancellationException) {
             // The token also rejects a redirect/follow-up racing with socket cancellation.
             cancellation.set(true)
@@ -210,6 +252,7 @@ class UisSession {
             val result = request(current) { action() }
             if (client === current) {
                 mutableFailure.value = current.failure
+                if (result == UisResult.EXPIRED) background?.expire()
                 mutableState.value = result
                 if (result !in listOf(UisResult.CONNECTED, UisResult.SECOND_FACTOR)) {
                     current.close()
@@ -217,7 +260,7 @@ class UisSession {
                 }
             }
         } catch (cancelled: CancellationException) {
-            if (client === current) disconnect()
+            if (client === current) dropClient()
             throw cancelled
         }
     }

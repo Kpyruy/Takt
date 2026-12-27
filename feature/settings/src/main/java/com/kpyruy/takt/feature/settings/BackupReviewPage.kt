@@ -85,151 +85,154 @@ fun BackupReviewPage(
         applyError = null
         selected = if (section in selected) selected - section else selected + section
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-        .padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenHeader(title = t(UiKey.TEXT_COMPARE_DATA), navigation = {
-            TaktIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t(UiKey.ACTION_BACK), onBack)
-        })
-        if (differing.isEmpty()) SectionCard {
-            Text(t(UiKey.TEXT_DATA_MATCHES), style = MaterialTheme.typography.titleMedium)
-            Text(t(UiKey.TEXT_THE_FILE_HAS_NO_CHANGES_TO_BRING_TO_THE_PHONE),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ScreenHeader(title = t(UiKey.TEXT_COMPARE_DATA), navigation = {
+                TaktIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t(UiKey.ACTION_BACK), onBack)
+            })
+            if (differing.isEmpty()) SectionCard {
+                Text(t(UiKey.TEXT_DATA_MATCHES), style = MaterialTheme.typography.titleMedium)
+                Text(t(UiKey.TEXT_THE_FILE_HAS_NO_CHANGES_TO_BRING_TO_THE_PHONE),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
 
-        BackupChoice(BackupSection.SUBJECTS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_SUBJECTS),
-            summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.courses.size, sourceName, it.courses.size)) }) { selection ->
-            val result = selection.result
-            result.courses.mapNotNull { course ->
-                val old = localById[course.id]
-                if (old == null) "+ ${course.code} · ${course.title}"
-                else buildList {
-                    if (old.title != course.title) add(t(UiKey.COMMON_NAME))
-                    if (old.titleEn != course.titleEn) add(t(UiKey.TEXT_ENGLISH))
-                    if (old.titleSk != course.titleSk) add(t(UiKey.TEXT_SLOVEN_INA))
-                    if (old.credits != course.credits) add(t(UiKey.TEXT_CREDITS_2A6B24AD))
-                    if (old.semester != course.semester) add(t(UiKey.TEXT_SEMESTER_A83EF1C1))
-                    if (old.requirementType != course.requirementType) add(t(UiKey.WORK_TYPE))
-                    if (old.gradingType != course.gradingType) add(t(UiKey.TEXT_ASSESSMENT_7808EEEB))
-                    if (old.syllabusUrl != course.syllabusUrl) add(t(UiKey.TEXT_COURSE_SYLLABUS))
-                }.takeIf { it.isNotEmpty() }?.let { "${course.code} · ${it.joinToString(", ")}" }
-            }.take(8).forEach { Text(it) }
-            Text(t(UiKey.TEXT_COURSES_ABSENT_FROM_THE_FILE_STAY_ON_THE_PHONE),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (BackupSection.ICONS in differing) {
-                Text(t(UiKey.TEXT_CHOOSE_COURSE_ICONS_SEPARATELY_BELOW),
+            BackupChoice(BackupSection.SUBJECTS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_SUBJECTS),
+                summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.courses.size, sourceName, it.courses.size)) }) { selection ->
+                val result = selection.result
+                result.courses.mapNotNull { course ->
+                    val old = localById[course.id]
+                    if (old == null) "+ ${course.code} · ${course.title}"
+                    else buildList {
+                        if (old.title != course.title) add(t(UiKey.COMMON_NAME))
+                        if (old.titleEn != course.titleEn) add(t(UiKey.TEXT_ENGLISH))
+                        if (old.titleSk != course.titleSk) add(t(UiKey.TEXT_SLOVEN_INA))
+                        if (old.credits != course.credits) add(t(UiKey.TEXT_CREDITS_2A6B24AD))
+                        if (old.semester != course.semester) add(t(UiKey.TEXT_SEMESTER_A83EF1C1))
+                        if (old.requirementType != course.requirementType) add(t(UiKey.WORK_TYPE))
+                        if (old.gradingType != course.gradingType) add(t(UiKey.TEXT_ASSESSMENT_7808EEEB))
+                        if (old.syllabusUrl != course.syllabusUrl) add(t(UiKey.TEXT_COURSE_SYLLABUS))
+                    }.takeIf { it.isNotEmpty() }?.let { "${course.code} · ${it.joinToString(", ")}" }
+                }.take(8).forEach { Text(it) }
+                Text(t(UiKey.TEXT_COURSES_ABSENT_FROM_THE_FILE_STAY_ON_THE_PHONE),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        BackupChoice(BackupSection.ICONS, plan, selected, ready, ::toggle, sourceName, t(UiKey.BACKUP_COURSE_APPEARANCE)) { selection ->
-            val result = selection.result
-            val changedIcons = changedIcons(localById, result.courses)
-            if (changedIcons.isEmpty()) {
-                Text(t(UiKey.TEXT_ICONS_MATCH_OR_ARE_ABSENT_IN_BOTH_SOURCES),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            changedIcons.take(6).forEach { (phone, file) ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BackupIcon(phone?.iconKey, phone?.colorKey)
-                    Text("→", style = MaterialTheme.typography.titleMedium)
-                    BackupIcon(file.iconKey, file.colorKey)
-                    Text("${file.code} · ${file.title}", modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall)
+                if (BackupSection.ICONS in differing) {
+                    Text(t(UiKey.TEXT_CHOOSE_COURSE_ICONS_SEPARATELY_BELOW),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(t(UiKey.TEXT_LEFT_PHONE_RIGHT_FILE_YOU_CAN_IMPORT_ICONS_WITHOUT_REPLACING_C_BD902093),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        BackupChoice(BackupSection.PROGRESS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_PROGRESS)) { preview ->
-            val changes = requireNotNull(preview.progressChanges)
-            val result = preview.result
-            Text(t(uiMessage(UiKey.FORMAT_GRADES_VALUE_VALUE_TASKS_VALUE_VALUE, local.gradeItems.size,
-                result.gradeItems.size, local.studyTasks.size, result.studyTasks.size)),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            BackupProgressDetails(changes, result.courses)
-            if (changes.isEmpty && BackupSection.SUBJECTS !in selected) {
-                Text(t(UiKey.TEXT_TO_IMPORT_PROGRESS_FOR_NEW_COURSES_ALSO_SELECT_COURSES),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        BackupChoice(BackupSection.SCHEDULE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_TIMETABLE),
-            summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.scheduleRules.size + local.oneOffEvents.size,
-                sourceName, it.lessons)) }) { selection ->
-            val result = selection.result
-            BackupScheduleChanges(local, result)
-            Text(t(UiKey.TEXT_CHOOSING_THE_TIMETABLE_REPLACES_LOCAL_CLASSES_CHANGES_AND_ATTENDANCE),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        BackupChoice(BackupSection.PERIODS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_STUDY_PERIODS),
-            summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.settings.semesterPeriods.size,
-                sourceName, it.periods)) }) { selection ->
-            val result = selection.result
-            (local.settings.semesterPeriods.map { it.semester } + result.settings.semesterPeriods.map { it.semester })
-                .distinct().sorted().forEach { semester ->
-                    val a = local.settings.semesterPeriods.firstOrNull { it.semester == semester }
-                    val b = result.settings.semesterPeriods.firstOrNull { it.semester == semester }
-                    if (a != b) {
-                        Text(t(uiMessage(UiKey.FORMAT_SEMESTER_VALUE, semester)), style = MaterialTheme.typography.titleSmall)
-                        Text("${t(UiKey.TEXT_PHONE)}: ${periodLabel(a)}")
-                        Text("$sourceName: ${periodLabel(b)}")
+            BackupChoice(BackupSection.ICONS, plan, selected, ready, ::toggle, sourceName, t(UiKey.BACKUP_COURSE_APPEARANCE)) { selection ->
+                val result = selection.result
+                val changedIcons = changedIcons(localById, result.courses)
+                if (changedIcons.isEmpty()) {
+                    Text(t(UiKey.TEXT_ICONS_MATCH_OR_ARE_ABSENT_IN_BOTH_SOURCES),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                changedIcons.take(6).forEach { (phone, file) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BackupIcon(phone?.iconKey, phone?.colorKey)
+                        Text("→", style = MaterialTheme.typography.titleMedium)
+                        BackupIcon(file.iconKey, file.colorKey)
+                        Text("${file.code} · ${file.title}", modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall)
                     }
                 }
-        }
-        BackupChoice(BackupSection.MATERIALS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_NOTES_AND_MATERIALS),
-            summary = { t(uiMessage(UiKey.FORMAT_NOTES_VALUE_VALUE_MATERIALS_VALUE_VALUE, local.courseNotes.size,
-                it.notes, local.examMaterials.size, it.materials)) }) { selection ->
-            val result = selection.result
-            BackupNoteChanges(local, result)
-            if (local.courseDocuments.orEmpty() != result.courseDocuments.orEmpty()) {
-                Text(t(UiKey.DOCUMENTS_SAVED_CATALOG), style = MaterialTheme.typography.titleSmall)
-                Text("${t(UiKey.TEXT_PHONE)}: ${local.courseDocuments.orEmpty().sumOf { it.listing.files.size }}")
-                Text("$sourceName: ${result.courseDocuments.orEmpty().sumOf { it.listing.files.size }}")
-                result.courseDocuments.orEmpty().forEach { catalog ->
-                    Text("${catalog.courseCode} · ${catalog.listing.files.size}")
-                    catalog.listing.files.take(8).forEach { Text(it.title, style = MaterialTheme.typography.bodySmall) }
+                Text(t(UiKey.TEXT_LEFT_PHONE_RIGHT_FILE_YOU_CAN_IMPORT_ICONS_WITHOUT_REPLACING_C_BD902093),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            BackupChoice(BackupSection.PROGRESS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_PROGRESS)) { preview ->
+                val changes = requireNotNull(preview.progressChanges)
+                val result = preview.result
+                Text(t(uiMessage(UiKey.FORMAT_GRADES_VALUE_VALUE_TASKS_VALUE_VALUE, local.gradeItems.size,
+                    result.gradeItems.size, local.studyTasks.size, result.studyTasks.size)),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                BackupProgressDetails(changes, result.courses)
+                if (changes.isEmpty && BackupSection.SUBJECTS !in selected) {
+                    Text(t(UiKey.TEXT_TO_IMPORT_PROGRESS_FOR_NEW_COURSES_ALSO_SELECT_COURSES),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(t(UiKey.BACKUP_MATERIALS_MATCHING_COURSES),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BackupChoice(BackupSection.SCHEDULE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_TIMETABLE),
+                summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.scheduleRules.size + local.oneOffEvents.size,
+                    sourceName, it.lessons)) }) { selection ->
+                val result = selection.result
+                BackupScheduleChanges(local, result)
+                Text(t(UiKey.TEXT_CHOOSING_THE_TIMETABLE_REPLACES_LOCAL_CLASSES_CHANGES_AND_ATTENDANCE),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            BackupChoice(BackupSection.PERIODS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_STUDY_PERIODS),
+                summary = { t(uiMessage(UiKey.FORMAT_PHONE_VALUE_VALUE_VALUE, local.settings.semesterPeriods.size,
+                    sourceName, it.periods)) }) { selection ->
+                val result = selection.result
+                (local.settings.semesterPeriods.map { it.semester } + result.settings.semesterPeriods.map { it.semester })
+                    .distinct().sorted().forEach { semester ->
+                        val a = local.settings.semesterPeriods.firstOrNull { it.semester == semester }
+                        val b = result.settings.semesterPeriods.firstOrNull { it.semester == semester }
+                        if (a != b) {
+                            Text(t(uiMessage(UiKey.FORMAT_SEMESTER_VALUE, semester)), style = MaterialTheme.typography.titleSmall)
+                            Text("${t(UiKey.TEXT_PHONE)}: ${periodLabel(a)}")
+                            Text("$sourceName: ${periodLabel(b)}")
+                        }
+                    }
+            }
+            BackupChoice(BackupSection.MATERIALS, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_NOTES_AND_MATERIALS),
+                summary = { t(uiMessage(UiKey.FORMAT_NOTES_VALUE_VALUE_MATERIALS_VALUE_VALUE, local.courseNotes.size,
+                    it.notes, local.examMaterials.size, it.materials)) }) { selection ->
+                val result = selection.result
+                BackupNoteChanges(local, result)
+                if (local.courseDocuments.orEmpty() != result.courseDocuments.orEmpty()) {
+                    Text(t(UiKey.DOCUMENTS_SAVED_CATALOG), style = MaterialTheme.typography.titleSmall)
+                    Text("${t(UiKey.TEXT_PHONE)}: ${local.courseDocuments.orEmpty().sumOf { it.listing.files.size }}")
+                    Text("$sourceName: ${result.courseDocuments.orEmpty().sumOf { it.listing.files.size }}")
+                    result.courseDocuments.orEmpty().forEach { catalog ->
+                        Text("${catalog.courseCode} · ${catalog.listing.files.size}")
+                        catalog.listing.files.take(8).forEach { Text(it.title, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+                Text(t(UiKey.BACKUP_MATERIALS_MATCHING_COURSES),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            BackupChoice(BackupSection.TEACHERS, plan, selected, ready, ::toggle, sourceName,
+                t(UiKey.TEXT_TEACHERS_AND_CONSULTATIONS)) { selection ->
+                val result = selection.result
+                BackupTeachingChanges(local, result, sourceName)
+            }
+            BackupChoice(BackupSection.STUDIES, plan, selected, ready, ::toggle, sourceName, t(UiKey.STUDIES_TITLE)) { selection ->
+                val result = selection.result
+                BackupStudyChanges(local.studentHub, result.studentHub, sourceName)
+            }
+            BackupChoice(BackupSection.LANGUAGE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_LANGUAGE)) { selection ->
+                val result = selection.result
+                BackupSettingChange(t(UiKey.TEXT_APPLICATION_LANGUAGE), languageName(local.settings.language),
+                    languageName(result.settings.language))
+                BackupSettingChange(t(UiKey.TEXT_COURSE_NAME_LANGUAGE), courseLanguageName(local.settings.courseNameLanguage),
+                    courseLanguageName(result.settings.courseNameLanguage))
+                BackupSettingChange(t(UiKey.TEXT_WHEN_THE_APP_IS_IN_UKRAINIAN),
+                    courseLanguageName(local.settings.ukrainianCourseNameFallback),
+                    courseLanguageName(result.settings.ukrainianCourseNameFallback))
+            }
+            BackupChoice(BackupSection.APPEARANCE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_APPEARANCE)) { selection ->
+                val result = selection.result
+                BackupAppearanceChanges(local.settings, result.settings, sourceName)
+            }
+            BackupChoice(BackupSection.CURRENT_SEMESTER, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_CURRENT_SEMESTER)) { selection ->
+                val result = selection.result
+                BackupSettingChange(t(UiKey.TEXT_CURRENT_SEMESTER), local.settings.currentSemester?.toString() ?: t(UiKey.TEXT_UNSPECIFIED),
+                    result.settings.currentSemester?.toString() ?: t(UiKey.TEXT_UNSPECIFIED))
+            }
+            BackupChoice(BackupSection.PREFERENCES, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_OTHER_SETTINGS)) { selection ->
+                val result = selection.result
+                BackupPreferenceChanges(local, result, sourceName)
+            }
+            if (BackupSection.PROGRESS in selected || BackupSection.SCHEDULE in selected) {
+                Text(t(UiKey.TEXT_TESTS_WITHOUT_A_MATCHING_CLASS_WILL_KEEP_THEIR_DATE_WITHOUT_A_CLASS_LINK),
+                    modifier = Modifier.testTag("backup-lesson-link-notice"), style = MaterialTheme.typography.bodySmall)
+            }
+            val error = applyError ?: preparation?.exceptionOrNull()?.let { it.message ?: UiKey.TEXT_COULD_NOT_APPLY_SELECTED_DATA }
+            error?.let { Text(t(it), color = MaterialTheme.colorScheme.error) }
         }
-        BackupChoice(BackupSection.TEACHERS, plan, selected, ready, ::toggle, sourceName,
-            t(UiKey.TEXT_TEACHERS_AND_CONSULTATIONS)) { selection ->
-            val result = selection.result
-            BackupTeachingChanges(local, result, sourceName)
-        }
-        BackupChoice(BackupSection.STUDIES, plan, selected, ready, ::toggle, sourceName, t(UiKey.STUDIES_TITLE)) { selection ->
-            val result = selection.result
-            BackupStudyChanges(local.studentHub, result.studentHub, sourceName)
-        }
-        BackupChoice(BackupSection.LANGUAGE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_LANGUAGE)) { selection ->
-            val result = selection.result
-            BackupSettingChange(t(UiKey.TEXT_APPLICATION_LANGUAGE), languageName(local.settings.language),
-                languageName(result.settings.language))
-            BackupSettingChange(t(UiKey.TEXT_COURSE_NAME_LANGUAGE), courseLanguageName(local.settings.courseNameLanguage),
-                courseLanguageName(result.settings.courseNameLanguage))
-            BackupSettingChange(t(UiKey.TEXT_WHEN_THE_APP_IS_IN_UKRAINIAN),
-                courseLanguageName(local.settings.ukrainianCourseNameFallback),
-                courseLanguageName(result.settings.ukrainianCourseNameFallback))
-        }
-        BackupChoice(BackupSection.APPEARANCE, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_APPEARANCE)) { selection ->
-            val result = selection.result
-            BackupAppearanceChanges(local.settings, result.settings, sourceName)
-        }
-        BackupChoice(BackupSection.CURRENT_SEMESTER, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_CURRENT_SEMESTER)) { selection ->
-            val result = selection.result
-            BackupSettingChange(t(UiKey.TEXT_CURRENT_SEMESTER), local.settings.currentSemester?.toString() ?: t(UiKey.TEXT_UNSPECIFIED),
-                result.settings.currentSemester?.toString() ?: t(UiKey.TEXT_UNSPECIFIED))
-        }
-        BackupChoice(BackupSection.PREFERENCES, plan, selected, ready, ::toggle, sourceName, t(UiKey.TEXT_OTHER_SETTINGS)) { selection ->
-            val result = selection.result
-            BackupPreferenceChanges(local, result, sourceName)
-        }
-        if (BackupSection.PROGRESS in selected || BackupSection.SCHEDULE in selected) {
-            Text(t(UiKey.TEXT_TESTS_WITHOUT_A_MATCHING_CLASS_WILL_KEEP_THEIR_DATE_WITHOUT_A_CLASS_LINK),
-                modifier = Modifier.testTag("backup-lesson-link-notice"), style = MaterialTheme.typography.bodySmall)
-        }
-        val error = applyError ?: preparation?.exceptionOrNull()?.let { it.message ?: UiKey.TEXT_COULD_NOT_APPLY_SELECTED_DATA }
-        error?.let { Text(t(it), color = MaterialTheme.colorScheme.error) }
         if (differing.isNotEmpty()) {
             Button(onClick = {
                 if (ready == null || ready.sections != selected || !ready.canApply || applying) return@Button
@@ -247,7 +250,9 @@ fun BackupReviewPage(
                         applying = false
                     }
                 }
-            }, enabled = ready?.canApply == true && ready.sections == selected && !applying, modifier = Modifier.fillMaxWidth()) {
+            }, enabled = ready?.canApply == true && ready.sections == selected && !applying,
+                pending = selected.isNotEmpty() && preparation == null,
+                modifier = Modifier.fillMaxWidth().testTag("backup-apply")) {
                 Text(t(UiKey.TEXT_APPLY_SELECTED_DATA))
             }
         }

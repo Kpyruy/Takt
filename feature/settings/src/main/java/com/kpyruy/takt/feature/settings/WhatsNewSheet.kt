@@ -48,10 +48,10 @@ import com.kpyruy.takt.core.ui.i18n.t
 import kotlinx.coroutines.launch
 
 private enum class WhatsNewPage(val title: String, val detail: String) {
-    EXAMS(UiKey.WHATS_NEW_EXAMS, UiKey.WHATS_NEW_EXAMS_DETAIL),
-    DAYS_OFF(UiKey.WHATS_NEW_DAYS_OFF, UiKey.WHATS_NEW_DAYS_OFF_DETAIL),
-    TASKS(UiKey.WHATS_NEW_TASKS, UiKey.WHATS_NEW_TASKS_DETAIL),
-    RESTORE(UiKey.WHATS_NEW_BACKUP, UiKey.WHATS_NEW_BACKUP_DETAIL),
+    SEMESTER(UiKey.WHATS_NEW_SEMESTER, UiKey.WHATS_NEW_SEMESTER_DETAIL),
+    CARD(UiKey.WHATS_NEW_CARD, UiKey.WHATS_NEW_CARD_DETAIL),
+    SESSION(UiKey.WHATS_NEW_SESSION, UiKey.WHATS_NEW_SESSION_DETAIL),
+    IMPORT(UiKey.WHATS_NEW_IMPORT, UiKey.WHATS_NEW_IMPORT_DETAIL),
 }
 
 @Composable
@@ -138,19 +138,17 @@ fun WhatsNewSheet(version: String, onDismiss: () -> Unit) {
 @Composable
 private fun WhatsNewVisual(page: WhatsNewPage) {
     val density = LocalDensity.current
-    val frame = if (page == WhatsNewPage.EXAMS) Modifier else {
-        Modifier.heightIn(max = 264.dp).aspectRatio(1.43f).clip(MaterialTheme.shapes.large)
-    }
     Box(
-        Modifier.fillMaxWidth().then(frame).clearAndSetSemantics { },
+        Modifier.fillMaxWidth().heightIn(max = 264.dp).aspectRatio(1.43f)
+            .clip(MaterialTheme.shapes.large).clearAndSetSemantics { },
     ) {
-        // Treat the sample interface like an illustration. The accompanying copy scales with the user's font setting.
+        // Keep illustration proportions while the title and description follow the user's font scale.
         CompositionLocalProvider(LocalDensity provides Density(density.density)) {
             when (page) {
-                WhatsNewPage.EXAMS -> ExamsReleaseVisual()
-                WhatsNewPage.DAYS_OFF -> DayOffReleaseVisual()
-                WhatsNewPage.TASKS -> TaskReleaseVisual()
-                WhatsNewPage.RESTORE -> RestoreReleaseVisual()
+                WhatsNewPage.SEMESTER -> SemesterReleaseVisual()
+                WhatsNewPage.CARD -> CardReleaseVisual()
+                WhatsNewPage.SESSION -> SessionReleaseVisual()
+                WhatsNewPage.IMPORT -> ImportReleaseVisual()
             }
         }
     }

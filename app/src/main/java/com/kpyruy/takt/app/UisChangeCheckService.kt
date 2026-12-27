@@ -28,7 +28,7 @@ class UisChangeCheckService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         check = CoroutineScope(Dispatchers.Main).launch {
             try {
-                withTimeoutOrNull(45_000L) { (application as TaktApplication).checkUisChanges() }
+                withTimeoutOrNull(45_000L) { (application as TaktApplication).checkUisChanges(periodic = true) }
             } finally {
                 if (isActive) jobFinished(params, false)
             }
@@ -48,19 +48,27 @@ class UisChangeCheckService : JobService() {
 
     companion object {
         private const val JOB_ID = 0x554953
-        private const val CHANNEL_ID = "takt_uis_updates_v1"
 
-        fun schedule(context: Context, enabled: Boolean) {
+        fun schedule(context: Context, enabled: Boolean, keepAlive: Boolean = false) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
             if (!enabled) {
                 scheduler.cancel(JOB_ID)
                 return
             }
-            if (scheduler.getPendingJob(JOB_ID) != null) return
+            val interval = if (keepAlive) 15 * 60_000L else 30 * 60_000L
+            val pending = scheduler.getPendingJob(JOB_ID)
+            if (pending?.intervalMillis == interval && pending.isPersisted == keepAlive) return
             scheduler.schedule(JobInfo.Builder(JOB_ID, ComponentName(context, UisChangeCheckService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(30 * 60_000L)
+                .setPersisted(keepAlive)
+                .setPeriodic(interval)
                 .build())
+        }
+
+        fun notifySignIn(context: Context, language: AppLanguage): Boolean {
+            val channel = TaktI18n.text(UiKey.UIS_CHANGES_CHANNEL, language)
+            return post(context, channel, channel, TaktI18n.text(UiKey.UIS_BACKGROUND_SIGN_IN, language),
+                tag = "auto-exam:signin")
         }
 
         @android.annotation.SuppressLint("MissingPermission") // Android can revoke permission between check and delivery.
@@ -79,12 +87,12 @@ class UisChangeCheckService : JobService() {
         private fun post(context: Context, channel: String, title: String, body: String, tag: String?): Boolean {
             if (!AndroidReminderPermissions.read(context).notificationsAllowed) return false
             val manager = context.getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, channel, NotificationManager.IMPORTANCE_DEFAULT))
-            if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+            manager.createNotificationChannel(NotificationChannel(AndroidReminderPermissions.UIS_CHANNEL, channel, NotificationManager.IMPORTANCE_DEFAULT))
+            if (AndroidReminderPermissions.uisChannelBlocked(context)) return false
             val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val target = PendingIntent.getActivity(context, JOB_ID, intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val notification = Notification.Builder(context, CHANNEL_ID)
+            val notification = Notification.Builder(context, AndroidReminderPermissions.UIS_CHANNEL)
                 .setSmallIcon(com.kpyruy.takt.core.data.R.drawable.takt_reminder_small)
                 .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(target).setAutoCancel(true)

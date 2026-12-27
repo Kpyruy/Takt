@@ -92,7 +92,6 @@ class OnboardingPerformanceTest {
             }
             compose.onNodeWithTag("onboarding-primary").performClick()
             compose.onNodeWithTag("onboarding-primary").performClick()
-            compose.onNodeWithTag("onboarding-primary").performClick()
             if (baseline) repeat(4) { compose.onNodeWithTag("onboarding-primary").performClick() }
             else repeat(GuidedTourStep.entries.size) {
                 compose.waitUntil(8_000) { compose.onAllNodesWithTag("tour-next").fetchSemanticsNodes().any {
@@ -103,6 +102,9 @@ class OnboardingPerformanceTest {
             measure("tour_finish_to_home") {
                 compose.onNodeWithTag(if (baseline) "onboarding-primary" else "tour-done").performClick()
                 compose.waitUntil(if (baseline) 30_000 else 5_000) { compose.onAllNodesWithTag("root-content").fetchSemanticsNodes().isNotEmpty() }
+            }
+            if (compose.onAllNodesWithTag("access-continue").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("access-continue").performClick()
             }
             val settings = runBlocking {
                 (compose.activity.application as TaktApplication).dataContainer.settingsRepository.settings.first()

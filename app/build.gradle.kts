@@ -20,8 +20,8 @@ android {
         applicationId = "com.kpyruy.takt"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.6.1"
         testInstrumentationRunner = "com.kpyruy.takt.app.TaktTestRunner"
         manifestPlaceholders["appLabel"] = "Takt"
     }
@@ -79,8 +79,8 @@ android {
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("dev")) { variant ->
     variant.outputs.forEach { output ->
-        output.versionName.set("0.6.0+dev")
-        output.versionCode.set(27)
+        output.versionName.set("0.6.1+dev")
+        output.versionCode.set(35)
     }
 }
 

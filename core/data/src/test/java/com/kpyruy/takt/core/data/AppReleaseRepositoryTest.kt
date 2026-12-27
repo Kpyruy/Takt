@@ -13,27 +13,27 @@ class AppReleaseRepositoryTest {
     }
 
     @Test fun upgradeOffersNotesOfflineUntilDismissed() {
-        val store = Store(AppReleasePreferences(automaticChecks = false))
-        fun open() = AppReleaseRepository("0.6.0+dev", store, { error("Offline") }, isUpdate = true)
+        val store = Store(AppReleasePreferences(automaticChecks = false, seenWhatsNewVersion = "0.6.0"))
+        fun open() = AppReleaseRepository("0.6.1+dev", store, { error("Offline") }, isUpdate = true)
 
-        assertNull(AppReleaseRepository("0.5.0", store, { release }, isUpdate = true).state.value.whatsNewVersion)
+        assertNull(AppReleaseRepository("0.6.0", store, { release }, isUpdate = true).state.value.whatsNewVersion)
         val upgraded = open()
-        assertEquals("0.6.0", upgraded.state.value.whatsNewVersion)
+        assertEquals("0.6.1", upgraded.state.value.whatsNewVersion)
         assertTrue(upgraded.state.value.showWhatsNew)
         assertTrue(open().state.value.showWhatsNew)
         upgraded.dismissWhatsNew()
         assertFalse(open().state.value.showWhatsNew)
-        assertEquals("0.6.0", open().state.value.whatsNewVersion)
-        assertFalse(AppReleaseRepository("0.6.0", store, { release }, isUpdate = true).state.value.showWhatsNew)
+        assertEquals("0.6.1", open().state.value.whatsNewVersion)
+        assertFalse(AppReleaseRepository("0.6.1", store, { release }, isUpdate = true).state.value.showWhatsNew)
     }
 
     @Test fun freshInstallDoesNotOfferNotesThenOrOnSameReleaseReinstall() {
         val store = Store()
-        val fresh = AppReleaseRepository("0.6.0", store, { release })
+        val fresh = AppReleaseRepository("0.6.1", store, { release })
 
         assertFalse(fresh.state.value.showWhatsNew)
-        assertEquals("0.6.0", fresh.state.value.whatsNewVersion)
-        assertFalse(AppReleaseRepository("0.6.0", store, { release }, isUpdate = true).state.value.showWhatsNew)
+        assertEquals("0.6.1", fresh.state.value.whatsNewVersion)
+        assertFalse(AppReleaseRepository("0.6.1", store, { release }, isUpdate = true).state.value.showWhatsNew)
         assertNull(AppReleaseRepository("0.7.0", store, { release }, isUpdate = true).state.value.whatsNewVersion)
     }
     @Test fun successfulCheckIsCachedForOneDayAndManualCheckForcesRefresh() = runBlocking {

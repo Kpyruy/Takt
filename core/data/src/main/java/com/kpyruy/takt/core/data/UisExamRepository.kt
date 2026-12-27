@@ -43,8 +43,8 @@ internal class UisExamRepository(
         return current
     }
 
-    suspend fun submitAutoRegistration(term: UisExamTerm): UisExamUpdate {
-        val update = session.setExamRegistration(term, register = true)
+    suspend fun submitAutoRegistration(term: UisExamTerm, beforeWrite: () -> Unit): UisExamUpdate {
+        val update = session.setExamRegistration(term, register = true, beforeWrite = beforeWrite)
         val previous = readTermsCache()
         persist(previous, withKnownDurations(update.terms, previous))
         return update

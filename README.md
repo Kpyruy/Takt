@@ -6,24 +6,23 @@ Takt is an offline-first Android study planner for university schedules, grades,
 
 ## Screenshots
 
-Captured in Takt 0.6.0 on an Android 15 emulator in English with fictional study data. A fresh installation starts with an empty study plan.
+Captured in English on Android 15 with fictional study data in Takt 0.6.1. A fresh installation starts with an empty study plan.
 
-| Today | Calendar |
+| Today | Semester overview |
 | :---: | :---: |
-| <img src="docs/screenshots/v0.6.0/today.png" alt="Today with classes and upcoming work" width="260"> | <img src="docs/screenshots/v0.6.0/calendar.png" alt="Calendar with a weekly timetable" width="260"> |
-| Exam preparation | Study progress |
-| <img src="docs/screenshots/v0.6.0/exam.png" alt="Subject exam preparation and grade targets" width="260"> | <img src="docs/screenshots/v0.6.0/studies.png" alt="Studies with credits and progress by semester" width="260"> |
-| What's New | Appearance |
-| <img src="docs/screenshots/v0.6.0/whats-new.png" alt="What's New showing the UIS exams illustration" width="260"> | <img src="docs/screenshots/v0.6.0/appearance.png" alt="Appearance settings for themes and navigation" width="260"> |
+| <img src="docs/screenshots/v0.6.1/today.png" alt="Today with two classes and upcoming assignments" width="260"> | <img src="docs/screenshots/v0.6.1/semester.png" alt="Weekly attendance, cancellations, hours and semester results" width="260"> |
+| **Semester story** | **Collectible card** |
+| <img src="docs/screenshots/v0.6.1/story.png" alt="The first story chapter compares estimated time in class with scheduled hours" width="260"> | <img src="docs/screenshots/v0.6.1/card.png" alt="An Epic semester card with a ringed planet, grades and credits" width="260"> |
 
-## What's new in 0.6.0
+## What's new in 0.6.1
 
-- **UIS exams** show available places, registration status, and a confirmation before you cancel. Schedule auto-registration for a chosen slot and get notified of the result or when you need to sign in again.
-- **Exam history** keeps past attempts visible after the time slot disappears from UIS. Registered exams appear as timed events in Today and Calendar. After the exam, Takt shows the attempt under Awaiting grade until it can sync the result.
-- **Official days off** appear in Today and Calendar. Expand a day-off card to see which classes were cancelled.
-- **Tasks in Today** support long-press actions. Open a task, change its status, or record a grade from the same screen.
-- **Selective restore** shows the changes for your selected sections before applying them.
-- **What's New** opens after an update. Reopen it from the icon beside your installed version in App updates.
+- **My semester** opens from the sparkles in Today. Compare scheduled hours with absences and cancellations by week, then see which exams you passed early and which took another attempt. Attendance is an estimate based on your timetable and recorded absences.
+- **Story and Card** turn those results into an animated recap and a collectible card. Choose the artwork and colour, then save the card as PNG, WebP or JPEG.
+- **Keep UIS connected** lets Takt resume an encrypted session after a restart for grade checks and scheduled exam registration. You can turn it on in Settings → Automatic UIS updates.
+- **UIS import** shows passed subjects, credits and the distribution of grades on the STU scale. The updated setup guide explains which Android permissions you can enable.
+- **Backup review** opens the differences directly from the Documents notice.
+
+Reopen the illustrated **What's New** from the icon beside your version in Settings → App updates.
 
 ## Backups
 
@@ -37,7 +36,7 @@ Download the signed APK from [Releases](https://github.com/Kpyruy/Takt/releases/
 
 UIS is optional. Takt can import your study plan, subjects, progress, grades, academic periods, and timetable. Manage refresh timing in Settings. Background checks need a usable UIS session, and auto-registration also depends on Android's job scheduling and network access.
 
-Takt encrypts the saved UIS credentials with Android Keystore and uses your phone's biometric or screen lock to unlock the connected app. The UIS session lives in memory. Backups exclude credentials and cookies.
+Takt encrypts the saved UIS credentials with Android Keystore and uses your phone's biometric or screen lock to unlock the connected app. By default the UIS session lives in memory. You can turn on **Settings → Automatic UIS updates → Keep UIS connected** to save an encrypted session on this phone. This lets Takt check grades and run scheduled registrations after a restart while UIS accepts the session. If UIS requires a new sign-in, open Takt to authenticate. Turning the option off or closing the UIS session removes the saved session. Backups exclude credentials and cookies.
 
 ## Modules
 
@@ -46,7 +45,7 @@ Takt encrypts the saved UIS credentials with Android Keystore and uses your phon
 - `core:database` — Room database, entities, and DAOs
 - `core:data` — repositories and local data orchestration
 - `core:ui` — shared Compose theme and reusable UI components
-- `feature:home` — dashboard and today's timetable
+- `feature:home` — today's timetable, semester reports and card export
 - `feature:calendar` — timetable/calendar
 - `feature:subjects` — subjects and grade tracking
 - `feature:studyplan` — student profile, study history, credit progress and university finances

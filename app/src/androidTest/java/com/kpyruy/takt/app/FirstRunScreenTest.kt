@@ -1,11 +1,17 @@
 package com.kpyruy.takt.app
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
+import org.junit.Assert.assertFalse
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.kpyruy.takt.core.model.UiKey
+import com.kpyruy.takt.core.ui.i18n.t
+import com.kpyruy.takt.core.ui.theme.TaktTheme
 import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.AppLanguage
 import com.kpyruy.takt.core.model.ThemeFamily
@@ -18,6 +24,33 @@ import org.junit.Test
 
 class FirstRunScreenTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun satellitesMoveAfterEntranceWhileLogoStaysStill() {
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent { TaktTheme { TaktOrbit() } }
+            val orbit = compose.onNodeWithTag("takt-orbit")
+            compose.mainClock.advanceTimeBy(800)
+            val first = orbit.captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(2_000)
+            val second = orbit.captureToImage().asAndroidBitmap()
+            assertFalse(first.sameAs(second))
+            fun center(frame: android.graphics.Bitmap) = android.graphics.Bitmap.createBitmap(
+                frame, frame.width * 4 / 10, frame.height * 3 / 10, frame.width / 5, frame.height * 4 / 10)
+            org.junit.Assert.assertTrue(center(first).sameAs(center(second)))
+        } finally { compose.mainClock.autoAdvance = true }
+    }
+
+    @Test fun cancelledUnlockOffersBothWaysBackToDeviceAuthentication() {
+        var requests = 0
+        compose.setContent {
+            TaktTheme { DeviceLockScreen(UiKey.TEXT_VERIFICATION_CANCELLED) { requests++ } }
+        }
+        compose.onNodeWithText(t(UiKey.TEXT_VERIFICATION_CANCELLED)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(t(UiKey.TEXT_UNLOCK)).performScrollTo().performClick()
+        compose.onNodeWithText(t(UiKey.TEXT_USE_SCREEN_LOCK)).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(2, requests) }
+    }
 
     @Test fun themePreviewAndOptionalTourLeadToOwnSetup() {
         var chosen: AppSettings? = null
@@ -37,10 +70,11 @@ class FirstRunScreenTest {
         compose.onNodeWithTag("onboarding-color-PURPLE").performScrollTo().performClick()
         compose.onNodeWithTag("palette-popup-apply").performClick()
         compose.onNodeWithTag("onboarding-primary").performClick()
-        compose.onNodeWithText("Як користуватися Takt?").assertExists()
-        compose.onNodeWithTag("onboarding-uis").performClick()
-        compose.onNodeWithTag("onboarding-primary").assertIsNotEnabled()
-        compose.onNodeWithTag("onboarding-local").performClick()
+        compose.onNodeWithText("2 / 2").assertExists()
+        compose.onNodeWithTag("uis-login").assertDoesNotExist()
+        compose.onNodeWithTag("onboarding-back").performClick()
+        compose.onNodeWithText("1 / 2").assertExists()
+        compose.onNodeWithText("Твій Takt").assertExists()
         compose.onNodeWithTag("onboarding-primary").performClick()
         compose.onNodeWithText("Показати, що де?").assertExists()
         compose.onNodeWithText("Перед стартом розкладу").assertExists()

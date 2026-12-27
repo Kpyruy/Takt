@@ -5,13 +5,17 @@ import com.kpyruy.takt.core.data.TaktDataContainer
 import com.kpyruy.takt.core.model.AppLanguage
 import com.kpyruy.takt.core.model.AppThemeMode
 import com.kpyruy.takt.core.model.CourseGradingType
-import com.kpyruy.takt.core.model.CourseStatus
 import com.kpyruy.takt.core.model.CourseNote
+import com.kpyruy.takt.core.model.CourseStatus
 import com.kpyruy.takt.core.model.ExamInfo
 import com.kpyruy.takt.core.model.GradeItem
 import com.kpyruy.takt.core.model.GradeItemType
+import com.kpyruy.takt.core.model.GradeLetter
 import com.kpyruy.takt.core.model.LessonType
+import com.kpyruy.takt.core.model.ScheduleException
+import com.kpyruy.takt.core.model.ScheduleExceptionType
 import com.kpyruy.takt.core.model.ScheduleRecurrence
+import com.kpyruy.takt.core.model.ScheduleResolver
 import com.kpyruy.takt.core.model.ScheduleRule
 import com.kpyruy.takt.core.model.SemesterPeriod
 import com.kpyruy.takt.core.model.StudyTask
@@ -19,6 +23,7 @@ import com.kpyruy.takt.core.model.ThemeFamily
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -119,6 +124,54 @@ class ReleaseScreenshotSeedTest {
                 LocalTime.of(10, 0), LocalTime.of(12, 0), "C-108"))
             data.studyContentRepository.upsertNote(CourseNote("demo-note", "FYZI_6B", "Exam preparation",
                 "Focus on waves, dynamics and the lab calculations.", System.currentTimeMillis()))
+        }
+    }
+
+    @Test fun seedCurrentSemesterGallery() {
+        seedEnglishShowcase()
+        val data = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TaktApplication).dataContainer
+        val day = LocalDate.now().dayOfWeek
+        if (day.value >= 6) runBlocking {
+            data.scheduleRepository.upsertRules(listOf(
+                lesson("workshop", "FYZI_6B", "Physics", day, 9, 0, 10, 30, "B-214", LessonType.LECTURE),
+                lesson("lab", "TPAR_6B", "Control Systems", day, 11, 0, 12, 30, "Lab 2", LessonType.LAB),
+            ))
+        }
+    }
+
+    @Test fun seedFinishedSemesterGallery() {
+        seedEnglishShowcase()
+        val data = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TaktApplication).dataContainer
+        val start = LocalDate.now().with(DayOfWeek.MONDAY).minusWeeks(16)
+        val exams = start.plusWeeks(13)
+        runBlocking {
+            data.settingsRepository.setThemeMode(AppThemeMode.DARK)
+            data.settingsRepository.setSemesterPeriods(mapOf(3 to SemesterPeriod(start, exams.minusDays(1),
+                exams, exams.plusDays(20), timetableDaysOff = setOf(start.plusWeeks(4), start.plusWeeks(10).plusDays(1)))))
+            val subjects = data.studyPlanRepository.observeCourses().first().filter {
+                it.semester == 3 && it.status in setOf(CourseStatus.FULFILLED, CourseStatus.ENROLLED)
+            }
+            subjects.forEachIndexed { index, course ->
+                val date = when (course.id) {
+                    "FYZI_6B" -> exams.plusDays(2)
+                    "TPAR_6B" -> exams.plusDays(11)
+                    else -> exams.minusDays(1)
+                }
+                data.studyPlanRepository.updateStatus(course.id, CourseStatus.FULFILLED)
+                data.studyPlanRepository.setOfficialResult(course.id, if (index % 2 == 0) GradeLetter.B else GradeLetter.A, date)
+                if (course.gradingType == CourseGradingType.EXAM_LETTER) {
+                    data.examRepository.upsertExamInfo(ExamInfo(course.id, null, date, LocalTime.of(9, 0),
+                        LocalTime.of(11, 0), "B-214", if (course.id == "TPAR_6B") 2 else 1))
+                }
+            }
+            val rules = data.scheduleRepository.observeRules().first()
+            for (week in listOf(1L, 3L, 6L, 7L, 11L)) {
+                val date = start.plusWeeks(week)
+                val events = ScheduleResolver.eventsForDate(rules, emptyList(), emptyList(), date)
+                data.scheduleRepository.setAbsent(events.first(), true)
+                if (week % 2L == 1L) data.scheduleRepository.upsertException(
+                    ScheduleException("off-$week", events.last().id, date, ScheduleExceptionType.CANCELLED))
+            }
         }
     }
 

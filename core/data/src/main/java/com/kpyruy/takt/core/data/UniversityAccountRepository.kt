@@ -25,6 +25,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import com.kpyruy.takt.core.data.uis.UisResult
+import com.kpyruy.takt.core.data.uis.UisBackgroundSession
+import com.kpyruy.takt.core.data.uis.UisBackgroundState
+import com.kpyruy.takt.core.data.uis.UisSession
 import com.kpyruy.takt.core.data.uis.UisStudyPlan
 import com.kpyruy.takt.core.data.uis.UisStudyResult
 import com.kpyruy.takt.core.data.uis.UisPersonalTimetable
@@ -52,6 +55,7 @@ class UniversityCredentials(val login: String, val password: String) {
 data class UisImportProgress(
     val running: Boolean = false,
     val importedCourses: Int? = null,
+    val summary: UisStudySummary? = null,
     val earnedCredits: Int? = null,
     val requiredCredits: Int? = null,
     val error: String? = null,
@@ -107,8 +111,10 @@ class UniversityAccountRepository(
     private val studentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     autoExamClock: () -> Instant = Instant::now,
 ) {
-    val session = com.kpyruy.takt.core.data.uis.UisSession()
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    private val background = UisBackgroundSession(preferences)
+    val backgroundState = background.state
+    val session = UisSession(background)
     private val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private val activeState = MutableStateFlow(preferences.contains(CIPHERTEXT))
     val hasAccount = activeState.asStateFlow()
@@ -156,8 +162,22 @@ class UniversityAccountRepository(
 
     suspend fun cancelAutoExam(termId: String) = withAccountSession { autoExams.cancel(termId) }
 
+    suspend fun setBackgroundSession(enabled: Boolean) = withAccountSession {
+        if (enabled) {
+            check(hasAccount.value)
+            session.enableBackground()
+        } else {
+            background.disable()
+        }
+    }
+
     suspend fun checkAutoExams(resumedSession: Boolean, notify: (String, String, String) -> Boolean) = withAccountSession {
-        if (hasAccount.value) autoExams.check(resumedSession, notify)
+        if (!hasAccount.value || autoExamPlans.value.isEmpty()) return@withAccountSession
+        session.resumeBackground()
+        autoExams.check(resumedSession, backgroundState.value == UisBackgroundState.ACTIVE) { id, code, message ->
+            if (id == "signin") background.notifyOnce { notify(id, code, message) }
+            else notify(id, code, message)
+        }
     }
 
     private suspend fun examCourses(course: Course): List<Course> =
@@ -312,12 +332,26 @@ class UniversityAccountRepository(
         studentScope.launch { withAccountSession { exams.loadHistory() } }
     }
 
-    /** Monitoring uses the already authenticated session and reads UIS without importing a new plan. */
-    suspend fun checkStudyChanges(onChanged: () -> Unit) = withAccountSession {
-        if (!hasAccount.value || session.state.value != UisResult.CONNECTED) return@withAccountSession
+    suspend fun checkStudyChanges(
+        periodic: Boolean = false,
+        onSignInRequired: () -> Boolean = { false },
+        onChanged: () -> Unit,
+    ) = withAccountSession {
+        if (!hasAccount.value) return@withAccountSession
+        try {
+            session.resumeBackground()
+            if (session.state.value == UisResult.CONNECTED) readStudyChanges(periodic, onChanged)
+        } finally {
+            if (backgroundState.value == UisBackgroundState.SIGN_IN_REQUIRED &&
+                session.state.value != UisResult.SECOND_FACTOR) background.notifyOnce(onSignInRequired)
+        }
+    }
+
+    private suspend fun readStudyChanges(periodic: Boolean, onChanged: () -> Unit) {
         val now = System.currentTimeMillis()
         val checkedAt = preferences.getLong(COURSE_WATCH_CHECKED_AT, 0)
-        if (checkedAt in (now - 15 * 60_000L)..now) return@withAccountSession
+        val minimumGap = if (periodic && backgroundState.value == UisBackgroundState.ACTIVE) 60_000L else 15 * 60_000L
+        if (checkedAt in (now - minimumGap)..now) return
 
         val plan = session.readStudyPlan(includeSlovakNames = false)
         val report = readWatchedStudyResults(plan.studyId, plan.periodId)
@@ -404,6 +438,7 @@ class UniversityAccountRepository(
 
     /** Runs when the owner opens an unlocked app. Keystore access never runs in a background worker. */
     suspend fun runAutoSyncIfDue(today: LocalDate = LocalDate.now()): UisAutoSyncOutcome = withAccountSession {
+        if (hasAccount.value) session.resumeBackground()
         if (!hasAccount.value || !preferences.getBoolean(INITIAL_IMPORT_DONE, false) ||
             mutablePreview.value != null || studyPlanRepository == null || settingsRepository == null) {
             return@withAccountSession UisAutoSyncOutcome.NOT_DUE
@@ -742,6 +777,7 @@ class UniversityAccountRepository(
             else UisAutoSyncOutcome.APPLIED
         mutableImportProgress.value = UisImportProgress(
             importedCourses = count.takeIf { it > 0 },
+            summary = UisStudySummary(courses),
             earnedCredits = preferences.getInt(EARNED_CREDITS, -1).takeIf { it >= 0 },
             requiredCredits = preferences.getInt(REQUIRED_CREDITS, -1).takeIf { it >= 0 },
         )
@@ -928,7 +964,7 @@ class UniversityAccountRepository(
 
     /** Call only after a successful device authentication. */
     suspend fun save(login: String, password: String) = accountOperations.change {
-        session.disconnect()
+        session.invalidate()
         pendingAutoSections = null
         retryAction = null
         mutablePreview.value = null
@@ -948,6 +984,7 @@ class UniversityAccountRepository(
                 .putString(CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
                 .putString(IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
             if (!sameAccount) {
+                background.disable()
                 studentHubRepository.clear()
                 teachingCache.clear()
                 documentsCache.clear()

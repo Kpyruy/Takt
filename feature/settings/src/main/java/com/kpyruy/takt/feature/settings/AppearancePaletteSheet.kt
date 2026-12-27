@@ -78,8 +78,8 @@ fun AppearanceThemeChoices(settings: AppSettings, onChange: (AppSettings) -> Uni
                 Text(t(UiKey.TEXT_PALETTE_CUSTOM_THEMES), style = MaterialTheme.typography.titleSmall)
                 Text(settings.selectedCustomTheme?.name ?: familyLabel(settings.themeFamily),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                PaletteDots(taktThemePreviewColors(settings, false))
             }
+            PaletteDots(taktThemePreviewColors(settings, false))
             Icon(Icons.Outlined.ChevronRight, null)
         }
     }

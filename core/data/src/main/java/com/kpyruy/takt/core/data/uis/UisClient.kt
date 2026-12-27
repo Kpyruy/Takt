@@ -107,6 +107,22 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         classify(exchange(pending.url, pending.fields))
     }
 
+    fun sessionCookie(): String? {
+        val target = origin.resolve("auth/")!!
+        return cookies.singleOrNull { it.name == "UISAuth" && it.expiresAt > System.currentTimeMillis() &&
+            it.matches(target) }?.toString()
+    }
+
+    fun resumeSession(saved: String): UisResult {
+        val target = origin.resolve("auth/")!!
+        val cookie = Cookie.parse(target, saved) ?: return UisResult.EXPIRED
+        if (cookie.name != "UISAuth" || !cookie.matches(target) || cookie.expiresAt <= System.currentTimeMillis()) {
+            return UisResult.EXPIRED
+        }
+        cookies.add(cookie)
+        return checkSession()
+    }
+
     fun checkSession(): UisResult = safely {
         stage = UisStage.SESSION_CHECK
         val page = exchange(origin.resolve("auth/?lang=sk")!!)
@@ -119,7 +135,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
     fun readStudyPlan(includeSlovakNames: Boolean = true): UisStudyPlan {
         val target = primaryStudyContext?.let { (id, period) -> "auth/studijni/studijni_povinnosti.pl?studium=$id;obdobi=$period;lang=en" } ?: "auth/studijni/studijni_povinnosti.pl?lang=en"
         val page = exchange(origin.resolve(target)!!)
-        check(isAuthenticated(page)) { "UIS session expired while reading the study plan" }
+        if (!isAuthenticated(page)) throw com.kpyruy.takt.core.data.TeachingAuthenticationRequired()
         val english = UisStudyPlanParser.parse(page.html)
         primaryStudyContext = english.studyId to english.periodId
         teachingPlan = english
@@ -222,7 +238,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         return UisExamParser.duration(page.html)
     }
 
-    fun setExamRegistration(selected: UisExamTerm, register: Boolean): UisExamUpdate {
+    fun setExamRegistration(selected: UisExamTerm, register: Boolean, beforeWrite: () -> Unit = {}): UisExamUpdate {
         fun matchesSelected(term: UisExamTerm): Boolean =
             term.sameSittingAs(selected) && term.courseCode == selected.courseCode
 
@@ -236,6 +252,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
 
         val link = if (register) target.register else target.cancel
         val refusal = if (link != null) {
+            beforeWrite()
             submitExamAction(link)
         } else {
             val form = target.registrationForm ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE)
@@ -243,6 +260,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
             if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
             val submission = UisExamParser.registrationSubmission(page.html, page.url, target)
                 ?: return UisExamUpdate(terms, ACTION_UNAVAILABLE, refusal = UisExamParser.actionRefusal(page.html))
+            beforeWrite()
             submitExamAction(submission.url, page.url, submission.fields)
         }
         val updated = readExamTerms()
@@ -269,7 +287,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         }
 
     private fun readExamList(): List<UisExamParser.Sitting> {
-        val (study, period) = primaryStudyContext ?: readStudyPlan().let { it.studyId to it.periodId }
+        val (study, period) = primaryStudyContext ?: readStudyPlan(includeSlovakNames = false).let { it.studyId to it.periodId }
         val url = origin.resolve("$UIS_EXAM_LIST?studium=$study;obdobi=$period;zalozka=1;lang=en")!!
         val page = exchange(url)
         if (!isAuthenticated(page)) throw TeachingAuthenticationRequired()
@@ -281,7 +299,7 @@ internal class UisClient(private val origin: HttpUrl = "https://is.stuba.sk/".to
         require(studyId.all(Char::isDigit) && periodId.all(Char::isDigit))
         val page = exchange(origin.resolve(
             "auth/student/pruchod_studiem.pl?studium=$studyId;obdobi=$periodId;vyber=podrobne_vybrane_obdobi;lang=en")!!)
-        check(isAuthenticated(page)) { "UIS session expired while reading study results" }
+        if (!isAuthenticated(page)) throw com.kpyruy.takt.core.data.TeachingAuthenticationRequired()
         rememberTeachingSyllabi(studyId, periodId, page.html)
         return UisStudyResultsParser.parseReport(page.html)
     }

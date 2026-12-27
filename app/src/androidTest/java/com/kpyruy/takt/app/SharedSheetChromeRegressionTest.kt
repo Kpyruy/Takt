@@ -35,9 +35,32 @@ class SharedSheetChromeRegressionTest {
     @Test fun darkSheetDimsBackdrop() = assertScrimDims(AppThemeMode.DARK)
     @Test fun lightSheetDimsBackdrop() = assertScrimDims(AppThemeMode.LIGHT)
 
+    @Test fun releaseNotesWalkThroughCurrentFeaturesAndDismissOnLastPage() {
+        var dismissed = false
+        val language = TaktI18n.language
+        try {
+            TaktI18n.use(AppLanguage.ENGLISH)
+            compose.setContent {
+                TaktTheme(AppSettings(themeMode = AppThemeMode.DARK)) {
+                    WhatsNewSheet("0.6.1", onDismiss = { dismissed = true })
+                }
+            }
+            compose.onNodeWithText("Takt 0.6.1").assertIsDisplayed()
+            listOf("Your semester in review", "A card for every semester", "Stay connected to UIS",
+                "See your progress after import").forEachIndexed { index, title ->
+                assertFalse(dismissed)
+                compose.onNodeWithTag("whats-new-page-$index").assertIsSelected()
+                compose.onNodeWithText(title).assertIsDisplayed()
+                compose.onNodeWithTag("whats-new-next").performClick()
+                compose.waitForIdle()
+            }
+            assertTrue(dismissed)
+        } finally { TaktI18n.use(language) }
+    }
+
     @Test fun releaseNotesKeepFooterStillWhenSwipesReverse() {
         compose.setContent {
-            TaktTheme(AppSettings()) { WhatsNewSheet("0.6.0", onDismiss = {}) }
+            TaktTheme(AppSettings()) { WhatsNewSheet("0.6.1", onDismiss = {}) }
         }
         val pages = compose.onNodeWithTag("whats-new-pages")
         val footer = compose.onNodeWithTag("whats-new-next")

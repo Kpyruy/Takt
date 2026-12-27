@@ -16,6 +16,12 @@ data class ReminderPermissionStatus(val notificationsAllowed: Boolean, val exact
     val blockedChannels: Set<String> = emptySet())
 
 object AndroidReminderPermissions {
+    const val UIS_CHANNEL = "takt_uis_updates_v1"
+
+    fun uisChannelBlocked(context: Context): Boolean =
+        context.getSystemService(NotificationManager::class.java)
+            .getNotificationChannel(UIS_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+
     fun read(context: Context): ReminderPermissionStatus {
         val app = context.applicationContext
         val notifications = app.getSystemService(NotificationManager::class.java)

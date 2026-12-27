@@ -17,7 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import com.kpyruy.takt.core.ui.components.TaktTextField as OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import com.kpyruy.takt.core.ui.components.TaktIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,6 +100,7 @@ fun UniversityAccountForm(
     var message by remember { mutableStateOf<String?>(null) }
     var authenticating by remember { mutableStateOf(false) }
     var firstCourseLanguage by remember { mutableStateOf(CourseNameLanguage.ENGLISH) }
+    val focus = LocalFocusManager.current
     val busy = authenticating || importProgress.running || sessionState == UisResult.CONNECTING
 
     LaunchedEffect(repository) {
@@ -115,39 +119,39 @@ fun UniversityAccountForm(
             } finally { authenticating = false }
         }
     }
-    OutlinedTextField(
-        value = login,
-        onValueChange = { login = it; message = null; repository.session.disconnect() },
-        label = { Text(t(UiKey.TEXT_UIS_LOGIN)) }, singleLine = true, enabled = !busy,
-        modifier = Modifier.fillMaxWidth().testTag("uis-login"),
-    )
-    OutlinedTextField(
-        value = password,
-        onValueChange = { password = it; message = null; repository.session.disconnect() },
-        label = { Text(t(UiKey.TEXT_UIS_PASSWORD)) }, singleLine = true, enabled = !busy,
-        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = {
-            IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !busy,
-                modifier = Modifier.testTag("uis-password-visibility")) {
-                Icon(if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                    contentDescription = t(if (passwordVisible) UiKey.TEXT_HIDE_PASSWORD else UiKey.TEXT_SHOW_PASSWORD))
-            }
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier.fillMaxWidth().testTag("uis-password"),
-    )
-    if (!hasAccount) {
-        Text(t(UiKey.TEXT_WHICH_LANGUAGE_SHOULD_UIS_COURSE_NAMES_USE),
-            style = MaterialTheme.typography.titleSmall)
-        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = firstCourseLanguage == CourseNameLanguage.ENGLISH,
-                onClick = { firstCourseLanguage = CourseNameLanguage.ENGLISH }, label = { Text(t(UiKey.TEXT_ENGLISH)) })
-            FilterChip(selected = firstCourseLanguage == CourseNameLanguage.SLOVAK,
-                onClick = { firstCourseLanguage = CourseNameLanguage.SLOVAK }, label = { Text(t(UiKey.TEXT_SLOVEN_INA)) })
+    if (showManagement || sessionState !in listOf(UisResult.SECOND_FACTOR, UisResult.CONNECTED)) {
+        OutlinedTextField(
+            value = login,
+            onValueChange = { login = it; message = null; repository.session.disconnect() },
+            label = { Text(t(UiKey.TEXT_UIS_LOGIN)) }, singleLine = true, enabled = !busy,
+            leadingIcon = { Icon(Icons.Outlined.PersonOutline, null) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().testTag("uis-login"),
+        )
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it; message = null; repository.session.disconnect() },
+            label = { Text(t(UiKey.TEXT_UIS_PASSWORD)) }, singleLine = true, enabled = !busy,
+            leadingIcon = { Icon(Icons.Outlined.Lock, null) },
+            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !busy,
+                    modifier = Modifier.testTag("uis-password-visibility")) {
+                    Icon(if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription = t(if (passwordVisible) UiKey.TEXT_HIDE_PASSWORD else UiKey.TEXT_SHOW_PASSWORD))
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth().testTag("uis-password"),
+        )
+        if (!hasAccount) {
+            Text(t(UiKey.TEXT_COURSE_NAME_LANGUAGE), style = MaterialTheme.typography.titleMedium)
+            CourseLanguageChoices(firstCourseLanguage) { firstCourseLanguage = it }
         }
     }
     UisConnectionControls(repository, canLogin = login.isNotBlank() && password.isNotEmpty(),
-        authenticating = authenticating, onLogin = {
+        authenticating = authenticating, showManagement = showManagement, onLogin = {
+            focus.clearFocus(force = true)
             scope.launch {
                 authenticating = true
                 message = null

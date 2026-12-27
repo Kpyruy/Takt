@@ -11,6 +11,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kpyruy.takt.core.data.UniversityAccountRepository
+import com.kpyruy.takt.core.data.UisImportProgress
+import com.kpyruy.takt.core.data.UisStudySummary
+import com.kpyruy.takt.core.ui.i18n.t
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.kpyruy.takt.core.model.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -29,7 +33,7 @@ class UisSetupFooterTest {
         }
         sandbox.getSharedPreferences("takt_university_account", 0).edit().clear()
             .putString("credentials", "noncredential-ui-fixture")
-            .putBoolean("uis_initial_import_done", true).commit()
+            .putBoolean("uis_initial_import_done", false).commit()
         val account = UniversityAccountRepository(sandbox)
         assertTrue(account.hasAccount.value)
         compose.activityRule.scenario.onActivity { activity ->
@@ -45,6 +49,39 @@ class UisSetupFooterTest {
             compose.onNodeWithTag("onboarding-primary").performClick()
             compose.onNodeWithTag("uis-password").performScrollTo().performClick().performTextInput("example-only")
             compose.waitUntil(5_000) { imeVisible() }
+            @Suppress("UNCHECKED_CAST")
+            val progress = account.javaClass.getDeclaredField("mutableImportProgress").apply { isAccessible = true }
+                .get(account) as MutableStateFlow<UisImportProgress>
+            @Suppress("UNCHECKED_CAST")
+            val complete = account.javaClass.getDeclaredField("mutableInitialImportComplete").apply { isAccessible = true }
+                .get(account) as MutableStateFlow<Boolean>
+            progress.value = UisImportProgress(running = true)
+            compose.waitUntil(5_000) { !imeVisible() }
+            compose.onAllNodesWithText(t(UiKey.TEXT_LOADING_UIS_DATA)).assertCountEquals(1)
+            val ring = compose.onNodeWithTag("uis-loading-ring").fetchSemanticsNode().boundsInWindow
+            val label = compose.onNodeWithText(t(UiKey.TEXT_LOADING_UIS_DATA)).fetchSemanticsNode().boundsInWindow
+            assertEquals(ring.center.x, label.center.x, 1f)
+            compose.onNodeWithTag("onboarding-primary").assertDoesNotExist()
+            complete.value = true
+            compose.onNodeWithTag("onboarding-primary").assertDoesNotExist()
+            val courses = List(53) { index ->
+                val grade = listOf(GradeLetter.A, GradeLetter.B, GradeLetter.A, GradeLetter.C, GradeLetter.D)
+                Course("uis:1:$index", "C$index", "Course $index", 5, index / 9 + 1,
+                    when {
+                        index < 10 -> CourseStatus.FULFILLED
+                        index < 17 -> CourseStatus.ENROLLED
+                        else -> CourseStatus.PLANNED
+                    }, officialGrade = if (index < 10) grade[index % grade.size] else null)
+            }
+            progress.value = UisImportProgress(importedCourses = 53, summary = UisStudySummary(courses),
+                earnedCredits = 50, requiredCredits = 180)
+            compose.onNodeWithTag("uis-import-summary").assertIsDisplayed()
+            compose.onNodeWithText("10").assertIsDisplayed()
+            compose.onNodeWithText("1,60").assertIsDisplayed()
+            compose.onNodeWithText("1,5", useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("2,5", useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("50 / 180").assertIsDisplayed()
+            compose.onNodeWithTag("uis-sign-in").assertDoesNotExist()
             compose.onNodeWithTag("onboarding-primary").performSemanticsAction(SemanticsActions.OnClick) { it() }
             compose.waitUntil(5_000) { !imeVisible() }
             compose.onNodeWithText("Ukázať, čo je kde?").assertIsDisplayed()

@@ -223,7 +223,7 @@ class MainActivity : FragmentActivity() {
         if (isFinishing) {
             val taktApplication = application as TaktApplication
             taktApplication.deviceUnlocked = false
-            taktApplication.dataContainer.universityAccountRepository.session.disconnect()
+            taktApplication.dataContainer.universityAccountRepository.session.endInteractiveSession()
         }
         super.onDestroy()
     }

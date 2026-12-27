@@ -8,6 +8,14 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.kpyruy.takt.core.model.UiKey
+import com.kpyruy.takt.core.ui.i18n.t
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTextContains
@@ -22,7 +30,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.platform.app.InstrumentationRegistry
@@ -33,11 +40,15 @@ import com.kpyruy.takt.core.data.UisAutoExamPlan
 import com.kpyruy.takt.core.data.StudyPlanRepository
 import com.kpyruy.takt.core.data.UniversityAccountRepository
 import com.kpyruy.takt.core.data.uis.UisResult
+import com.kpyruy.takt.core.data.uis.UisBackgroundState
 import com.kpyruy.takt.core.model.Course
 import com.kpyruy.takt.core.model.CourseStatus
 import com.kpyruy.takt.core.model.ExamLayout
 import com.kpyruy.takt.core.model.AppSettings
 import com.kpyruy.takt.core.model.AppLanguage
+import com.kpyruy.takt.core.model.DeviceAuthenticationResult
+import com.kpyruy.takt.core.ui.i18n.TaktI18n
+import com.kpyruy.takt.feature.settings.SettingsScreen
 import com.kpyruy.takt.core.model.GradeItem
 import com.kpyruy.takt.core.model.GradeItemType
 import com.kpyruy.takt.core.model.GradeLetter
@@ -174,8 +185,281 @@ class UisExamWorkflowTest {
             val job = scheduler.allPendingJobs.single { it.service.className == UisChangeCheckService::class.java.name }
             assertTrue(job.isPeriodic)
             assertEquals(30 * 60_000L, job.intervalMillis)
+            assertFalse(job.isPersisted)
+            UisChangeCheckService.schedule(context, enabled = true, keepAlive = true)
+            val monitor = scheduler.getPendingJob(job.id)!!
+            assertTrue(monitor.isPersisted)
+            assertEquals(15 * 60_000L, monitor.intervalMillis)
+            assertNotNull(monitor.requiredNetwork)
         } finally {
             UisChangeCheckService.schedule(context, enabled = false)
+        }
+    }
+
+    @Test fun permissionGuideLeavesBackgroundSessionOffUntilExplicitConsent() {
+        Fixture().use { fixture ->
+            val account = fixture.connectedAccount()
+            compose.setContent {
+                TaktTheme {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
+                        PermissionGuide(account, hasAccount = true, missing = emptySet(), refresh = {}, onDismiss = {})
+                    }
+                }
+            }
+            val toggle = compose.onNodeWithTag("uis-background-session")
+            toggle.performScrollTo().assertIsEnabled()
+            compose.onNodeWithTag("help-${UiKey.UIS_BACKGROUND_TITLE}").performClick()
+            compose.onNodeWithText(t(UiKey.ACCESS_HELP_UIS)).assertExists()
+            compose.onNodeWithText(t(UiKey.ACTION_CLOSE)).performClick()
+            val shield = compose.onNodeWithTag("access-shield")
+            val initial = shield.fetchSemanticsNode().boundsInWindow
+            compose.onNodeWithTag("access-content").performTouchInput { swipeUp() }
+            compose.onNodeWithText(t(UiKey.ACCESS_DATA)).performScrollTo().assertIsDisplayed()
+            assertEquals(initial, shield.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
+            compose.onNodeWithTag("access-continue").assertIsDisplayed()
+            assertEquals(UisBackgroundState.OFF, account.backgroundState.value)
+            assertFalse(fixture.preferences.contains("uis_background_session"))
+        }
+    }
+
+    @Test fun backgroundHelpExplainsBatteryAndIdlePolicies() {
+        Fixture().use { fixture ->
+            val account = fixture.connectedAccount()
+            compose.setContent {
+                TaktTheme {
+                    PermissionGuide(account, hasAccount = true, missing = setOf(UiKey.ACCESS_BATTERY, UiKey.ACCESS_UNUSED),
+                        refresh = {}, onDismiss = {})
+                }
+            }
+            compose.onNodeWithText(t(UiKey.ACCESS_RESTRICTED)).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("help-${UiKey.ACCESS_BATTERY}").performClick()
+            compose.onNodeWithText(t(UiKey.ACCESS_HELP_BATTERY)).assertExists()
+            compose.onNodeWithText(t(UiKey.ACTION_CLOSE)).performClick()
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                compose.onNodeWithTag("help-${UiKey.ACCESS_UNUSED}").performScrollTo().performClick()
+                compose.onNodeWithText(t(UiKey.ACCESS_HELP_UNUSED)).assertExists()
+            }
+        }
+    }
+
+    @Test fun activeSessionShowsTheActualNotificationStatus() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        Fixture().use { fixture ->
+            val account = fixture.connectedAccount()
+            runBlocking { account.setBackgroundSession(true) }
+            val allowed = AndroidReminderPermissions.read(context).notificationsAllowed &&
+                !AndroidReminderPermissions.uisChannelBlocked(context)
+            compose.setContent {
+                TaktTheme {
+                    PermissionGuide(account, hasAccount = true, missing = emptySet(), refresh = {}, onDismiss = {})
+                }
+            }
+            compose.onNodeWithText(t(if (allowed) UiKey.UIS_SESSION_READY else UiKey.UIS_SESSION_MUTED))
+                .performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(t(UiKey.UIS_BACKGROUND_TITLE)).performClick()
+            compose.waitUntil(5_000) { account.backgroundState.value == UisBackgroundState.OFF }
+            compose.onNodeWithTag("uis-background-status").assertDoesNotExist()
+        }
+    }
+
+    @Test fun automaticUpdatesSwitchPersistsConsentAndRemovesTheSessionWhenOff() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue(AndroidReminderPermissions.read(context).notificationsAllowed)
+        val app = context.applicationContext as TaktApplication
+        val data = app.dataContainer
+        val previous = TaktI18n.language
+        try {
+            Fixture().use { fixture ->
+                val account = fixture.connectedAccount()
+                TaktI18n.use(AppLanguage.ENGLISH)
+                compose.setContent {
+                    TaktTheme {
+                        SettingsScreen(data.settingsRepository, data.backupRepository, data.documentStore,
+                            data.studyPlanRepository, account, { _, reply -> reply(DeviceAuthenticationResult.CANCELLED) },
+                            app.appReleaseRepository, onBack = {})
+                    }
+                }
+                compose.onNodeWithText("Automatic UIS updates").performScrollTo().performClick()
+                val toggle = compose.onNodeWithTag("uis-background-session")
+                toggle.performScrollTo().assertIsEnabled()
+                compose.onNodeWithText(t(UiKey.UIS_BACKGROUND_TITLE)).performClick()
+                compose.waitUntil(5_000) { account.backgroundState.value == UisBackgroundState.ACTIVE }
+                compose.onNodeWithText(t(UiKey.UIS_SESSION_READY)).assertIsDisplayed()
+                assertEquals(UisBackgroundState.ACTIVE, fixture.reopen().backgroundState.value)
+                toggle.performClick()
+                compose.waitUntil(5_000) { account.backgroundState.value == UisBackgroundState.OFF }
+                assertFalse(fixture.preferences.contains("uis_background_session"))
+            }
+        } finally {
+            TaktI18n.use(previous)
+        }
+    }
+
+    @Test fun encryptedSessionResumesGradeChecksAfterReopeningAndRotatesTheCookie() = runBlocking {
+        Fixture().use { fixture ->
+            fixture.sittingDate = "12/08/2020"
+            fixture.registered = true
+            val original = fixture.connectedAccount()
+            original.loadExamTerms(course)
+            assertEquals(UisBackgroundState.OFF, original.backgroundState.value)
+            assertFalse(fixture.preferences.contains("uis_background_session"))
+            original.setBackgroundSession(true)
+            original.session.endInteractiveSession()
+            assertEquals(UisResult.CONNECTED, original.session.state.value)
+            val encrypted = fixture.preferences.getString("uis_background_session", null)!!
+            assertFalse(encrypted.contains("fixture"))
+            fixture.result = "good (C)"
+            fixture.listResponse = { authenticated(sittings(registered = false, offered = false)) }
+            val reopened = fixture.reopen()
+            fixture.sessionResponse = { request ->
+                if (request.getHeader("Cookie") == "UISAuth=fixture") {
+                    authenticated("").setHeader("Set-Cookie", "UISAuth=renewed; Path=/; Secure; HttpOnly")
+                } else loginPage()
+            }
+            var alerts = 0
+            reopened.checkStudyChanges { alerts++ }
+            assertEquals(1, alerts)
+            assertEquals(GradeLetter.C, reopened.examAttempts.value.single().grade)
+            assertNotEquals(encrypted, fixture.preferences.getString("uis_background_session", null))
+            fixture.sessionResponse = { request ->
+                if (request.getHeader("Cookie") == "UISAuth=renewed") authenticated("") else loginPage()
+            }
+            val rotated = fixture.reopen()
+            rotated.checkStudyChanges { alerts++ }
+            assertEquals(UisResult.CONNECTED, rotated.session.state.value)
+            assertEquals(1, alerts)
+            rotated.setBackgroundSession(false)
+            rotated.session.endInteractiveSession()
+            assertEquals(UisResult.DISCONNECTED, rotated.session.state.value)
+            assertFalse(fixture.preferences.contains("uis_background_session"))
+            val disabled = fixture.reopen()
+            disabled.checkStudyChanges { fail("Unexpected check after disabling the session") }
+            assertEquals(UisResult.DISCONNECTED, disabled.session.state.value)
+        }
+    }
+
+    @Test fun savedSessionCannotBeResumedByAnotherOwner() = runBlocking {
+        Fixture().use { fixture ->
+            val original = fixture.connectedAccount()
+            original.setBackgroundSession(true)
+            check(fixture.preferences.edit().putString("student_owner_key", "different-owner").commit())
+            val reopened = fixture.reopen()
+            reopened.checkStudyChanges { fail("Unexpected grade check for another owner") }
+            assertEquals(UisBackgroundState.SIGN_IN_REQUIRED, reopened.backgroundState.value)
+            assertNotEquals(UisResult.CONNECTED, reopened.session.state.value)
+            assertEquals(0, fixture.writes.get())
+        }
+    }
+
+    @Test fun offlineResumeKeepsSessionButExpiryNotifiesOnceAndLogoutRemovesIt() = runBlocking {
+        Fixture().use { fixture ->
+            val original = fixture.connectedAccount()
+            original.setBackgroundSession(true)
+            val cold = fixture.reopen()
+            var notices = 0
+            suspend fun check() = cold.checkStudyChanges(onSignInRequired = { notices++; true }) { }
+            fixture.sessionResponse = { MockResponse().setResponseCode(503) }
+            check()
+            assertEquals(UisBackgroundState.ACTIVE, cold.backgroundState.value)
+            assertEquals(0, notices)
+            fixture.sessionResponse = { loginPage() }
+            check()
+            check()
+            assertEquals(UisBackgroundState.SIGN_IN_REQUIRED, cold.backgroundState.value)
+            assertEquals(1, notices)
+            assertEquals("", fixture.preferences.getString("uis_background_session", null))
+            cold.session.disconnect()
+            assertEquals(UisBackgroundState.OFF, fixture.reopen().backgroundState.value)
+        }
+    }
+
+    @Test fun savedSessionRegistersOnceAfterColdStart() = runBlocking {
+        Fixture().use { fixture ->
+            val original = fixture.connectedAccount()
+            val term = original.loadExamTerms(course).terms.single()
+            original.setBackgroundSession(true)
+            original.scheduleAutoExam(course, term)
+            fixture.autoExamNow = original.autoExamPlans.value.single().opensAt
+            val cold = fixture.reopen()
+            cold.checkAutoExams(false) { _, _, _ -> true }
+            cold.checkAutoExams(true) { _, _, _ -> true }
+            assertEquals(1, fixture.writes.get())
+            assertEquals("200", cold.examRegistrations.value.single().id)
+            assertTrue(cold.autoExamPlans.value.isEmpty())
+        }
+    }
+
+    @Test fun androidRunsTheJobWithAReopenedSession() = runBlocking<Unit> {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("uisSystemJob") == "true")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as TaktApplication
+        val data = app.dataContainer
+        val original = data.universityAccountRepository
+        assumeFalse(original.hasAccount.value)
+        val field = data.javaClass.getDeclaredField("universityAccountRepository").apply { isAccessible = true }
+        Fixture().use { fixture ->
+            val account = fixture.connectedAccount()
+            val term = account.loadExamTerms(course).terms.single()
+            account.setBackgroundSession(true)
+            account.scheduleAutoExam(course, term)
+            val plan = account.autoExamPlans.value.single()
+            fixture.autoExamNow = plan.opensAt
+            val reopened = fixture.reopen()
+            try {
+                instrumentation.runOnMainSync {
+                    field.set(data, reopened)
+                    // Let Android dispatch the actual service while the synthetic UIS clock is at opening time.
+                    UisAutoExamJob.rearm(app, listOf(plan.copy(nextCheckMillis = System.currentTimeMillis() + 2_000)))
+                }
+                withTimeout(60_000) { reopened.autoExamPlans.first { it.isEmpty() } }
+                assertEquals(1, fixture.writes.get())
+                assertEquals("200", reopened.examRegistrations.value.single().id)
+            } finally {
+                instrumentation.runOnMainSync {
+                    field.set(data, original)
+                    UisAutoExamJob.rearm(app, original.autoExamPlans.value)
+                }
+            }
+        }
+    }
+
+    @Test fun expiryDuringPreflightDoesNotConsumeThePlannedWrite() = runBlocking {
+        Fixture().use { fixture ->
+            val account = fixture.connectedAccount()
+            val term = account.loadExamTerms(course).terms.single()
+            account.scheduleAutoExam(course, term)
+            fixture.autoExamNow = account.autoExamPlans.value.single().opensAt
+            val normal = fixture.listResponse
+            val reads = AtomicInteger()
+            fixture.listResponse = { if (reads.incrementAndGet() == 2) loginPage() else normal() }
+            account.checkAutoExams(false) { _, _, _ -> true }
+            assertEquals(0, fixture.writes.get())
+            assertFalse(account.autoExamPlans.value.single().submitted)
+            assertTrue(account.autoExamPlans.value.single().needsSignIn)
+            fixture.connect(account)
+            account.checkAutoExams(true) { _, _, _ -> true }
+            assertEquals(1, fixture.writes.get())
+            assertTrue(account.autoExamPlans.value.isEmpty())
+        }
+    }
+
+    @Test fun expiryAfterTheWriteOnlyChecksItsResultAfterSignIn() = runBlocking {
+        Fixture().use { fixture ->
+            val account = fixture.connectedAccount()
+            val term = account.loadExamTerms(course).terms.single()
+            account.scheduleAutoExam(course, term)
+            fixture.autoExamNow = account.autoExamPlans.value.single().opensAt
+            val normal = fixture.listResponse
+            fixture.listResponse = { if (fixture.writes.get() == 1) loginPage() else normal() }
+            account.checkAutoExams(false) { _, _, _ -> true }
+            assertTrue(account.autoExamPlans.value.single().submitted)
+            assertEquals(1, fixture.writes.get())
+            fixture.registered = false
+            fixture.listResponse = normal
+            fixture.connect(account)
+            account.checkAutoExams(true) { _, _, _ -> true }
+            assertEquals(1, fixture.writes.get())
+            assertTrue(account.autoExamPlans.value.isEmpty())
         }
     }
 
@@ -585,6 +869,9 @@ class UisExamWorkflowTest {
         @Volatile var openingDate = "01/10/2099"
         @Volatile var autoExamNow: Instant? = null
         @Volatile var result = ""
+        @Volatile var sessionResponse: (RecordedRequest) -> MockResponse = { request ->
+            if (request.getHeader("Cookie") == "UISAuth=fixture") authenticated("") else loginPage()
+        }
         @Volatile var detailsResponse: () -> MockResponse = { MockResponse().setResponseCode(503) }
         @Volatile var listResponse: () -> MockResponse = {
             authenticated(sittings(registered, offered = !registered, date = sittingDate, opening = openingDate,
@@ -593,6 +880,7 @@ class UisExamWorkflowTest {
         init {
             uis.server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/auth/?lang=sk" -> sessionResponse(request)
                     "$examList?termin=200;$study;prihlasit_ihned=1" -> {
                         writes.incrementAndGet()
                         registered = true
@@ -604,6 +892,7 @@ class UisExamWorkflowTest {
                         authenticated("")
                     }
                     "$examList?$study;zalozka=1;lang=en" -> listResponse()
+                    "/auth/studijni/studijni_povinnosti.pl?lang=en",
                     "/auth/studijni/studijni_povinnosti.pl?$study;lang=en" -> authenticated("""
                         <form name="formular"><input name="obdobi" value="34">
                         <select name="studium"><option value="12" selected>Study</option></select></form>
@@ -623,11 +912,13 @@ class UisExamWorkflowTest {
                 }
             }
             uis.server.start()
-            if (savedAccount) check(preferences.edit().putString("credentials", "fixture").commit())
+            if (savedAccount) check(preferences.edit().putString("credentials", "fixture")
+                .putString("student_owner_key", prefix).commit())
         }
 
         fun reopen(): UniversityAccountRepository =
             UniversityAccountRepository(context, studentScope = scope, autoExamClock = { autoExamNow ?: Instant.now() })
+                .also { uis.useServerForNewClients(it.session) }
 
         fun connectedAccount(): UniversityAccountRepository = reopen().also(::connect)
 

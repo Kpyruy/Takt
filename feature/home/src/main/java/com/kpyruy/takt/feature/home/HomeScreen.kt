@@ -99,6 +99,8 @@ fun HomeScreen(
     examAttempts: List<UisExamAttempt> = emptyList(),
     onOpenExamTerms: (Course) -> Unit = {},
     onCancelExam: (UisExamTerm) -> Unit = {},
+    reportGrades: GradeRepository? = null,
+    allowReportInvite: Boolean = false,
 ) {
     val current by planningSnapshot.collectAsStateWithLifecycle()
     val planning = current ?: return
@@ -179,6 +181,7 @@ fun HomeScreen(
                     TeachingWeekBadge(weekNumber, settings.examLayout, Modifier.padding(top = 7.dp))
                 }
             }
+            if (reportGrades != null) SemesterReportEntry(planning, examAttempts, reportGrades, clock, allowReportInvite)
             TaktIconButton(Icons.Outlined.Settings, t(UiKey.TEXT_SETTINGS), onClick = onOpenSettings)
         }
         Spacer(Modifier.height(16.dp))
